@@ -3,6 +3,7 @@
 mod build;
 mod engine;
 mod latexmk;
+pub mod packages;
 mod project;
 mod toolchain;
 

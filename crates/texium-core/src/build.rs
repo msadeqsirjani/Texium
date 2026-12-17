@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -18,6 +19,7 @@ pub enum BuildError {
     ReadSource { path: PathBuf, source: io::Error },
     CreateOutput { path: PathBuf, source: io::Error },
     LockOutput { path: PathBuf, source: io::Error },
+    Packages(anyhow::Error),
     Launch(io::Error),
     Failed(ExitStatus),
     MissingPdf(PathBuf),
@@ -45,6 +47,7 @@ impl fmt::Display for BuildError {
             Self::LockOutput { path, source } => {
                 write!(f, "could not lock {}: {source}", path.display())
             }
+            Self::Packages(error) => write!(f, "package environment: {error:#}"),
             Self::Launch(source) if source.kind() == io::ErrorKind::NotFound => {
                 write!(f, "latexmk was not found on PATH")
             }
@@ -64,6 +67,7 @@ impl std::error::Error for BuildError {
             | Self::CreateOutput { source, .. }
             | Self::LockOutput { source, .. }
             | Self::Launch(source) => Some(source),
+            Self::Packages(error) => Some(error.as_ref()),
             _ => None,
         }
     }
@@ -122,15 +126,47 @@ impl Build {
 
     pub fn run(&self, mode: BuildMode) -> Result<(), BuildError> {
         let _output_lock = lock_output(&self.root.join(&self.output))?;
-        let status =
-            latexmk::build_command(&self.root, &self.source, &self.output, self.engine, mode)
-                .status()
-                .map_err(BuildError::Launch)?;
+        let inputs = crate::packages::tex_inputs(&self.root).map_err(BuildError::Packages)?;
+        // latexmk tracks the old files, but cannot see a change in search order.
+        let marker = self.pdf.with_extension("texium-inputs");
+        let fingerprint = inputs
+            .as_ref()
+            .map(|paths| Sha256::digest(paths.as_encoded_bytes()));
+        let previous = fs::read(&marker).ok();
+        let force = previous.as_deref() != fingerprint.as_ref().map(|hash| &hash[..]);
+        let mut command = latexmk::build_command(
+            &self.root,
+            &self.source,
+            &self.output,
+            self.engine,
+            mode,
+            force,
+        );
+        if let Some(inputs) = inputs {
+            command.env("TEXINPUTS", inputs);
+        }
+        if force {
+            fs::write(&marker, []).map_err(|source| BuildError::CreateOutput {
+                path: marker.clone(),
+                source,
+            })?;
+        }
+        let status = command.status().map_err(BuildError::Launch)?;
         if !status.success() {
             return Err(BuildError::Failed(status));
         }
         if matches!(mode, BuildMode::Once) && !self.pdf.is_file() {
             return Err(BuildError::MissingPdf(self.pdf.clone()));
+        }
+        if force && mode == BuildMode::Once {
+            let saved = match fingerprint {
+                Some(hash) => fs::write(&marker, hash),
+                None => fs::remove_file(&marker),
+            };
+            saved.map_err(|source| BuildError::CreateOutput {
+                path: marker,
+                source,
+            })?;
         }
         Ok(())
     }

@@ -12,6 +12,7 @@ pub(crate) fn build_command(
     output: &Path,
     engine: Engine,
     mode: BuildMode,
+    force: bool,
 ) -> Command {
     let engine_flag = match engine {
         Engine::PdfLatex => "-pdf",
@@ -34,6 +35,9 @@ pub(crate) fn build_command(
             "-latexoption=-no-shell-escape",
         ])
         .arg(output_arg);
+    if force {
+        command.arg("-g");
+    }
     if mode == BuildMode::Watch {
         command.args(["-pvc", "-view=none"]);
     }
@@ -50,7 +54,8 @@ mod tests {
         let root = Path::new("paper directory");
         let source = Path::new("./-first draft.tex");
         for mode in [BuildMode::Once, BuildMode::Watch] {
-            let command = build_command(root, source, Path::new("out"), Engine::XeLatex, mode);
+            let command =
+                build_command(root, source, Path::new("out"), Engine::XeLatex, mode, false);
             assert_eq!(command.get_current_dir(), Some(root));
             let args: Vec<_> = command.get_args().collect();
             assert_eq!(args.last().copied(), Some(source.as_os_str()));

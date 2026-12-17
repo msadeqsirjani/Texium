@@ -1,0 +1,263 @@
+//! Project-local package resolution against an installed TeX Live tree.
+mod cache;
+mod repository;
+
+use anyhow::{ensure, Context, Result};
+use repository::Repository;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use toml_edit::{Array, DocumentMut};
+
+const MANIFEST: &str = "Texium.toml";
+const LOCK: &str = "Texium.lock";
+
+#[derive(Serialize, Deserialize)]
+struct Package {
+    revision: u64,
+    sha256: String,
+    dependencies: BTreeSet<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Resolution {
+    version: u32,
+    direct: BTreeSet<String>,
+    packages: BTreeMap<String, Package>,
+}
+
+fn valid_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-+_".contains(&b))
+}
+
+fn direct(document: &DocumentMut) -> Result<BTreeSet<String>> {
+    let mut names = BTreeSet::new();
+    if let Some(packages) = document.get("packages") {
+        for value in packages.as_array().context("packages must be an array")? {
+            let name = value.as_str().context("expected a package name")?;
+            ensure!(valid_name(name), "invalid package name {name:?}");
+            names.insert(name.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+fn manifest(root: &Path) -> Result<DocumentMut> {
+    fs::read_to_string(root.join(MANIFEST))
+        .context("cannot read Texium.toml")?
+        .parse()
+        .context("invalid Texium.toml")
+}
+
+fn cache_dir(root: &Path) -> PathBuf {
+    root.join(".texium/packages")
+}
+
+fn write_atomic(root: &Path, name: &str, bytes: &[u8]) -> Result<()> {
+    let mut file = tempfile::NamedTempFile::new_in(root)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(root.join(name))?;
+    Ok(())
+}
+
+impl Resolution {
+    fn read(root: &Path) -> Result<Self> {
+        let data =
+            fs::read(root.join(LOCK)).context("cannot read Texium.lock; run texium update")?;
+        let locked: Self = serde_json::from_slice(&data).context("invalid Texium.lock")?;
+        ensure!(locked.version == 1, "unsupported Texium.lock version");
+        let mut pending = locked.direct.clone();
+        let mut visited = BTreeSet::new();
+        while let Some(name) = pending.pop_first() {
+            if visited.insert(name.clone()) {
+                ensure!(valid_name(&name), "invalid package name {name:?}");
+                let package = locked
+                    .packages
+                    .get(&name)
+                    .context("incomplete Texium.lock")?;
+                pending.extend(package.dependencies.iter().cloned());
+            }
+        }
+        ensure!(
+            visited.len() == locked.packages.len(),
+            "unreachable packages in Texium.lock"
+        );
+        Ok(locked)
+    }
+
+    pub fn load(root: &Path) -> Result<Self> {
+        let names = direct(&manifest(root)?)?;
+        let locked = Self::read(root)?;
+        ensure!(
+            names == locked.direct,
+            "Texium.lock is stale; run texium update"
+        );
+        Ok(locked)
+    }
+
+    pub fn tree(&self) -> String {
+        let mut lines = Vec::new();
+        let mut shown = BTreeSet::new();
+        let mut stack: Vec<_> = self.direct.iter().rev().map(|name| (name, 0)).collect();
+        while let Some((name, depth)) = stack.pop() {
+            let package = &self.packages[name];
+            let first = shown.insert(name);
+            let suffix = if first { "" } else { " (*)" };
+            lines.push(format!(
+                "{}{name} r{}{suffix}",
+                "  ".repeat(depth),
+                package.revision
+            ));
+            if first {
+                stack.extend(
+                    package
+                        .dependencies
+                        .iter()
+                        .rev()
+                        .map(|dep| (dep, depth + 1)),
+                );
+            }
+        }
+        lines.join("\n")
+    }
+
+    /// Restore missing packages from the same revisions and verify all cached bytes.
+    pub fn sync(&self, root: &Path) -> Result<Vec<PathBuf>> {
+        let cache = cache_dir(root);
+        let mut repository = None;
+        let mut paths = Vec::new();
+        for (name, package) in &self.packages {
+            if !cache.join(&package.sha256).try_exists()? {
+                let repo = Repository::open(&mut repository)?;
+                ensure!(
+                    repo.get(name)?.revision == package.revision,
+                    "locked revision unavailable for {name}"
+                );
+                ensure!(
+                    cache::install(&cache, repo, name)? == package.sha256,
+                    "repository contents differ for {name}"
+                );
+            }
+            paths.push(
+                cache::verify(&cache, &package.sha256)
+                    .with_context(|| format!("cannot verify {name}"))?,
+            );
+        }
+        Ok(paths)
+    }
+}
+
+/// Add a direct requirement while preserving existing pins, or refresh all pins on update.
+pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
+    let state = root.join(".texium");
+    fs::create_dir_all(&state)?;
+    let guard = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(state.join("packages.lock"))?;
+    guard.lock()?;
+    let exists = root.join(MANIFEST).try_exists()?;
+    ensure!(
+        exists || add.is_some(),
+        "no Texium.toml; run texium add PACKAGE"
+    );
+    let mut document = if exists {
+        manifest(root)?
+    } else {
+        DocumentMut::new()
+    };
+    let original = document.to_string();
+    let mut names = direct(&document)?;
+    let mut changed = false;
+    if let Some(name) = add {
+        ensure!(valid_name(name), "invalid package name {name:?}");
+        changed = names.insert(name.to_owned());
+        if changed {
+            if !document.contains_key("packages") {
+                document["packages"] = toml_edit::value(Array::new());
+            }
+            document["packages"]
+                .as_array_mut()
+                .context("invalid package list")?
+                .push(name);
+        }
+    }
+    let mut locked = if add.is_some() && root.join(LOCK).try_exists()? {
+        Resolution::read(root)?.packages
+    } else {
+        BTreeMap::new()
+    };
+    let mut result = Resolution {
+        version: 1,
+        direct: names.clone(),
+        packages: BTreeMap::new(),
+    };
+    let mut repository = None;
+    while let Some(name) = names.pop_first() {
+        if result.packages.contains_key(&name) {
+            continue;
+        }
+        ensure!(valid_name(&name), "unsupported dependency {name:?}");
+        let package = if let Some(pin) = locked.remove(&name) {
+            pin
+        } else {
+            let repo = Repository::open(&mut repository)?;
+            let entry = repo.get(&name)?;
+            Package {
+                revision: entry.revision,
+                sha256: cache::install(&cache_dir(root), repo, &name)?,
+                dependencies: entry.dependencies.clone(),
+            }
+        };
+        names.extend(package.dependencies.iter().cloned());
+        result.packages.insert(name, package);
+    }
+    result.sync(root)?;
+    let serialized = serde_json::to_string_pretty(&result)? + "\n";
+    if changed {
+        write_atomic(root, MANIFEST, document.to_string().as_bytes())?;
+    }
+    if let Err(error) = write_atomic(root, LOCK, serialized.as_bytes()) {
+        if changed {
+            if exists {
+                write_atomic(root, MANIFEST, original.as_bytes())?;
+            } else {
+                fs::remove_file(root.join(MANIFEST))?;
+            }
+        }
+        return Err(error.context("could not save Texium.lock"));
+    }
+    Ok(result)
+}
+
+pub(crate) fn tex_inputs(root: &Path) -> Result<Option<OsString>> {
+    if !root.join(MANIFEST).try_exists()? {
+        return Ok(None);
+    }
+    let paths = Resolution::load(root)?.sync(root)?;
+    let mut inputs = vec![PathBuf::from(".")];
+    for path in paths {
+        for subtree in ["latex", "generic"] {
+            let directory = path.join("texmf-dist/tex").join(subtree);
+            if directory.is_dir() {
+                let mut recursive = directory.into_os_string();
+                recursive.push("//");
+                inputs.push(recursive.into());
+            }
+        }
+    }
+    // A trailing empty component asks Kpathsea to include the distribution defaults.
+    inputs.extend(env::split_paths(
+        &env::var_os("TEXINPUTS").unwrap_or_default(),
+    ));
+    Ok(Some(env::join_paths(inputs)?))
+}
