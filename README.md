@@ -7,7 +7,9 @@ library, and project package management for existing TeX Live installations.
 
 Install Rust 1.89 or newer and a TeX distribution with `latexmk` and at least one
 of pdfLaTeX, XeLaTeX, or LuaLaTeX. Make sure their executables are available on
-`PATH`. The macOS toolchain was verified with TeX Live 2025.
+`PATH`. Building the XZ reader requires a C toolchain or an installed
+liblzma development package. Remote package downloads use `curl` on `PATH`.
+The macOS toolchain was verified with TeX Live 2025.
 
 ```sh
 cargo install --path crates/texium --locked
@@ -47,10 +49,10 @@ checksums. The tree shows transitive requirements such as `amsmath` and
 marks repeated entries with `(*)`.
 
 - `texium add PACKAGE` preserves existing pins and resolves new requirements.
-- `texium sync` verifies cached files and restores missing packages from matching
-  local revisions. If a checksum fails, move the affected cache directory
+- `texium sync` verifies cached files and restores missing packages from the
+  shared cache or matching repository revisions. If a checksum fails, move the affected cache directory
   outside `.texium/packages` and run sync again.
-- `texium update` resolves the current manifest against the local installation.
+- `texium update` resolves the current manifest against the selected repository.
   Use it after editing the package list or upgrading TeX Live.
 
 Texium locates the installed tree through `kpsewhich`. Set
@@ -61,6 +63,69 @@ from the TeX Live database. Project sources take precedence, followed by
 cached inputs and the usual TeX search path. Engines, fonts, and other
 resources come from the host installation. Build and watch verify packages
 at startup. Restart watch after changing package requirements.
+
+### HTTPS repositories and offline builds
+
+To use a TeX Live network mirror, put its HTTPS root in `Texium.toml`.
+
+```toml
+repository = "https://mirrors.mit.edu/CTAN/systems/texlive/tlnet"
+packages = ["mathtools"]
+```
+
+Run `texium update` when switching sources. Texium trusts the selected
+mirror's HTTPS index and verifies each package archive against its SHA-512
+checksum. It extracts only listed LaTeX and generic inputs. The lockfile
+records the source and SHA-256 hashes of installed contents. A rolling
+mirror can retire revisions. Keep a copy of the cache for long-lived projects.
+
+Texium copies verified packages between projects through a shared store.
+Set `TEXIUM_CACHE_DIR` to an absolute directory to choose its location.
+The default is `texium/packages` under `XDG_CACHE_HOME`, `LOCALAPPDATA`, or
+`~/.cache`, in that order. Projects can operate with just their local cache
+when the default shared directory cannot be created.
+
+With `Texium.toml` and `Texium.lock` in a second project, run
+`TEXIUM_OFFLINE=1 texium sync` to restore from cache. Setting
+`TEXIUM_OFFLINE` disables Texium's network downloads. Unset it to download
+missing packages again.
+
+### Isolated package lookup
+
+Set `isolated = true` to restrict `TEXINPUTS` to project files and locked
+package directories. Include the base classes and drivers your document uses.
+For example, this manifest builds an article with pdfLaTeX on TeX Live 2025.
+
+```toml
+isolated = true
+packages = ["latex", "l3backend", "amsmath"]
+```
+
+Run `texium update` and then `texium build`. The TeX Live database can omit
+implicit requirements. Add missing packages explicitly. Host executables,
+precompiled formats, fonts, and bibliography tools still participate in
+the build. Documents have the filesystem permissions of the current user.
+
+### Legacy commands
+
+From the directory containing the manifest, prefix an existing command with
+`texium`. Supported commands are `pdflatex`, `xelatex`, `lualatex`,
+`latexmk`, `bibtex`, `biber`, and `kpsewhich`.
+
+```sh
+texium kpsewhich amsmath.sty
+texium pdflatex -halt-on-error main.tex
+```
+
+These commands pass arguments through and use the underlying tool's output
+locations and configuration. On Unix, existing scripts can also use a
+dedicated directory of symlinks to the installed Texium executable.
+
+```sh
+mkdir -p .texium/bin
+ln -s "$(command -v texium)" .texium/bin/pdflatex
+PATH="$PWD/.texium/bin:$PATH" pdflatex -halt-on-error main.tex
+```
 
 ## Development
 
@@ -102,6 +167,5 @@ unavailable in a restricted environment, set both `TEXMFVAR` and
 `TEXMFCACHE` to the same writable directory before running builds or
 comparisons.
 
-Remote repository downloads, shared caching, full environment isolation,
-and legacy command compatibility remain on the Phase 2 roadmap. See the
+See the
 [upstream review](docs/upstreams.md) for the integration and licensing status.

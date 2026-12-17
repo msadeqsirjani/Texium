@@ -1,8 +1,11 @@
-# Phase 1 upstream review
+# Upstream review
 
 The CLI runs the installed TeX toolchain as child processes. Phase 2 adds
 `toml_edit` for manifests, `serde` and `serde_json` for lockfiles, `sha2` for
-checksums, `tempfile` for staged writes, and `anyhow` for package diagnostics.
+checksums, `tempfile` for staged writes, `tar` and `xz2` for TeX Live archives,
+and `anyhow` for package diagnostics. Remote access invokes the host's `curl`.
+The XZ reader uses `lzma-sys`. Include the linked liblzma build in release
+dependency reviews.
 Each direct dependency declares MIT OR Apache-2.0 in Cargo metadata.
 The locked transitive graph includes `unicode-ident`, which also declares
 Unicode-3.0. Cargo publishing is disabled while Texium's project license
