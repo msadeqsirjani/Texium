@@ -126,10 +126,12 @@ impl Build {
 
     pub fn run(&self, mode: BuildMode) -> Result<(), BuildError> {
         let _output_lock = lock_output(&self.root.join(&self.output))?;
-        let inputs = crate::packages::tex_inputs(&self.root).map_err(BuildError::Packages)?;
+        let environment =
+            crate::packages::Environment::load(&self.root).map_err(BuildError::Packages)?;
         // latexmk tracks the old files, but cannot see a change in search order.
         let marker = self.pdf.with_extension("texium-inputs");
-        let fingerprint = inputs
+        let fingerprint = environment
+            .inputs
             .as_ref()
             .map(|paths| Sha256::digest(paths.as_encoded_bytes()));
         let previous = fs::read(&marker).ok();
@@ -142,9 +144,7 @@ impl Build {
             mode,
             force,
         );
-        if let Some(inputs) = inputs {
-            command.env("TEXINPUTS", inputs);
-        }
+        environment.apply(&mut command);
         if force {
             fs::write(&marker, []).map_err(|source| BuildError::CreateOutput {
                 path: marker.clone(),

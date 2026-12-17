@@ -12,6 +12,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use toml_edit::{Array, DocumentMut};
 
 const MANIFEST: &str = "Texium.toml";
@@ -119,10 +120,14 @@ impl Resolution {
 
     pub fn load(root: &Path) -> Result<Self> {
         let document = manifest(root)?;
-        let names = direct(&document)?;
+        Self::from_manifest(root, &document)
+    }
+
+    fn from_manifest(root: &Path, document: &DocumentMut) -> Result<Self> {
+        let names = direct(document)?;
         let locked = Self::read(root)?;
         ensure!(
-            names == locked.direct && repository_url(&document)? == locked.repository,
+            names == locked.direct && repository_url(document)? == locked.repository,
             "Texium.lock is stale; run texium update"
         );
         Ok(locked)
@@ -284,25 +289,62 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
     Ok(result)
 }
 
-pub(crate) fn tex_inputs(root: &Path) -> Result<Option<OsString>> {
-    if !root.join(MANIFEST).try_exists()? {
-        return Ok(None);
-    }
-    let paths = Resolution::load(root)?.sync(root)?;
-    let mut inputs = vec![PathBuf::from(".")];
-    for path in paths {
-        for subtree in ["latex", "generic"] {
-            let directory = path.join("texmf-dist/tex").join(subtree);
-            if directory.is_dir() {
-                let mut recursive = directory.into_os_string();
-                recursive.push("//");
-                inputs.push(recursive.into());
+/// The search path for managed LaTeX inputs, shared by builds and legacy commands.
+pub struct Environment {
+    pub(crate) inputs: Option<OsString>,
+    isolated: bool,
+}
+
+impl Environment {
+    pub fn load(root: &Path) -> Result<Self> {
+        if !root.join(MANIFEST).try_exists()? {
+            return Ok(Self {
+                inputs: None,
+                isolated: false,
+            });
+        }
+        let document = manifest(root)?;
+        let isolated = document
+            .get("isolated")
+            .map(|value| value.as_bool().context("isolated must be a boolean"))
+            .transpose()?
+            .unwrap_or(false);
+        let paths = Resolution::from_manifest(root, &document)?.sync(root)?;
+        let mut inputs = vec![PathBuf::from(".")];
+        for path in paths {
+            for subtree in ["latex", "generic"] {
+                let directory = path.join("texmf-dist/tex").join(subtree);
+                if directory.is_dir() {
+                    let mut recursive = directory.into_os_string();
+                    recursive.push("//");
+                    inputs.push(recursive.into());
+                }
             }
         }
+        if !isolated {
+            // An empty component asks Kpathsea to include distribution defaults.
+            inputs.extend(env::split_paths(
+                &env::var_os("TEXINPUTS").unwrap_or_default(),
+            ));
+        }
+        Ok(Self {
+            inputs: Some(env::join_paths(inputs)?),
+            isolated,
+        })
     }
-    // A trailing empty component asks Kpathsea to include the distribution defaults.
-    inputs.extend(env::split_paths(
-        &env::var_os("TEXINPUTS").unwrap_or_default(),
-    ));
-    Ok(Some(env::join_paths(inputs)?))
+
+    pub fn apply(&self, command: &mut Command) {
+        if self.isolated {
+            // Kpathsea checks program-specific variables before the generic value.
+            for (key, _) in env::vars_os() {
+                let name = key.to_string_lossy().to_ascii_uppercase();
+                if name.starts_with("TEXINPUTS.") || name.starts_with("TEXINPUTS_") {
+                    command.env_remove(key);
+                }
+            }
+        }
+        if let Some(inputs) = &self.inputs {
+            command.env("TEXINPUTS", inputs);
+        }
+    }
 }
