@@ -32,11 +32,15 @@ fn digest(root: &Path) -> Result<String> {
     list_files(root, Path::new(""), &mut files)?;
     let mut hash = Sha256::new();
     for path in files {
-        let bytes = fs::read(root.join(&path))?;
+        let mut file = fs::File::open(root.join(&path))?;
+        let size = file.metadata()?.len();
         hash.update((path.len() as u64).to_be_bytes());
         hash.update(path.as_bytes());
-        hash.update((bytes.len() as u64).to_be_bytes());
-        hash.update(bytes);
+        hash.update(size.to_be_bytes());
+        ensure!(
+            std::io::copy(&mut file, &mut hash)? == size,
+            "file size changed during verification"
+        );
     }
     Ok(format!("{:x}", hash.finalize()))
 }
