@@ -5,7 +5,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::repository::Repository;
+use super::repository::{Repository, Source};
 
 fn list_files(root: &Path, relative: &Path, files: &mut BTreeSet<String>) -> Result<()> {
     for child in fs::read_dir(root.join(relative))? {
@@ -69,11 +69,16 @@ pub(super) fn install(cache: &Path, repository: &Repository, name: &str) -> Resu
     let entry = repository.get(name)?;
     fs::create_dir_all(cache)?;
     let stage = tempfile::tempdir_in(cache)?;
-    for file in &entry.files {
-        let target = stage.path().join(file);
-        fs::create_dir_all(target.parent().context("missing package directory")?)?;
-        fs::copy(repository.root.join(file), target)
-            .with_context(|| format!("cannot install {file}"))?;
+    match &repository.source {
+        Source::Remote(url) => super::remote::install(url, name, entry, stage.path())?,
+        Source::Local(root) => {
+            for file in &entry.files {
+                let target = stage.path().join(file);
+                fs::create_dir_all(target.parent().context("missing package directory")?)?;
+                fs::copy(root.join(file), target)
+                    .with_context(|| format!("cannot install {file}"))?;
+            }
+        }
     }
     let checksum = digest(stage.path())?;
     publish(stage, cache, &checksum)?;

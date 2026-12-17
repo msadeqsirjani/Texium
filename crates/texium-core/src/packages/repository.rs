@@ -9,24 +9,34 @@ use std::process::Command;
 #[derive(Default)]
 pub(super) struct Entry {
     pub revision: u64,
+    pub checksum: String,
     pub dependencies: BTreeSet<String>,
     pub files: BTreeSet<String>,
 }
 
 pub(super) struct Repository {
-    pub root: PathBuf,
+    pub source: Source,
     entries: BTreeMap<String, Entry>,
 }
 
+pub(super) enum Source {
+    Local(PathBuf),
+    Remote(String),
+}
+
 impl Repository {
-    pub fn open(slot: &mut Option<Self>) -> Result<&Self> {
+    pub fn open<'a>(slot: &'a mut Option<Self>, url: Option<&str>) -> Result<&'a Self> {
         match slot {
             Some(repo) => Ok(repo),
-            None => Ok(slot.insert(Self::discover()?)),
+            None => Ok(slot.insert(Self::discover(url)?)),
         }
     }
 
-    fn discover() -> Result<Self> {
+    fn discover(url: Option<&str>) -> Result<Self> {
+        if let Some(url) = url {
+            let file = super::remote::index(url)?;
+            return Self::parse(Source::Remote(url.to_owned()), file);
+        }
         let root = match env::var_os("TEXIUM_TEXLIVE_ROOT") {
             Some(path) => PathBuf::from(path),
             None => {
@@ -45,6 +55,10 @@ impl Repository {
         let database = root.join("tlpkg/texlive.tlpdb");
         let file =
             File::open(&database).with_context(|| format!("cannot open {}", database.display()))?;
+        Self::parse(Source::Local(root), file)
+    }
+
+    fn parse(source: Source, file: File) -> Result<Self> {
         let mut entries = BTreeMap::new();
         let mut name = String::new();
         let mut entry = Entry::default();
@@ -60,6 +74,13 @@ impl Repository {
                 package = false;
                 runtime = false;
             } else if let Some(path) = line.strip_prefix(' ') {
+                let normalized;
+                let path = if let Some(relative) = path.strip_prefix("RELOC/") {
+                    normalized = format!("texmf-dist/{relative}");
+                    normalized.as_str()
+                } else {
+                    path
+                };
                 if runtime
                     && (path.starts_with("texmf-dist/tex/latex/")
                         || path.starts_with("texmf-dist/tex/generic/"))
@@ -74,6 +95,8 @@ impl Repository {
                     package = true;
                 } else if let Some(value) = line.strip_prefix("revision ") {
                     entry.revision = value.parse().context("invalid TeX Live revision")?;
+                } else if let Some(value) = line.strip_prefix("containerchecksum ") {
+                    entry.checksum = value.to_owned();
                 } else if let Some(value) = line.strip_prefix("depend ") {
                     entry.dependencies.insert(value.to_owned());
                 }
@@ -82,12 +105,12 @@ impl Repository {
         if package {
             entries.insert(name, entry);
         }
-        Ok(Self { root, entries })
+        Ok(Self { source, entries })
     }
 
     pub fn get(&self, name: &str) -> Result<&Entry> {
         let entry = self.entries.get(name).with_context(|| {
-            format!("package {name:?} is missing from the installed TeX Live repository")
+            format!("package {name:?} is missing from the selected TeX Live repository")
         })?;
         ensure!(entry.revision > 0, "missing revision for {name}");
         ensure!(

@@ -1,5 +1,6 @@
-//! Project-local package resolution against an installed TeX Live tree.
+//! Locked TeX package resolution and installation.
 mod cache;
+mod remote;
 mod repository;
 
 use anyhow::{ensure, Context, Result};
@@ -26,6 +27,8 @@ struct Package {
 #[derive(Serialize, Deserialize)]
 pub struct Resolution {
     version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repository: Option<String>,
     direct: BTreeSet<String>,
     packages: BTreeMap<String, Package>,
 }
@@ -35,6 +38,27 @@ fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-+_".contains(&b))
+}
+
+fn repository_url(document: &DocumentMut) -> Result<Option<String>> {
+    let Some(value) = document.get("repository") else {
+        return Ok(None);
+    };
+    let url = value
+        .as_str()
+        .context("repository must be an HTTPS URL")?
+        .trim_end_matches('/');
+    let host = url
+        .strip_prefix("https://")
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or("");
+    ensure!(
+        !host.is_empty()
+            && !url.contains(['@', '?', '#', '\\'])
+            && !url.contains(char::is_whitespace),
+        "expected an HTTPS TeX Live repository URL without credentials, query or fragment"
+    );
+    Ok(Some(url.to_owned()))
 }
 
 fn direct(document: &DocumentMut) -> Result<BTreeSet<String>> {
@@ -94,10 +118,11 @@ impl Resolution {
     }
 
     pub fn load(root: &Path) -> Result<Self> {
-        let names = direct(&manifest(root)?)?;
+        let document = manifest(root)?;
+        let names = direct(&document)?;
         let locked = Self::read(root)?;
         ensure!(
-            names == locked.direct,
+            names == locked.direct && repository_url(&document)? == locked.repository,
             "Texium.lock is stale; run texium update"
         );
         Ok(locked)
@@ -144,7 +169,7 @@ impl Resolution {
                 }
             }
             if !cache.join(checksum).try_exists()? {
-                let repo = Repository::open(&mut repository)?;
+                let repo = Repository::open(&mut repository, self.repository.as_deref())?;
                 ensure!(
                     repo.get(name)?.revision == package.revision,
                     "locked revision unavailable for {name}"
@@ -204,13 +229,20 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
                 .push(name);
         }
     }
+    let url = repository_url(&document)?;
     let mut locked = if add.is_some() && root.join(LOCK).try_exists()? {
-        Resolution::read(root)?.packages
+        let old = Resolution::read(root)?;
+        ensure!(
+            old.repository == url,
+            "repository changed; run texium update"
+        );
+        old.packages
     } else {
         BTreeMap::new()
     };
     let mut result = Resolution {
         version: 1,
+        repository: url,
         direct: names.clone(),
         packages: BTreeMap::new(),
     };
@@ -223,7 +255,7 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
         let package = if let Some(pin) = locked.remove(&name) {
             pin
         } else {
-            let repo = Repository::open(&mut repository)?;
+            let repo = Repository::open(&mut repository, result.repository.as_deref())?;
             let entry = repo.get(&name)?;
             Package {
                 revision: entry.revision,
