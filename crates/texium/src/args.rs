@@ -1,0 +1,149 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use texium_core::{BuildMode, Engine, DEFAULT_SOURCE};
+
+pub(crate) const HELP: &str = "\
+Texium — local LaTeX builds
+
+Usage:
+  texium init [DIRECTORY]
+  texium build [SOURCE] [--engine ENGINE]
+  texium watch [SOURCE] [--engine ENGINE]
+  texium doctor
+  texium --version
+
+SOURCE defaults to main.tex. ENGINE is pdflatex (default), xelatex, or lualatex.
+Use -- before a path beginning with a hyphen.";
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum CliCommand {
+    Help,
+    Version,
+    Init {
+        directory: PathBuf,
+    },
+    Compile {
+        source: PathBuf,
+        engine: Engine,
+        mode: BuildMode,
+    },
+    Doctor,
+}
+
+impl CliCommand {
+    pub(crate) fn parse(args: &[OsString]) -> Result<Self, String> {
+        let Some((command, args)) = args.split_first() else {
+            return Ok(Self::Help);
+        };
+        if args == ["--help"]
+            && matches!(
+                command.to_str(),
+                Some("init" | "build" | "watch" | "doctor")
+            )
+        {
+            return Ok(Self::Help);
+        }
+
+        match command.to_str() {
+            Some("-h" | "--help" | "help") if args.is_empty() => Ok(Self::Help),
+            Some("-V" | "--version") if args.is_empty() => Ok(Self::Version),
+            Some("init") => {
+                let directory = match args {
+                    [] => PathBuf::from("."),
+                    [flag, directory] if flag == "--" => PathBuf::from(directory),
+                    [directory] if !directory.as_encoded_bytes().starts_with(b"-") => {
+                        PathBuf::from(directory)
+                    }
+                    _ => return Err("usage: texium init [DIRECTORY]".into()),
+                };
+                Ok(Self::Init { directory })
+            }
+            Some("build" | "watch") => {
+                let (source, engine) = build_args(args)?;
+                let mode = if command == "watch" {
+                    BuildMode::Watch
+                } else {
+                    BuildMode::Once
+                };
+                Ok(Self::Compile {
+                    source,
+                    engine,
+                    mode,
+                })
+            }
+            Some("doctor") if args.is_empty() => Ok(Self::Doctor),
+            _ => Err("invalid command or arguments; run texium --help".into()),
+        }
+    }
+}
+
+fn build_args(args: &[OsString]) -> Result<(PathBuf, Engine), String> {
+    let mut args = args.iter();
+    let mut source = None;
+    let mut engine = None;
+    let mut positional = false;
+    while let Some(arg) = args.next() {
+        if !positional {
+            match arg.to_str() {
+                Some("--") => {
+                    positional = true;
+                    continue;
+                }
+                Some("--engine") => {
+                    if engine.is_some() {
+                        return Err("--engine may only be given once".into());
+                    }
+                    let name = args
+                        .next()
+                        .and_then(|value| value.to_str())
+                        .ok_or("--engine needs an engine name")?;
+                    engine = Some(name.parse()?);
+                    continue;
+                }
+                _ if arg.as_encoded_bytes().starts_with(b"-") => {
+                    return Err(format!("unknown option {arg:?}"));
+                }
+                _ => {}
+            }
+        }
+        if source.is_some() {
+            return Err("expected one .tex source file".into());
+        }
+        source = Some(PathBuf::from(arg));
+    }
+    Ok((
+        source.unwrap_or_else(|| DEFAULT_SOURCE.into()),
+        engine.unwrap_or_default(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_defaults_to_the_starter_document() {
+        assert_eq!(
+            CliCommand::parse(&["build".into()]).unwrap(),
+            CliCommand::Compile {
+                source: "main.tex".into(),
+                engine: Engine::PdfLatex,
+                mode: BuildMode::Once,
+            }
+        );
+    }
+
+    #[test]
+    fn watch_accepts_explicit_engine_and_hyphenated_path() {
+        let args = ["watch", "--engine", "lualatex", "--", "-draft.tex"].map(OsString::from);
+        assert_eq!(
+            CliCommand::parse(&args).unwrap(),
+            CliCommand::Compile {
+                source: "-draft.tex".into(),
+                engine: Engine::LuaLatex,
+                mode: BuildMode::Watch,
+            }
+        );
+    }
+}

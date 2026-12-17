@@ -1,0 +1,113 @@
+mod args;
+
+use std::env;
+use std::ffi::OsString;
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use texium_core::{init, Build, BuildError, BuildMode, Toolchain};
+
+use crate::args::{CliCommand, HELP};
+
+fn main() -> ExitCode {
+    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let command = match CliCommand::parse(&args) {
+        Ok(command) => command,
+        Err(error) => return fail(error),
+    };
+    match run(command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => fail(error),
+    }
+}
+
+fn fail(error: impl fmt::Display) -> ExitCode {
+    eprintln!("texium: {error}");
+    ExitCode::FAILURE
+}
+
+#[derive(Debug)]
+enum RunError {
+    Init {
+        directory: PathBuf,
+        source: io::Error,
+    },
+    Build(BuildError),
+    ToolchainUnavailable,
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Init { directory, source } => {
+                write!(f, "could not initialize {}: {source}", directory.display())
+            }
+            Self::Build(error @ BuildError::Launch(source))
+                if source.kind() == io::ErrorKind::NotFound =>
+            {
+                write!(f, "{error}; run texium doctor")
+            }
+            Self::Build(error @ BuildError::Failed(_)) => {
+                write!(f, "{error}; see the build output above")
+            }
+            Self::Build(error) => error.fmt(f),
+            Self::ToolchainUnavailable => f.write_str(
+                "install latexmk and at least one LaTeX engine, then make them available on PATH",
+            ),
+        }
+    }
+}
+
+impl From<BuildError> for RunError {
+    fn from(error: BuildError) -> Self {
+        Self::Build(error)
+    }
+}
+
+fn run(command: CliCommand) -> Result<(), RunError> {
+    match command {
+        CliCommand::Help => println!("{HELP}"),
+        CliCommand::Version => println!("texium {}", env!("CARGO_PKG_VERSION")),
+        CliCommand::Init { directory } => {
+            let source = init(&directory).map_err(|source| RunError::Init { directory, source })?;
+            println!("Created {}", source.display());
+        }
+        CliCommand::Compile {
+            source,
+            engine,
+            mode,
+        } => {
+            let build = Build::new(&source, engine)?;
+            if mode == BuildMode::Watch {
+                println!(
+                    "Watching {}. PDF will be written to {}",
+                    source.display(),
+                    build.pdf().display()
+                );
+            }
+            build.run(mode)?;
+            if mode == BuildMode::Once {
+                println!("Built {}", build.pdf().display());
+            }
+        }
+        CliCommand::Doctor => {
+            let tools = Toolchain::detect();
+            for tool in std::iter::once(&tools.latexmk).chain(&tools.engines) {
+                match &tool.version {
+                    Ok(version) => println!(
+                        "{}: {}",
+                        tool.executable,
+                        version.as_deref().unwrap_or("available")
+                    ),
+                    Err(error) => println!("{}: {error}", tool.executable),
+                }
+            }
+            if !tools.is_available() {
+                return Err(RunError::ToolchainUnavailable);
+            }
+        }
+    }
+    Ok(())
+}

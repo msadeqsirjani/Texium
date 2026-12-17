@@ -1,0 +1,9 @@
+[package]
+name = "texium"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+texium-core = { path = "../texium-core" }
