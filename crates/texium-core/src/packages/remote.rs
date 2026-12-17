@@ -61,7 +61,11 @@ pub(super) fn index(base: &str) -> Result<File> {
 }
 
 pub(super) fn install(base: &str, name: &str, entry: &Entry, stage: &Path) -> Result<()> {
-    let mut file = download(&format!("{base}/archive/{name}.tar.xz"))?;
+    let file = download(&format!("{base}/archive/{name}.tar.xz"))?;
+    verify_archive(file, name, entry, stage)
+}
+
+fn verify_archive(mut file: File, name: &str, entry: &Entry, stage: &Path) -> Result<()> {
     let mut hash = Sha512::new();
     io::copy(&mut file, &mut hash)?;
     ensure!(
@@ -127,6 +131,21 @@ mod tests {
         let mut file = builder.into_inner().unwrap().finish().unwrap();
         file.rewind().unwrap();
         file
+    }
+
+    #[test]
+    fn corrupt_archive_fails_before_extraction() {
+        let destination = tempfile::tempdir().unwrap();
+        let mut entry = Entry {
+            checksum: "0".repeat(128),
+            ..Entry::default()
+        };
+        entry
+            .files
+            .insert("texmf-dist/tex/latex/example/demo.sty".into());
+        let error = verify_archive(archive(), "example", &entry, destination.path()).unwrap_err();
+        assert!(error.to_string().contains("archive checksum mismatch"));
+        assert_eq!(fs::read_dir(destination.path()).unwrap().count(), 0);
     }
 
     #[test]

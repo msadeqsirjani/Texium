@@ -256,3 +256,36 @@ exit 17
         assert_eq!(result.stdout, b".\n-halt-on-error\npaper draft.tex\n");
     }
 }
+
+#[test]
+fn offline_update_preserves_pins_and_rejects_insecure_sources() {
+    let project = Project::new();
+    let manifest = project.0.join("Texium.toml");
+    let lock = project.0.join("Texium.lock");
+    fs::write(&manifest, "packages = []").unwrap();
+    assert!(project
+        .cli()
+        .arg("update")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let original = fs::read(&lock).unwrap();
+    for (url, expected) in [
+        ("http://example.invalid", "HTTPS"),
+        ("https://example.invalid", "TEXIUM_OFFLINE"),
+    ] {
+        let document = format!("repository = {url:?}\npackages = [\"example\"]\n");
+        fs::write(&manifest, &document).unwrap();
+        let result = project
+            .cli()
+            .env("TEXIUM_OFFLINE", "1")
+            .arg("update")
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(expected));
+        assert_eq!(fs::read(&lock).unwrap(), original);
+        assert_eq!(fs::read_to_string(&manifest).unwrap(), document);
+    }
+}
