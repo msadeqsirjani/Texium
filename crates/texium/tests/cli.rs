@@ -118,3 +118,77 @@ fn subprocess_status_and_missing_output_propagate_to_the_cli() {
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("latexmk failed"));
 }
+
+#[test]
+fn package_pins_survive_offline_builds_and_reject_tampering() {
+    let project = Project::new();
+    let root = &project.0;
+    let database = root.join("tlpkg/texlive.tlpdb");
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let files = root.join("texmf-dist/tex/latex/example");
+    fs::create_dir_all(&files).unwrap();
+    for package in ["example", "helper"] {
+        fs::write(files.join(format!("{package}.sty")), package).unwrap();
+    }
+    let records = "name example
+category Package
+revision 10
+depend helper
+runfiles size=1
+ texmf-dist/tex/latex/example/example.sty
+
+name helper
+category Package
+revision 2
+runfiles size=1
+ texmf-dist/tex/latex/example/helper.sty";
+    fs::write(&database, records).unwrap();
+    let invoke = |args: &[&str]| {
+        project
+            .cli()
+            .env("TEXIUM_TEXLIVE_ROOT", root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let added = invoke(&["add", "example"]);
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(added.stdout).unwrap(),
+        "example r10\n  helper r2\n"
+    );
+    let manifest = root.join("Texium.toml");
+    let lock = root.join("Texium.lock");
+    let original = fs::read(&lock).unwrap();
+    let requirements = fs::read(&manifest).unwrap();
+    assert!(!invoke(&["add", "unknown"]).status.success());
+    assert_eq!(fs::read(&manifest).unwrap(), requirements);
+    assert_eq!(fs::read(&lock).unwrap(), original);
+    fs::write(&database, records.replace("revision 10", "revision 11")).unwrap();
+    assert!(invoke(&["add", "example"]).status.success());
+    assert_eq!(fs::read(&lock).unwrap(), original);
+    assert!(invoke(&["update"]).status.success());
+    assert_ne!(fs::read(&lock).unwrap(), original);
+    fs::remove_dir_all(root.join(".texium/packages")).unwrap();
+    assert!(invoke(&["sync"]).status.success());
+    fs::remove_file(database).unwrap();
+    assert!(invoke(&["sync"]).status.success());
+    fs::write(&manifest, "packages = []").unwrap();
+    assert!(!invoke(&["tree"]).status.success());
+    fs::write(manifest, requirements).unwrap();
+    let package = fs::read_dir(root.join(".texium/packages"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(package.join("unexpected.sty"), "new content").unwrap();
+    assert!(!invoke(&["sync"]).status.success());
+    texium_core::init(root).unwrap();
+    let failure = invoke(&["build"]);
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("checksum mismatch"));
+}
