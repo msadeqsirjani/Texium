@@ -17,7 +17,10 @@ impl Project {
 
     fn cli(&self) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_texium"));
-        command.current_dir(&self.0).env("PATH", &self.0);
+        command
+            .current_dir(&self.0)
+            .env("PATH", &self.0)
+            .env("TEXIUM_CACHE_DIR", self.0.join("cache"));
         command
     }
 }
@@ -176,6 +179,20 @@ runfiles size=1
     fs::remove_dir_all(root.join(".texium/packages")).unwrap();
     assert!(invoke(&["sync"]).status.success());
     fs::remove_file(database).unwrap();
+    let second = Project::new();
+    fs::copy(&manifest, second.0.join("Texium.toml")).unwrap();
+    fs::copy(&lock, second.0.join("Texium.lock")).unwrap();
+    let restored = second
+        .cli()
+        .env("TEXIUM_CACHE_DIR", root.join("cache"))
+        .arg("sync")
+        .output()
+        .unwrap();
+    assert!(
+        restored.status.success(),
+        "{}",
+        String::from_utf8_lossy(&restored.stderr)
+    );
     assert!(invoke(&["sync"]).status.success());
     fs::write(&manifest, "packages = []").unwrap();
     assert!(!invoke(&["tree"]).status.success());

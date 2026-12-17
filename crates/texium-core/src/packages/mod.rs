@@ -134,8 +134,16 @@ impl Resolution {
         let cache = cache_dir(root);
         let mut repository = None;
         let mut paths = Vec::new();
+        let shared = cache::shared()?;
         for (name, package) in &self.packages {
-            if !cache.join(&package.sha256).try_exists()? {
+            let checksum = &package.sha256;
+            cache::validate_checksum(checksum)?;
+            if let Some(store) = &shared {
+                if !cache.join(checksum).try_exists()? && store.join(checksum).try_exists()? {
+                    cache::replicate(store, &cache, checksum)?;
+                }
+            }
+            if !cache.join(checksum).try_exists()? {
                 let repo = Repository::open(&mut repository)?;
                 ensure!(
                     repo.get(name)?.revision == package.revision,
@@ -145,6 +153,11 @@ impl Resolution {
                     cache::install(&cache, repo, name)? == package.sha256,
                     "repository contents differ for {name}"
                 );
+            }
+            if let Some(store) = &shared {
+                if !store.join(checksum).try_exists()? {
+                    cache::replicate(&cache, store, checksum)?;
+                }
             }
             paths.push(
                 cache::verify(&cache, &package.sha256)

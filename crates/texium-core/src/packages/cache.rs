@@ -1,6 +1,7 @@
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -40,12 +41,21 @@ fn digest(root: &Path) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-pub(super) fn verify(cache: &Path, checksum: &str) -> Result<PathBuf> {
+pub(super) fn validate_checksum(checksum: &str) -> Result<()> {
     ensure!(
         checksum.len() == 64 && checksum.bytes().all(|b| b.is_ascii_hexdigit()),
         "invalid package checksum"
     );
+    Ok(())
+}
+
+pub(super) fn verify(cache: &Path, checksum: &str) -> Result<PathBuf> {
+    validate_checksum(checksum)?;
     let path = cache.join(checksum);
+    ensure!(
+        path.symlink_metadata()?.is_dir(),
+        "invalid cached package directory"
+    );
     ensure!(
         digest(&path).with_context(|| format!("cannot read cached package {}", path.display()))?
             == checksum,
@@ -66,12 +76,58 @@ pub(super) fn install(cache: &Path, repository: &Repository, name: &str) -> Resu
             .with_context(|| format!("cannot install {file}"))?;
     }
     let checksum = digest(stage.path())?;
-    let destination = cache.join(&checksum);
+    publish(stage, cache, &checksum)?;
+    Ok(checksum)
+}
+
+fn publish(stage: tempfile::TempDir, cache: &Path, checksum: &str) -> Result<()> {
+    let destination = cache.join(checksum);
     if let Err(error) = fs::rename(stage.path(), &destination) {
         if !destination.exists() {
             return Err(error.into());
         }
-        verify(cache, &checksum)?;
+        verify(cache, checksum)?;
     }
-    Ok(checksum)
+    Ok(())
+}
+
+pub(super) fn shared() -> Result<Option<PathBuf>> {
+    if let Some(directory) = env::var_os("TEXIUM_CACHE_DIR") {
+        let directory = PathBuf::from(directory);
+        ensure!(directory.is_absolute(), "TEXIUM_CACHE_DIR must be absolute");
+        fs::create_dir_all(&directory)?;
+        return Ok(Some(directory));
+    }
+    let base = env::var_os("XDG_CACHE_HOME")
+        .or_else(|| env::var_os("LOCALAPPDATA"))
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")));
+    // Read-only home directories can still use the project cache.
+    Ok(base
+        .map(|path| path.join("texium/packages"))
+        .filter(|path| path.is_absolute() && fs::create_dir_all(path).is_ok()))
+}
+
+/// Copy through a staging directory so project edits cannot affect other projects.
+pub(super) fn replicate(source: &Path, destination: &Path, checksum: &str) -> Result<()> {
+    validate_checksum(checksum)?;
+    if destination.join(checksum).try_exists()? {
+        verify(destination, checksum)?;
+        return Ok(());
+    }
+    let root = verify(source, checksum)?;
+    fs::create_dir_all(destination)?;
+    let stage = tempfile::tempdir_in(destination)?;
+    let mut files = BTreeSet::new();
+    list_files(&root, Path::new(""), &mut files)?;
+    for path in files {
+        let target = stage.path().join(&path);
+        fs::create_dir_all(target.parent().context("missing package directory")?)?;
+        fs::copy(root.join(path), target)?;
+    }
+    ensure!(
+        digest(stage.path())? == checksum,
+        "package changed during copy"
+    );
+    publish(stage, destination, checksum)
 }
