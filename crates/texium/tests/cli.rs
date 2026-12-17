@@ -209,3 +209,50 @@ runfiles size=1
     let failure = invoke(&["build"]);
     assert!(String::from_utf8_lossy(&failure.stderr).contains("checksum mismatch"));
 }
+
+#[cfg(unix)]
+#[test]
+fn legacy_alias_forwards_arguments_and_status_without_host_inputs() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let project = Project::new();
+    let root = &project.0;
+    let shim = root.join("shims");
+    fs::create_dir(&shim).unwrap();
+    symlink(env!("CARGO_BIN_EXE_texium"), shim.join("pdflatex")).unwrap();
+    fs::write(root.join("Texium.toml"), "isolated = true\npackages = []\n").unwrap();
+    assert!(project
+        .cli()
+        .arg("update")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let driver = root.join("pdflatex");
+    fs::write(
+        &driver,
+        r#"#!/bin/sh
+echo "$TEXINPUTS"
+echo "$1"
+echo "$2"
+exit 17
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(driver, fs::Permissions::from_mode(0o700)).unwrap();
+    for mut command in [Command::new(shim.join("pdflatex")), {
+        let mut cli = project.cli();
+        cli.arg("pdflatex");
+        cli
+    }] {
+        let result = command
+            .current_dir(root)
+            .env("PATH", std::env::join_paths([&shim, root]).unwrap())
+            .env("TEXIUM_CACHE_DIR", root.join("cache"))
+            .env("TEXINPUTS", "/outside:")
+            .args(["-halt-on-error", "paper draft.tex"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(17));
+        assert_eq!(result.stdout, b".\n-halt-on-error\npaper draft.tex\n");
+    }
+}

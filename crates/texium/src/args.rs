@@ -15,6 +15,7 @@ Usage:
   texium sync
   texium update
   texium doctor
+  texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|kpsewhich> [ARGS...]
   texium --version
 
 SOURCE defaults to main.tex. ENGINE is pdflatex (default), xelatex, or lualatex.

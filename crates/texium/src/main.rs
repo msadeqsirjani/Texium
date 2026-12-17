@@ -1,4 +1,5 @@
 mod args;
+mod legacy;
 
 use std::env;
 use std::ffi::OsString;
@@ -13,7 +14,19 @@ use texium_core::{init, Build, BuildError, BuildMode, Toolchain};
 use crate::args::{CliCommand, HELP};
 
 fn main() -> ExitCode {
-    let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let mut arguments = env::args_os();
+    let program = arguments.next().unwrap_or_default();
+    let args: Vec<OsString> = arguments.collect();
+    if let Some(name) = legacy::shim_name(&program) {
+        return legacy::run(name, &args).unwrap_or_else(fail);
+    }
+    if let Some(name) = args
+        .first()
+        .and_then(|arg| arg.to_str())
+        .filter(|name| legacy::supported(name))
+    {
+        return legacy::run(name, &args[1..]).unwrap_or_else(fail);
+    }
     let command = match CliCommand::parse(&args) {
         Ok(command) => command,
         Err(error) => return fail(error),
