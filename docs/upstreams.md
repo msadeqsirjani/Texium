@@ -1,9 +1,13 @@
 # Phase 1 upstream review
 
-The CLI runs the installed TeX toolchain as child processes. The Rust workspace
-has zero third-party crates and includes no vendored upstream components,
-engines, packages, or fonts. Cargo publishing is disabled while Texium's
-project license is being decided.
+The CLI runs the installed TeX toolchain as child processes. Phase 2 adds
+`toml_edit` for manifests, `serde` and `serde_json` for lockfiles, `sha2` for
+checksums, `tempfile` for staged writes, and `anyhow` for package diagnostics.
+Each direct dependency declares MIT OR Apache-2.0 in Cargo metadata.
+The locked transitive graph includes `unicode-ident`, which also declares
+Unicode-3.0. Cargo publishing is disabled while Texium's project license
+is being decided. The project cache contains local copies of TeX inputs
+and is excluded from version control.
 
 The local verification used TeX Live 2025 with latexmk 4.86a. The Python
 comparison harness uses the standard library and invokes Poppler's

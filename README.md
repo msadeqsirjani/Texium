@@ -1,7 +1,7 @@
 # Texium
 
-Texium is a Rust-based LaTeX toolchain. The Phase 1 prototype provides a local
-CLI and a reusable compilation library for existing TeX installations.
+Texium is a Rust-based LaTeX toolchain with a local CLI, reusable compilation
+library, and project package management for existing TeX Live installations.
 
 ## Build and run
 
@@ -27,6 +27,40 @@ directory permits one active Texium build or watch session.
 Texium uses `latexmk` for references, bibliography generation, and dependency
 tracking. It ignores automatic `latexmk` configuration scripts and disables
 engine shell escape. Use this local prototype with documents you trust.
+
+## Project packages
+
+Run package commands beside the main document. For example, in the `paper`
+directory created above, install the TeX Live package named `mathtools`.
+
+```sh
+cd paper
+texium add mathtools
+texium tree
+texium build
+```
+
+Add `\usepackage{mathtools}` to the preamble to use it. The first `add`
+creates `Texium.toml` with `packages = ["mathtools"]`. Commit it alongside
+`Texium.lock`, which records exact revisions, dependencies, and SHA-256
+checksums. The tree shows transitive requirements such as `amsmath` and
+marks repeated entries with `(*)`.
+
+- `texium add PACKAGE` preserves existing pins and resolves new requirements.
+- `texium sync` verifies cached files and restores missing packages from matching
+  local revisions. If a checksum fails, move the affected cache directory
+  outside `.texium/packages` and run sync again.
+- `texium update` resolves the current manifest against the local installation.
+  Use it after editing the package list or upgrading TeX Live.
+
+Texium locates the installed tree through `kpsewhich`. Set
+`TEXIUM_TEXLIVE_ROOT` to select a tree containing `tlpkg/texlive.tlpdb` and
+`texmf-dist`. The current importer caches runtime files from `tex/latex`
+and `tex/generic` under `.texium/packages/<checksum>`. Dependencies come
+from the TeX Live database. Project sources take precedence, followed by
+cached inputs and the usual TeX search path. Engines, fonts, and other
+resources come from the host installation. Build and watch verify packages
+at startup. Restart watch after changing package requirements.
 
 ## Development
 
@@ -68,6 +102,6 @@ unavailable in a restricted environment, set both `TEXMFVAR` and
 `TEXMFCACHE` to the same writable directory before running builds or
 comparisons.
 
-Package management, lockfiles, and isolated environments are the next roadmap
-phase. Studio, Web, Server, and Refium are later milestones. See the
+Remote repository downloads, shared caching, full environment isolation,
+and legacy command compatibility remain on the Phase 2 roadmap. See the
 [upstream review](docs/upstreams.md) for the integration and licensing status.
