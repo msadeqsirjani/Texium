@@ -4,8 +4,9 @@ use std::env;
 use std::ffi::OsString;
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use texium_core::packages::{resolve, Resolution};
 
 use texium_core::{init, Build, BuildError, BuildMode, Toolchain};
 
@@ -35,6 +36,7 @@ enum RunError {
         source: io::Error,
     },
     Build(BuildError),
+    Packages(String),
     ToolchainUnavailable,
 }
 
@@ -53,6 +55,7 @@ impl fmt::Display for RunError {
                 write!(f, "{error}; see the build output above")
             }
             Self::Build(error) => error.fmt(f),
+            Self::Packages(message) => f.write_str(message),
             Self::ToolchainUnavailable => f.write_str(
                 "install latexmk and at least one LaTeX engine, then make them available on PATH",
             ),
@@ -91,6 +94,21 @@ fn run(command: CliCommand) -> Result<(), RunError> {
             if mode == BuildMode::Once {
                 println!("Built {}", build.pdf().display());
             }
+        }
+        CliCommand::Add(_) | CliCommand::Update | CliCommand::Tree | CliCommand::Sync => {
+            let root = Path::new(".");
+            let resolution = match &command {
+                CliCommand::Add(name) => resolve(root, Some(name)),
+                CliCommand::Update => resolve(root, None),
+                _ => Resolution::load(root),
+            }
+            .map_err(|error| RunError::Packages(format!("{error:#}")))?;
+            if command == CliCommand::Sync {
+                resolution
+                    .sync(root)
+                    .map_err(|error| RunError::Packages(format!("{error:#}")))?;
+            }
+            println!("{}", resolution.tree());
         }
         CliCommand::Doctor => {
             let tools = Toolchain::detect();

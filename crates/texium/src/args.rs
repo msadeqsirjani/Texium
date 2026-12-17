@@ -10,6 +10,10 @@ Usage:
   texium init [DIRECTORY]
   texium build [SOURCE] [--engine ENGINE]
   texium watch [SOURCE] [--engine ENGINE]
+  texium add PACKAGE
+  texium tree
+  texium sync
+  texium update
   texium doctor
   texium --version
 
@@ -28,6 +32,10 @@ pub(crate) enum CliCommand {
         engine: Engine,
         mode: BuildMode,
     },
+    Add(String),
+    Tree,
+    Sync,
+    Update,
     Doctor,
 }
 
@@ -39,7 +47,7 @@ impl CliCommand {
         if args == ["--help"]
             && matches!(
                 command.to_str(),
-                Some("init" | "build" | "watch" | "doctor")
+                Some("init" | "build" | "watch" | "doctor" | "add" | "tree" | "sync" | "update")
             )
         {
             return Ok(Self::Help);
@@ -72,6 +80,15 @@ impl CliCommand {
                     mode,
                 })
             }
+            Some("add") => match args {
+                [name] => Ok(Self::Add(
+                    name.to_str().ok_or("invalid package name")?.to_owned(),
+                )),
+                _ => Err("usage: texium add PACKAGE".into()),
+            },
+            Some("tree") if args.is_empty() => Ok(Self::Tree),
+            Some("sync") if args.is_empty() => Ok(Self::Sync),
+            Some("update") if args.is_empty() => Ok(Self::Update),
             Some("doctor") if args.is_empty() => Ok(Self::Doctor),
             _ => Err("invalid command or arguments; run texium --help".into()),
         }
