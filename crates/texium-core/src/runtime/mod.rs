@@ -108,7 +108,10 @@ impl Runtime {
         let root = state.join("runtimes").join(&pin.sha256);
         let bin = validate(&root)
             .context("locked TeX runtime unavailable; restore it with texium runtime import")?;
-        ensure!(bin.ends_with(&pin.platform), "runtime platform mismatch");
+        ensure!(
+            bin.file_name() == Some(std::ffi::OsStr::new(&pin.platform)),
+            "runtime platform mismatch"
+        );
         let cache = state.join("runtime-cache").join(&pin.sha256);
         Ok(Some(Self {
             root,
@@ -260,7 +263,12 @@ pub fn rollback(project: &Path) -> Result<Runtime> {
         .as_mut()
         .context("no previous runtime available")?;
     let tree = store.join(&previous.sha256);
-    validate(&tree)?;
+    let bin = validate(&tree)?;
+    ensure!(
+        previous.platform == selection.current.platform
+            && bin.file_name() == Some(std::ffi::OsStr::new(&previous.platform)),
+        "runtime platform mismatch"
+    );
     ensure!(
         tree::snapshot(&tree, None)? == previous.sha256,
         "previous runtime is damaged"
@@ -426,6 +434,25 @@ mod tests {
         assert!(rollback(project.path()).is_err());
         assert_eq!(Runtime::load(project.path())?.unwrap().root, first.root);
         upgrade(project.path(), Some(&source))?.verify()?;
+        Ok(())
+    }
+
+    #[test]
+    fn rollback_rejects_inconsistent_platform_before_changing_lock() -> Result<()> {
+        let project = tempfile::tempdir()?;
+        let source = project.path().join("source");
+        fixture(&source)?;
+        provision(project.path(), Some(&source))?;
+        fs::write(source.join("texmf-dist/fonts/new.tfm"), "new")?;
+        let active = upgrade(project.path(), Some(&source))?;
+        let lock = project.path().join(LOCK);
+        let mut selection = Selection::read(&lock)?;
+        selection.previous.as_mut().unwrap().platform = "other".into();
+        selection.save(project.path())?;
+        let before = fs::read(&lock)?;
+        assert!(rollback(project.path()).is_err());
+        assert_eq!(before, fs::read(lock)?);
+        assert_eq!(active.root, Runtime::load(project.path())?.unwrap().root);
         Ok(())
     }
 
