@@ -553,3 +553,31 @@ fn failed_restores_never_publish_unverified_files() {
     fs::write(&input, "original").unwrap();
     assert!(invoke(&["sync"]).status.success());
 }
+
+#[test]
+fn unresolved_transitive_requirement_fails_before_installation() {
+    let project = Project::new();
+    let root = &project.0;
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let mut records = String::new();
+    for (name, dependencies) in [
+        ("paper", "depend helper"),
+        ("helper", "depend paper\ndepend missing"),
+    ] {
+        records.push_str(&format!("name {name}\ncategory Package\nrevision 1\n{dependencies}\nrunfiles size=1\n RELOC/tex/latex/{name}/{name}.sty\n\n"));
+    }
+    // No source files exist. Resolution should identify the missing edge first.
+    fs::write(root.join("tlpkg/texlive.tlpdb"), records).unwrap();
+    let output = project
+        .cli()
+        .env("TEXIUM_TEXLIVE_ROOT", root)
+        .args(["add", "paper"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("paper -> helper -> missing"), "{error}");
+    for path in ["Texium.toml", "Texium.lock", ".texium/packages", "cache"] {
+        assert!(!root.join(path).exists());
+    }
+}

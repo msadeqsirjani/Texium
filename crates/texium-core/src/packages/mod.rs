@@ -234,6 +234,17 @@ pub(crate) fn install_missing(root: &Path, file: &str, engine: Engine) -> Result
     Ok(())
 }
 
+fn dependency_path(parents: &BTreeMap<String, String>, name: &str) -> String {
+    let mut chain = vec![name];
+    let mut current = name;
+    while let Some(parent) = parents.get(current) {
+        chain.push(parent);
+        current = parent;
+    }
+    chain.reverse();
+    format!("cannot resolve {}", chain.join(" -> "))
+}
+
 fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resolution> {
     let state = root.join(".texium");
     fs::create_dir_all(&state)?;
@@ -304,29 +315,53 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
         direct: names.clone(),
         packages: BTreeMap::new(),
     };
+    // Resolve every edge before downloading archives or writing the package cache.
+    let mut installs = BTreeSet::new();
+    let mut parents = BTreeMap::new();
     while let Some(name) = names.pop_first() {
-        if result.packages.contains_key(&name) {
+        if result.packages.contains_key(&name) || installs.contains(&name) {
             continue;
         }
         ensure!(valid_name(&name), "unsupported dependency {name:?}");
-        let package = if let Some(pin) = locked.remove(&name) {
-            pin
+        let dependencies = if let Some(pin) = locked.remove(&name) {
+            &result
+                .packages
+                .entry(name.clone())
+                .or_insert(pin)
+                .dependencies
         } else {
             let repo = Repository::open(&mut repository, result.repository.as_deref(), root)?;
+            let entry = repo
+                .get(&name)
+                .with_context(|| dependency_path(&parents, &name))?;
+            installs.insert(name.clone());
+            &entry.dependencies
+        };
+        for dependency in dependencies {
+            if !result.direct.contains(dependency) {
+                parents
+                    .entry(dependency.clone())
+                    .or_insert_with(|| name.clone());
+            }
+            names.insert(dependency.clone());
+        }
+    }
+    if let Some(repo) = repository {
+        let cache = cache_dir(root);
+        for name in installs {
             let entry = repo.get(&name)?;
-            Package {
+            let package = Package {
                 resources: true,
                 engine_inputs: entry
                     .files
                     .iter()
                     .any(|path| environment::engine_input(path)),
                 revision: entry.revision,
-                sha256: cache::install(&cache_dir(root), repo, &name, None)?,
+                sha256: cache::install(&cache, &repo, &name, None)?,
                 dependencies: entry.dependencies.clone(),
-            }
-        };
-        names.extend(package.dependencies.iter().cloned());
-        result.packages.insert(name, package);
+            };
+            result.packages.insert(name, package);
+        }
     }
     result.sync(root)?;
     let serialized = serde_json::to_string_pretty(&result)? + "\n";
