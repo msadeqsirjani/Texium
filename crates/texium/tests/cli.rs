@@ -342,3 +342,95 @@ esac
     fs::remove_file(root.join("tlpkg/texlive.tlpdb")).unwrap();
     assert!(build().status.success());
 }
+
+#[test]
+fn resource_only_package_sets_bibliography_and_font_paths() {
+    let project = Project::new();
+    let root = &project.0;
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let mut record =
+        String::from("name resources\ncategory Package\nrevision 1\nrunfiles size=1\n");
+    let files = [
+        ("BIBINPUTS", "bibtex/bib/example/test.bib"),
+        ("BSTINPUTS", "bibtex/bst/example/test.bst"),
+        ("TFMFONTS", "fonts/tfm/example/test.tfm"),
+    ];
+    for (_, file) in files {
+        let path = root.join("texmf-dist").join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, file).unwrap();
+        record.push_str(&format!(" RELOC/{file}\n"));
+    }
+    fs::write(root.join("tlpkg/texlive.tlpdb"), record).unwrap();
+    let output = project
+        .cli()
+        .env("TEXIUM_TEXLIVE_ROOT", root)
+        .args(["add", "resources"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_dir_all(root.join("texmf-dist")).unwrap();
+    let mut command = Command::new("kpsewhich");
+    texium_core::packages::Environment::load(root)
+        .unwrap()
+        .apply(&mut command)
+        .unwrap();
+    for (variable, file) in files {
+        let (_, value) = command
+            .get_envs()
+            .find(|(key, _)| *key == variable)
+            .unwrap();
+        let directory = std::env::split_paths(value.unwrap()).nth(1).unwrap();
+        assert!(directory.starts_with(root.join(".texium/packages")));
+        assert_eq!(
+            fs::read_to_string(directory.join(file.splitn(3, '/').last().unwrap())).unwrap(),
+            file
+        );
+    }
+}
+
+#[test]
+fn legacy_pin_restores_only_original_inputs_until_update() {
+    let project = Project::new();
+    let root = &project.0;
+    let db = root.join("tlpkg/texlive.tlpdb");
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let style = "texmf-dist/tex/latex/example/example.sty";
+    let bib = "texmf-dist/bibtex/bib/example/example.bib";
+    for file in [style, bib] {
+        fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        fs::write(root.join(file), file).unwrap();
+    }
+    let record = format!("name example\ncategory Package\nrevision 1\nrunfiles size=1\n {style}\n");
+    fs::write(&db, &record).unwrap();
+    let invoke = |args: &[&str]| {
+        let result = project
+            .cli()
+            .env("TEXIUM_TEXLIVE_ROOT", root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    invoke(&["add", "example"]);
+    let lock = root.join("Texium.lock");
+    let original = fs::read_to_string(&lock).unwrap();
+    let legacy = original.replace("\"resources\": true,", "");
+    assert_ne!(legacy, original);
+    fs::write(&lock, &legacy).unwrap();
+    fs::write(db, format!("{record} {bib}\n")).unwrap();
+    fs::remove_dir_all(root.join("cache")).unwrap();
+    fs::remove_dir_all(root.join(".texium/packages")).unwrap();
+    invoke(&["sync"]);
+    assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+    invoke(&["update"]);
+    assert_ne!(fs::read_to_string(lock).unwrap(), original);
+}

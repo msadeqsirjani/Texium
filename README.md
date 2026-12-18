@@ -105,11 +105,13 @@ marks repeated entries with `(*)`.
 The selected runtime supplies the local repository. With a system toolchain,
 Texium locates the installed tree through `kpsewhich`. Set
 `TEXIUM_TEXLIVE_ROOT` to select a tree containing `tlpkg/texlive.tlpdb` and
-`texmf-dist`. The current importer caches runtime files from `tex/latex`
-and `tex/generic` under `.texium/packages/<checksum>`. Dependencies come
+`texmf-dist`. Texium caches LaTeX and generic inputs, BibTeX databases and
+styles, and font files from the tfm, type1, opentype, truetype, vf and enc
+directories under `.texium/packages/<checksum>`. Run `texium update` to
+include these resources in older pins. Dependencies come
 from the TeX Live database. Project sources take precedence, followed by
-cached inputs and the usual TeX search path. Engines, fonts, and other
-resources come from the selected toolchain. Build and watch verify packages
+cached inputs and the usual TeX search path. The selected toolchain still provides
+engines, font maps, formats and fallback resources. Build and watch verify packages
 at startup. Restart watch after changing package requirements.
 
 ### Automatic installation
@@ -137,7 +139,7 @@ packages = ["mathtools"]
 
 Run `texium update` when switching sources. Texium trusts the selected
 mirror's HTTPS index and verifies each package archive against its SHA-512
-checksum. It extracts only listed LaTeX and generic inputs. The lockfile
+checksum. It extracts only supported files listed in the package index. The lockfile
 records the source and SHA-256 hashes of installed contents. A rolling
 mirror can retire revisions. Keep a copy of the cache for long-lived projects.
 

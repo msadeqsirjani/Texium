@@ -20,6 +20,9 @@ const LOCK: &str = "Texium.lock";
 
 #[derive(Serialize, Deserialize)]
 struct Package {
+    // Older pins hashed only latex and generic inputs.
+    #[serde(default)]
+    resources: bool,
     revision: u64,
     sha256: String,
     dependencies: BTreeSet<String>,
@@ -183,7 +186,7 @@ impl Resolution {
                     "locked revision unavailable for {name}"
                 );
                 ensure!(
-                    cache::install(&cache, repo, name)? == package.sha256,
+                    cache::install(&cache, repo, name, package.resources)? == package.sha256,
                     "repository contents differ for {name}"
                 );
             }
@@ -313,8 +316,9 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
             let repo = Repository::open(&mut repository, result.repository.as_deref(), root)?;
             let entry = repo.get(&name)?;
             Package {
+                resources: true,
                 revision: entry.revision,
-                sha256: cache::install(&cache_dir(root), repo, &name)?,
+                sha256: cache::install(&cache_dir(root), repo, &name, true)?,
                 dependencies: entry.dependencies.clone(),
             }
         };
@@ -354,10 +358,22 @@ pub(crate) fn export(root: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
+const RESOURCES: &[(&str, &str)] = &[
+    ("BIBINPUTS", "bibtex/bib/"),
+    ("BSTINPUTS", "bibtex/bst/"),
+    ("TFMFONTS", "fonts/tfm/"),
+    ("T1FONTS", "fonts/type1/"),
+    ("OPENTYPEFONTS", "fonts/opentype/"),
+    ("TTFONTS", "fonts/truetype/"),
+    ("VFFONTS", "fonts/vf/"),
+    ("ENCFONTS", "fonts/enc/"),
+];
+
 /// The search path for managed LaTeX inputs, shared by builds and legacy commands.
 pub struct Environment {
     pub(crate) runtime: Option<crate::runtime::Runtime>,
     pub(crate) inputs: Option<OsString>,
+    pub(crate) resources: BTreeMap<&'static str, OsString>,
     isolated: bool,
 }
 
@@ -368,6 +384,7 @@ impl Environment {
             return Ok(Self {
                 runtime,
                 inputs: None,
+                resources: BTreeMap::new(),
                 isolated: false,
             });
         }
@@ -378,6 +395,27 @@ impl Environment {
             .transpose()?
             .unwrap_or(false);
         let paths = Resolution::from_manifest(root, &document)?.sync(root)?;
+        let mut resources = BTreeMap::new();
+        for &(variable, subtree) in RESOURCES {
+            let mut directories = vec![PathBuf::from(".")];
+            for path in &paths {
+                let directory = path.join("texmf-dist").join(subtree.trim_end_matches('/'));
+                if directory.is_dir() {
+                    let mut recursive = directory.into_os_string();
+                    recursive.push("//");
+                    directories.push(recursive.into());
+                }
+            }
+            if directories.len() > 1 {
+                if runtime.is_some() {
+                    directories.push(PathBuf::new());
+                } else {
+                    directories
+                        .extend(env::split_paths(&env::var_os(variable).unwrap_or_default()));
+                }
+                resources.insert(variable, env::join_paths(directories)?);
+            }
+        }
         let mut inputs = vec![PathBuf::from(".")];
         for path in paths {
             for subtree in ["latex", "generic"] {
@@ -400,6 +438,7 @@ impl Environment {
             }
         }
         Ok(Self {
+            resources,
             runtime,
             inputs: Some(env::join_paths(inputs)?),
             isolated,
@@ -410,6 +449,7 @@ impl Environment {
         if let Some(runtime) = &self.runtime {
             runtime.apply(command)?;
         }
+        command.envs(&self.resources);
         if self.isolated {
             // Kpathsea checks program-specific variables before the generic value.
             for (key, _) in env::vars_os() {

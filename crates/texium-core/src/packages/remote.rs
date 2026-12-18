@@ -86,7 +86,7 @@ fn extract(file: File, entry: &Entry, stage: &Path) -> Result<()> {
             .to_str()
             .context("invalid archive path")?
             .trim_start_matches("./");
-        let normalized = if path.starts_with("tex/") {
+        let normalized = if !path.starts_with("texmf-dist/") {
             format!("texmf-dist/{path}")
         } else {
             path.to_owned()

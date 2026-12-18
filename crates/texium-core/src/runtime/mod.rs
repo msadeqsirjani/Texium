@@ -163,6 +163,8 @@ impl Runtime {
                         | "T1FONTS"
                         | "OPENTYPEFONTS"
                         | "TTFONTS"
+                        | "VFFONTS"
+                        | "ENCFONTS"
                         | "BIBINPUTS"
                         | "BSTINPUTS"
                         | "LUAINPUTS"

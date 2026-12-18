@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Entry {
     pub revision: u64,
     pub checksum: String,
@@ -90,7 +90,12 @@ impl Repository {
                 };
                 if runtime
                     && (path.starts_with("texmf-dist/tex/latex/")
-                        || path.starts_with("texmf-dist/tex/generic/"))
+                        || path.starts_with("texmf-dist/tex/generic/")
+                        || path.strip_prefix("texmf-dist/").is_some_and(|relative| {
+                            super::RESOURCES
+                                .iter()
+                                .any(|(_, prefix)| relative.starts_with(prefix))
+                        }))
                 {
                     entry.files.insert(path.to_owned());
                 }
@@ -139,11 +144,11 @@ impl Repository {
         ensure!(entry.revision > 0, "missing revision for {name}");
         ensure!(
             !entry.files.is_empty(),
-            "{name} has no supported LaTeX or generic input files"
+            "{name} has no supported runtime files"
         );
         for file in &entry.files {
             ensure!(
-                !file.contains('\\')
+                !file.contains(['\\', ':'])
                     && Path::new(file)
                         .components()
                         .all(|c| matches!(c, Component::Normal(_))),

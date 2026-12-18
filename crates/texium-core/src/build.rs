@@ -167,6 +167,12 @@ impl Build {
             if let Some(inputs) = &environment.inputs {
                 hash.update(inputs.as_encoded_bytes());
             }
+            for (variable, paths) in &environment.resources {
+                hash.update([0]);
+                hash.update(variable);
+                hash.update([0]);
+                hash.update(paths.as_encoded_bytes());
+            }
             Some(hash.finalize())
         } else {
             None

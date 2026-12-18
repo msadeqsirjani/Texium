@@ -69,12 +69,22 @@ pub(super) fn verify(cache: &Path, checksum: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub(super) fn install(cache: &Path, repository: &Repository, name: &str) -> Result<String> {
-    let entry = repository.get(name)?;
+pub(super) fn install(
+    cache: &Path,
+    repository: &Repository,
+    name: &str,
+    resources: bool,
+) -> Result<String> {
+    let mut entry = repository.get(name)?.clone();
+    if !resources {
+        entry
+            .files
+            .retain(|file| file.starts_with("texmf-dist/tex/"));
+    }
     fs::create_dir_all(cache)?;
     let stage = tempfile::tempdir_in(cache)?;
     match &repository.source {
-        Source::Remote(url) => super::remote::install(url, name, entry, stage.path())?,
+        Source::Remote(url) => super::remote::install(url, name, &entry, stage.path())?,
         Source::Local(root) => {
             for file in &entry.files {
                 let target = stage.path().join(file);
