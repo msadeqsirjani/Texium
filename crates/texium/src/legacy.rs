@@ -8,6 +8,7 @@ use texium_core::{packages::Environment, Engine};
 
 pub fn supported(name: &str) -> bool {
     Engine::ALL.iter().any(|engine| engine.executable() == name)
+        || texium_core::packages::is_legacy_format(name)
         || matches!(name, "latexmk" | "bibtex" | "biber" | "kpsewhich")
 }
 
@@ -37,7 +38,18 @@ pub fn run(name: &str, args: &[OsString]) -> Result<ExitCode, String> {
                 .map_err(|error| format!("{error:#}"))?;
         }
     } else {
-        Environment::load_for_engine(&root, name.parse().ok())
+        let program = if name == "kpsewhich" {
+            args.iter()
+                .filter_map(|arg| arg.to_str())
+                .find_map(|arg| {
+                    arg.strip_prefix("--progname=")
+                        .or_else(|| arg.strip_prefix("-progname="))
+                })
+                .unwrap_or(name)
+        } else {
+            name
+        };
+        Environment::load_for_program(&root, program)
             .map_err(|e| format!("{e:#}"))?
             .apply(&mut command)
             .map_err(|error| format!("{error:#}"))?;

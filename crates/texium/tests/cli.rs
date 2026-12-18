@@ -679,3 +679,58 @@ binfiles arch=test size=1
     assert!(String::from_utf8_lossy(&changed.stderr).contains("native tool checksum mismatch"));
     assert!(invoke(&["update"]).status.success());
 }
+
+#[test]
+fn development_and_japanese_trees_are_scoped_to_the_requested_format() {
+    use texium_core::packages::Environment;
+    let project = Project::new();
+    let root = &project.0;
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let mut db = String::from("name formats\ncategory Package\nrevision 1\nrunfiles size=6\n");
+    for tree in ["latex", "latex-dev", "ptex", "uptex", "platex", "uplatex"] {
+        let file = format!("tex/{tree}/base/test.tex");
+        let path = root.join("texmf-dist").join(&file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, tree).unwrap();
+        db.push_str(&format!(" RELOC/{file}\n"));
+    }
+    fs::write(root.join("tlpkg/texlive.tlpdb"), db).unwrap();
+    fs::write(
+        root.join("Texium.toml"),
+        "isolated = true\npackages = [\"formats\"]",
+    )
+    .unwrap();
+    assert!(project
+        .cli()
+        .env("TEXIUM_TEXLIVE_ROOT", root)
+        .arg("update")
+        .status()
+        .unwrap()
+        .success());
+    for (program, expected) in [
+        ("pdflatex", vec!["latex"]),
+        ("xelatex", vec!["latex"]),
+        ("pdflatex-dev", vec!["latex-dev", "latex"]),
+        ("uplatex", vec!["uplatex", "platex", "latex"]),
+        ("ptex", vec!["ptex", "latex"]),
+        (
+            "uplatex-dev",
+            vec!["latex-dev", "uplatex", "platex", "latex"],
+        ),
+    ] {
+        let mut command = Command::new(program);
+        Environment::load_for_program(root, program)
+            .unwrap()
+            .apply(&mut command)
+            .unwrap();
+        let (_, value) = command
+            .get_envs()
+            .find(|(key, _)| *key == "TEXINPUTS")
+            .unwrap();
+        let names: Vec<_> = std::env::split_paths(value.unwrap())
+            .skip(1)
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, expected, "{program}");
+    }
+}

@@ -20,6 +20,8 @@ Usage:
   texium runtime import|export DIRECTORY
   texium doctor
   texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|kpsewhich> [ARGS...]
+  texium <ptex|eptex|uptex|euptex|platex|uplatex> [ARGS...]
+  texium <latex-dev|pdflatex-dev|xelatex-dev|lualatex-dev|platex-dev|uplatex-dev> [ARGS...]
   texium --version
 
 SOURCE defaults to main.tex. ENGINE is pdflatex (default), xelatex, or lualatex.

@@ -2,7 +2,7 @@
 mod cache;
 mod environment;
 use crate::Engine;
-pub use environment::Environment;
+pub use environment::{is_legacy_format, Environment};
 mod native;
 mod remote;
 mod repository;

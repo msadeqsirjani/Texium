@@ -7,10 +7,54 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+// These trees must never shadow the stable LaTeX kernel in managed builds.
+const DEVELOPMENT: &str = "tex/latex-dev/";
+const PTEX: &str = "tex/ptex/";
+const UPTEX: &str = "tex/uptex/";
+const PLATEX: &str = "tex/platex/";
+const UPLATEX: &str = "tex/uplatex/";
+const SPECIAL: &[&str] = &[DEVELOPMENT, PTEX, UPTEX, PLATEX, UPLATEX];
+
+pub fn is_legacy_format(name: &str) -> bool {
+    format_trees(name).is_some()
+}
+
+fn format_trees(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "ptex" | "eptex" => Some(&[PTEX, PLAIN, "tex/generic/", "tex/latex/"]),
+        "uptex" | "euptex" => Some(&[UPTEX, PTEX, PLAIN, "tex/generic/", "tex/latex/"]),
+        "platex" => Some(&[PLATEX, "tex/latex/", "tex/generic/"]),
+        "uplatex" => Some(&[UPLATEX, PLATEX, "tex/latex/", "tex/generic/"]),
+        "platex-dev" => Some(&[DEVELOPMENT, PLATEX, "tex/latex/", "tex/generic/"]),
+        "uplatex-dev" => Some(&[DEVELOPMENT, UPLATEX, PLATEX, "tex/latex/", "tex/generic/"]),
+        "latex-dev" | "pdflatex-dev" => Some(&[DEVELOPMENT, "tex/latex/", "tex/generic/"]),
+        "xelatex-dev" => Some(&[
+            DEVELOPMENT,
+            "tex/xelatex/",
+            "tex/latex/",
+            "tex/xetex/",
+            "tex/generic/",
+        ]),
+        "lualatex-dev" => Some(&[
+            DEVELOPMENT,
+            "tex/lualatex/",
+            "tex/latex/",
+            "tex/luatex/",
+            "tex/generic/",
+        ]),
+        _ => None,
+    }
+}
+
 const PLAIN: &str = "tex/plain/";
 // These TeX Live script directories provide importable Lua libraries.
-const LUA_MODULES: &[&str] = &["scripts/lua-alt-getopt/", "scripts/lua-tinyyaml/"];
+const LUA_MODULES: &[&str] = &[
+    "scripts/lua-alt-getopt/",
+    "scripts/lua-tinyyaml/",
+    "scripts/lua-uca/",
+];
 const EXTRA_RESOURCES: &[(&str, &str)] = &[
+    ("MISCFONTS", "fonts/misc/xetex/fontmapping/"),
     ("TEXFONTMAPS", "fonts/map/glyphlist/"),
     ("AFMFONTS", "fonts/afm/"),
     ("CMAPFONTS", "fonts/cmap/"),
@@ -20,6 +64,7 @@ const EXTRA_RESOURCES: &[(&str, &str)] = &[
 pub(super) fn additional_tree(path: &str) -> Option<&'static str> {
     let relative = path.strip_prefix("texmf-dist/")?;
     std::iter::once(PLAIN)
+        .chain(SPECIAL.iter().copied())
         .chain(LUA_MODULES.iter().copied())
         .chain(EXTRA_RESOURCES.iter().map(|(_, dir)| *dir))
         .find(|dir| relative.starts_with(dir))
@@ -53,7 +98,8 @@ pub(super) fn tex_input(path: &str, engine: Option<Engine>) -> bool {
 pub(super) fn supported(path: &str) -> bool {
     tex_input(path, None)
         || path.strip_prefix("texmf-dist/").is_some_and(|file| {
-            (file.ends_with(".lua") && LUA_MODULES.iter().any(|dir| file.starts_with(dir)))
+            SPECIAL.iter().any(|dir| file.starts_with(dir))
+                || (file.ends_with(".lua") && LUA_MODULES.iter().any(|dir| file.starts_with(dir)))
                 || RESOURCES
                     .iter()
                     .chain(EXTRA_RESOURCES)
@@ -87,6 +133,21 @@ impl Environment {
     }
 
     pub fn load_for_engine(root: &Path, engine: Option<Engine>) -> Result<Self> {
+        Self::load_with_trees(
+            root,
+            subtrees(engine).collect(),
+            engine.is_none_or(|e| e == Engine::LuaLatex),
+        )
+    }
+
+    pub fn load_for_program(root: &Path, program: &str) -> Result<Self> {
+        match format_trees(program) {
+            Some(trees) => Self::load_with_trees(root, trees.to_vec(), program == "lualatex-dev"),
+            None => Self::load_for_engine(root, program.parse().ok()),
+        }
+    }
+
+    fn load_with_trees(root: &Path, mut trees: Vec<&'static str>, lua: bool) -> Result<Self> {
         let runtime = crate::runtime::Runtime::load(root)?;
         if !root.join(MANIFEST).try_exists()? {
             return Ok(Self {
@@ -143,9 +204,8 @@ impl Environment {
                 resources.insert(variable, value);
             }
         }
-        let mut trees: Vec<_> = subtrees(engine).collect();
         let inputs = search("TEXINPUTS", &trees, isolated)?;
-        if engine.is_none_or(|e| e == Engine::LuaLatex) {
+        if lua {
             trees.extend_from_slice(LUA_MODULES);
             if let Some(value) = search("LUAINPUTS", &trees, false)? {
                 resources.insert("LUAINPUTS", value);

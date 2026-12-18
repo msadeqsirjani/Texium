@@ -113,7 +113,8 @@ include these resources in older pins.
 
 LuaLaTeX looks in `tex/lualatex` and `tex/luatex` and exposes Lua modules
 through `LUAINPUTS`, including the `lua-alt-getopt` and `lua-tinyyaml`
-libraries. Texium also exposes glyph lists through `TEXFONTMAPS`.
+libraries and `lua-uca`. Texium exposes glyph lists through `TEXFONTMAPS`
+and XeTeX font mappings through `MISCFONTS`.
 XeLaTeX looks in `tex/xelatex` and `tex/xetex`.
 Engine-specific directories take precedence over shared inputs.
 The same selection applies to direct engine aliases. Generic commands
@@ -215,6 +216,13 @@ From the directory containing the manifest, prefix an existing command with
 texium kpsewhich amsmath.sty
 texium pdflatex -halt-on-error main.tex
 ```
+
+With the corresponding formats installed, direct commands also support
+`ptex`, `eptex`, `uptex`, `euptex`, `platex`, `uplatex` and the `-dev` variants
+of latex, pdflatex, xelatex, lualatex, platex and uplatex. Development
+files take precedence only for those development formats. For example,
+`texium kpsewhich --progname=platex pxrubrica.sty` searches pLaTeX inputs.
+Managed build and watch keep their three stable engine choices.
 
 These commands pass arguments through and use the underlying tool's output
 locations and configuration. On Unix, existing scripts can also use a
