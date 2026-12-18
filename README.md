@@ -216,6 +216,12 @@ the recorded input paths and verifies the runtime after compilation.
 python3 tests/runtime.py --texium target/release/texium --runtime /path/to/paper-runtime
 ```
 
+Replace `--runtime /path/to/paper-runtime` with `--install` to download a
+fresh TeX Live tree in the temporary project. The CI workflow runs this
+download test on Linux, macOS and Windows only when manually dispatched.
+Pushes and pull requests run Rust checks on all three platforms and the
+PDF comparison on Linux.
+
 Build the release binary and run the comparison with Python 3, Poppler's
 `pdftotext` and `pdftoppm`, and a TeX installation that includes `amsmath`,
 `graphicx`, and BibTeX.

@@ -53,14 +53,17 @@ def check(binary, project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--texium", required=True, type=Path)
-    parser.add_argument("--runtime", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--runtime", type=Path, help="Import an existing runtime directory")
+    source.add_argument("--install", action="store_true", help="Download a fresh runtime")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="texium-portable-") as temp:
         project = Path(temp) / "portable paper"
         shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".texium"))
         binary = args.texium.resolve()
-        subprocess.run([binary, "runtime", "import", args.runtime.resolve()],
-                       cwd=project, check=True, timeout=600)
+        action = ["install"] if args.install else ["import", args.runtime.resolve()]
+        subprocess.run([binary, "runtime", *action], cwd=project, check=True,
+                       timeout=1800 if args.install else 600)
         check(binary, project)
 
 

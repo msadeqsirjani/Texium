@@ -1,5 +1,5 @@
 name: CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 
@@ -26,3 +26,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends latexmk texlive-latex-recommended texlive-luatex texlive-xetex poppler-utils
       - run: cargo build --release --locked
       - run: python3 tests/compatibility.py --texium target/release/texium
+
+  portable:
+    if: github.event_name == 'workflow_dispatch'
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --release --locked
+      - run: python tests/runtime.py --texium target/release/texium${{ runner.os == 'Windows' && '.exe' || '' }} --install
