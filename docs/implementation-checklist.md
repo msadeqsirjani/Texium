@@ -123,7 +123,8 @@ with `--install` to test a fresh network installation.
 - [x] Start a private loopback session with `texium serve`. Require the session key for project APIs and reject foreign origins and unexpected hosts.
 - [x] Load and atomically save main.tex. Reject stale revisions, unsupported engines and oversized input. Exercise the HTTP API with `python3 tests/web.py --texium target/release/texium`.
 - [x] Build locally through texium-core, preview and download the PDF, and retain the last successful preview on failure. Verified editing, compilation and failure handling in headless Chrome on macOS.
-- [ ] Extend the editor to included sources and bibliography files. Add line-linked diagnostics, cancellation and recovery for interrupted builds.
+- [x] Edit included sources and bibliography files using CodeMirror, browse the outline and navigate PDF.js previews.
+- [ ] Add line-linked diagnostics, cancellation and recovery for interrupted builds.
 
 ### Web services and deployment
 

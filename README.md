@@ -56,12 +56,14 @@ Ctrl+C.
 Use Ctrl+S or ⌘S to save. Ctrl+Enter or ⌘Enter saves changes and compiles
 with the project default or the engine selected in the toolbar. Compilation
 uses the same local settings as `texium build`, including any opt-in
-automatic package installation. The last successful preview remains visible
-after a failed build. Download the PDF if your browser lacks an embedded
-PDF viewer.
+automatic package installation. Opening the editor triggers an initial compile. The last successful PDF
+remains visible after a failed build. Use the page and zoom controls to
+navigate, or download the PDF. Share exports a copy of the PDF or current source.
 
-This first editor supports one regular UTF-8 file up to 2 MiB. Included
-files are available to the compiler. If a save detects an external change,
+The file tree lists regular .tex, .bib, .sty and .cls files at startup.
+The editor accepts UTF-8 files up to 2 MiB each. Save writes all edited files.
+Visual Editor displays bold, italic, emphasis, section and subsection commands
+inline. Other commands retain their LaTeX syntax. If a save detects an external change,
 copy your edits before reloading and merge them with the file on disk.
 The server runs with your local account's permissions. Use trusted documents
 only and keep the listener private. It has no compilation sandbox or remote
