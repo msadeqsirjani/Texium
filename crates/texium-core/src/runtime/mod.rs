@@ -171,6 +171,7 @@ impl Runtime {
                         | "AFMFONTS"
                         | "CMAPFONTS"
                         | "INDEXSTYLE"
+                        | "TEXFONTMAPS"
                         | "BIBINPUTS"
                         | "BSTINPUTS"
                         | "LUAINPUTS"

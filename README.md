@@ -112,7 +112,9 @@ under `.texium/packages/<checksum>`. Run `texium update` to
 include these resources in older pins.
 
 LuaLaTeX looks in `tex/lualatex` and `tex/luatex` and exposes Lua modules
-through `LUAINPUTS`. XeLaTeX looks in `tex/xelatex` and `tex/xetex`.
+through `LUAINPUTS`, including the `lua-alt-getopt` and `lua-tinyyaml`
+libraries. Texium also exposes glyph lists through `TEXFONTMAPS`.
+XeLaTeX looks in `tex/xelatex` and `tex/xetex`.
 Engine-specific directories take precedence over shared inputs.
 The same selection applies to direct engine aliases. Generic commands
 such as `kpsewhich` can search all four directories.

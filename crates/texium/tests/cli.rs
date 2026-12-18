@@ -357,6 +357,8 @@ fn resource_only_package_sets_bibliography_and_font_paths() {
         ("AFMFONTS", "fonts/afm/example/test.afm"),
         ("CMAPFONTS", "fonts/cmap/example/test.cmap"),
         ("INDEXSTYLE", "makeindex/example/test.ist"),
+        ("TEXFONTMAPS", "fonts/map/glyphlist/example/test.txt"),
+        ("LUAINPUTS", "scripts/lua-alt-getopt/example/test.lua"),
     ];
     for (_, file) in files {
         let path = root.join("texmf-dist").join(file);
@@ -364,6 +366,8 @@ fn resource_only_package_sets_bibliography_and_font_paths() {
         fs::write(path, file).unwrap();
         record.push_str(&format!(" RELOC/{file}\n"));
     }
+    // An executable sibling listed in the index must never be requested from the source.
+    record.push_str(" RELOC/scripts/lua-alt-getopt/extra.sh\n");
     fs::write(root.join("tlpkg/texlive.tlpdb"), record).unwrap();
     let output = project
         .cli()

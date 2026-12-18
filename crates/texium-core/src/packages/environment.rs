@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const PLAIN: &str = "tex/plain/";
+// These TeX Live script directories provide importable Lua libraries.
+const LUA_MODULES: &[&str] = &["scripts/lua-alt-getopt/", "scripts/lua-tinyyaml/"];
 const EXTRA_RESOURCES: &[(&str, &str)] = &[
+    ("TEXFONTMAPS", "fonts/map/glyphlist/"),
     ("AFMFONTS", "fonts/afm/"),
     ("CMAPFONTS", "fonts/cmap/"),
     ("INDEXSTYLE", "makeindex/"),
@@ -17,6 +20,7 @@ const EXTRA_RESOURCES: &[(&str, &str)] = &[
 pub(super) fn additional_tree(path: &str) -> Option<&'static str> {
     let relative = path.strip_prefix("texmf-dist/")?;
     std::iter::once(PLAIN)
+        .chain(LUA_MODULES.iter().copied())
         .chain(EXTRA_RESOURCES.iter().map(|(_, dir)| *dir))
         .find(|dir| relative.starts_with(dir))
 }
@@ -49,10 +53,11 @@ pub(super) fn tex_input(path: &str, engine: Option<Engine>) -> bool {
 pub(super) fn supported(path: &str) -> bool {
     tex_input(path, None)
         || path.strip_prefix("texmf-dist/").is_some_and(|file| {
-            RESOURCES
-                .iter()
-                .chain(EXTRA_RESOURCES)
-                .any(|(_, dir)| file.starts_with(dir))
+            (file.ends_with(".lua") && LUA_MODULES.iter().any(|dir| file.starts_with(dir)))
+                || RESOURCES
+                    .iter()
+                    .chain(EXTRA_RESOURCES)
+                    .any(|(_, dir)| file.starts_with(dir))
         })
 }
 
@@ -138,9 +143,10 @@ impl Environment {
                 resources.insert(variable, value);
             }
         }
-        let trees: Vec<_> = subtrees(engine).collect();
+        let mut trees: Vec<_> = subtrees(engine).collect();
         let inputs = search("TEXINPUTS", &trees, isolated)?;
         if engine.is_none_or(|e| e == Engine::LuaLatex) {
+            trees.extend_from_slice(LUA_MODULES);
             if let Some(value) = search("LUAINPUTS", &trees, false)? {
                 resources.insert("LUAINPUTS", value);
             }
