@@ -3,6 +3,7 @@ mod cache;
 mod environment;
 use crate::Engine;
 pub use environment::Environment;
+mod native;
 mod remote;
 mod repository;
 
@@ -20,6 +21,8 @@ const LOCK: &str = "Texium.lock";
 
 #[derive(Serialize, Deserialize)]
 struct Package {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    native: Option<native::Native>,
     // Older pins hashed only latex and generic inputs.
     #[serde(default)]
     resources: bool,
@@ -101,12 +104,34 @@ fn write_atomic(root: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+impl Package {
+    fn tools_only(&self) -> bool {
+        self.native.as_ref().is_some_and(|pin| pin.tools_only)
+    }
+}
+
 impl Resolution {
+    // Older clients must not silently ignore verification of native dependencies.
+    fn format_version(&self) -> u32 {
+        if self
+            .packages
+            .values()
+            .any(|package| package.native.is_some())
+        {
+            2
+        } else {
+            1
+        }
+    }
+
     fn read(root: &Path) -> Result<Self> {
         let data =
             fs::read(root.join(LOCK)).context("cannot read Texium.lock; run texium update")?;
         let locked: Self = serde_json::from_slice(&data).context("invalid Texium.lock")?;
-        ensure!(locked.version == 1, "unsupported Texium.lock version");
+        ensure!(
+            locked.version == locked.format_version(),
+            "unsupported or inconsistent Texium.lock version"
+        );
         let mut pending = locked.direct.clone();
         let mut visited = BTreeSet::new();
         while let Some(name) = pending.pop_first() {
@@ -154,6 +179,14 @@ impl Resolution {
                 "  ".repeat(depth),
                 package.revision
             ));
+            if let Some(pin) = &package.native {
+                lines.push(format!(
+                    "{}{name}.{} r{} (runtime)",
+                    "  ".repeat(depth + 1),
+                    pin.platform,
+                    pin.revision
+                ));
+            }
             if first {
                 stack.extend(
                     package
@@ -175,8 +208,23 @@ impl Resolution {
         let cache = cache_dir(root);
         let mut repository = None;
         let mut paths = Vec::new();
+        let mut installation = None;
+        for (name, package) in &self.packages {
+            if let Some(pin) = &package.native {
+                native::Installation::open(&mut installation, root)?
+                    .verify(pin)
+                    .with_context(|| format!("cannot verify native dependency of {name}"))?;
+                ensure!(
+                    !pin.tools_only || pin.sha256 == package.sha256,
+                    "inconsistent tool pin for {name}"
+                );
+            }
+        }
         let shared = cache::shared()?;
         for (name, package) in &self.packages {
+            if package.tools_only() {
+                continue;
+            }
             let checksum = &package.sha256;
             cache::validate_checksum(checksum)?;
             if let Some(store) = &shared {
@@ -319,10 +367,11 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
         packages: BTreeMap::new(),
     };
     // Resolve every edge before downloading archives or writing the package cache.
-    let mut installs = BTreeSet::new();
+    let mut installs = BTreeMap::new();
+    let mut installation = None;
     let mut parents = BTreeMap::new();
     while let Some(name) = names.pop_first() {
-        if result.packages.contains_key(&name) || installs.contains(&name) {
+        if result.packages.contains_key(&name) || installs.contains_key(&name) {
             continue;
         }
         ensure!(valid_name(&name), "unsupported dependency {name:?}");
@@ -337,7 +386,16 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
             let entry = repo
                 .get(&name)
                 .with_context(|| dependency_path(&parents, &name))?;
-            installs.insert(name.clone());
+            let native = if entry.needs_binary {
+                Some(
+                    native::Installation::open(&mut installation, root)?
+                        .bind(repo, &name, entry.files.is_empty())
+                        .with_context(|| dependency_path(&parents, &name))?,
+                )
+            } else {
+                None
+            };
+            installs.insert(name.clone(), native);
             &entry.dependencies
         };
         for dependency in dependencies {
@@ -351,7 +409,7 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
     }
     if let Some(repo) = repository {
         let cache = cache_dir(root);
-        for name in installs {
+        for (name, native) in installs {
             let entry = repo.get(&name)?;
             let package = Package {
                 resources: true,
@@ -365,12 +423,17 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
                     .iter()
                     .any(|path| environment::engine_input(path)),
                 revision: entry.revision,
-                sha256: cache::install(&cache, &repo, &name, None)?,
+                sha256: match &native {
+                    Some(pin) if pin.tools_only => pin.sha256.clone(),
+                    _ => cache::install(&cache, &repo, &name, None)?,
+                },
+                native,
                 dependencies: entry.dependencies.clone(),
             };
             result.packages.insert(name, package);
         }
     }
+    result.version = result.format_version();
     result.sync(root)?;
     let serialized = serde_json::to_string_pretty(&result)? + "\n";
     if changed {
@@ -398,7 +461,7 @@ pub(crate) fn export(root: &Path, destination: &Path) -> Result<()> {
     fs::copy(root.join(LOCK), destination.join(LOCK))?;
     let resolution = Resolution::load(destination)?;
     resolution.sync(root)?;
-    for package in resolution.packages.values() {
+    for package in resolution.packages.values().filter(|pin| !pin.tools_only()) {
         cache::replicate(&cache_dir(root), &cache_dir(destination), &package.sha256)?;
     }
     Ok(())

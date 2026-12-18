@@ -72,6 +72,7 @@ pub struct Environment {
     pub(crate) runtime: Option<crate::runtime::Runtime>,
     pub(crate) inputs: Option<OsString>,
     pub(crate) resources: BTreeMap<&'static str, OsString>,
+    pub(crate) native_checksums: Vec<String>,
     isolated: bool,
 }
 
@@ -87,6 +88,7 @@ impl Environment {
                 runtime,
                 inputs: None,
                 resources: BTreeMap::new(),
+                native_checksums: Vec::new(),
                 isolated: false,
             });
         }
@@ -96,7 +98,13 @@ impl Environment {
             .map(|value| value.as_bool().context("isolated must be a boolean"))
             .transpose()?
             .unwrap_or(false);
-        let paths = Resolution::from_manifest(root, &document)?.sync(root)?;
+        let locked = Resolution::from_manifest(root, &document)?;
+        let paths = locked.sync(root)?;
+        let native_checksums = locked
+            .packages
+            .into_values()
+            .filter_map(|package| package.native.map(|pin| pin.sha256))
+            .collect();
         let mut resources = BTreeMap::new();
         let search =
             |variable: &str, subdirs: &[&str], restrict: bool| -> Result<Option<OsString>> {
@@ -139,6 +147,7 @@ impl Environment {
         }
         Ok(Self {
             resources,
+            native_checksums,
             runtime,
             inputs,
             isolated,

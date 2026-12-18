@@ -54,7 +54,7 @@ impl Selection {
 
 pub struct Runtime {
     pub root: PathBuf,
-    bin: PathBuf,
+    pub(crate) bin: PathBuf,
     cache: PathBuf,
     pin: Pin,
 }

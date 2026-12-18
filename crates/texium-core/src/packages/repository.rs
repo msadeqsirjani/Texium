@@ -12,6 +12,8 @@ pub(super) struct Entry {
     pub checksum: String,
     pub dependencies: BTreeSet<String>,
     pub files: BTreeSet<String>,
+    pub binaries: BTreeSet<String>,
+    pub needs_binary: bool,
 }
 
 pub(super) struct Repository {
@@ -65,12 +67,36 @@ impl Repository {
         Self::parse(Source::Local(root), file)
     }
 
+    pub fn open_local<'a>(slot: &'a mut Option<Self>, root: &Path) -> Result<&'a Self> {
+        if let Some(repo) = slot {
+            return Ok(repo);
+        }
+        let file = File::open(root.join("tlpkg/texlive.tlpdb"))?;
+        Ok(slot.insert(Self::parse(Source::Local(root.to_owned()), file)?))
+    }
+
+    pub fn binary(&self, key: &str) -> Result<&Entry> {
+        let entry = self
+            .entries
+            .get(key)
+            .with_context(|| format!("native component {key} is not installed"))?;
+        ensure!(
+            entry.revision > 0
+                && !entry.binaries.is_empty()
+                && entry.dependencies.is_empty()
+                && !entry.needs_binary,
+            "unsupported native component {key}"
+        );
+        Ok(entry)
+    }
+
     fn parse(source: Source, file: File) -> Result<Self> {
         let mut entries = BTreeMap::new();
         let mut name = String::new();
         let mut entry = Entry::default();
         let mut package = false;
         let mut runtime = false;
+        let mut binary = false;
         for line in BufReader::new(file).lines() {
             let line = line?;
             if line.is_empty() {
@@ -80,7 +106,12 @@ impl Repository {
                 entry = Entry::default();
                 package = false;
                 runtime = false;
+                binary = false;
             } else if let Some(path) = line.strip_prefix(' ') {
+                if binary {
+                    entry.binaries.insert(path.to_owned());
+                    continue;
+                }
                 let normalized;
                 let path = if let Some(relative) = path.strip_prefix("RELOC/") {
                     normalized = format!("texmf-dist/{relative}");
@@ -93,6 +124,7 @@ impl Repository {
                 }
             } else {
                 runtime = line.starts_with("runfiles ");
+                binary = line.starts_with("binfiles ");
                 if let Some(value) = line.strip_prefix("name ") {
                     name = value.to_owned();
                 } else if matches!(line.as_str(), "category Package" | "category TLCore") {
@@ -102,7 +134,11 @@ impl Repository {
                 } else if let Some(value) = line.strip_prefix("containerchecksum ") {
                     entry.checksum = value.to_owned();
                 } else if let Some(value) = line.strip_prefix("depend ") {
-                    entry.dependencies.insert(value.to_owned());
+                    if value.strip_suffix(".ARCH") == Some(&name) {
+                        entry.needs_binary = true;
+                    } else {
+                        entry.dependencies.insert(value.to_owned());
+                    }
                 }
             }
         }
@@ -139,7 +175,7 @@ impl Repository {
         })?;
         ensure!(entry.revision > 0, "missing revision for {name}");
         ensure!(
-            !entry.files.is_empty(),
+            !entry.files.is_empty() || entry.needs_binary,
             "{name} has no supported runtime files"
         );
         for file in &entry.files {
@@ -204,6 +240,8 @@ runfiles size=1
         let mut supported = 0;
         let mut blocked = 0;
         let mut blockers = BTreeMap::new();
+        let mut checked = BTreeMap::new();
+        let mut installation = None;
         for (name, entry) in &repo.entries {
             if entry.files.is_empty() {
                 continue;
@@ -217,6 +255,19 @@ runfiles size=1
                 }
                 match repo.get(dep) {
                     Ok(package) if super::super::valid_name(dep) => {
+                        if package.needs_binary
+                            && !*checked.entry(dep).or_insert_with(|| {
+                                super::super::native::Installation::open(
+                                    &mut installation,
+                                    project.path(),
+                                )
+                                .and_then(|tools| tools.bind(&repo, dep, package.files.is_empty()))
+                                .is_ok()
+                            })
+                        {
+                            complete = false;
+                            *blockers.entry(dep).or_insert(0usize) += 1;
+                        }
                         pending.extend(&package.dependencies)
                     }
                     _ => {

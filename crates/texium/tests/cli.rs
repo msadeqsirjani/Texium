@@ -587,3 +587,91 @@ fn unresolved_transitive_requirement_fails_before_installation() {
         assert!(!root.join(path).exists());
     }
 }
+
+#[test]
+fn native_dependencies_are_verified_without_caching_executables() {
+    let project = Project::new();
+    let root = &project.0;
+    let bin = root.join("bin/test");
+    let exe = format!("helper{}", std::env::consts::EXE_SUFFIX);
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    fs::write(
+        bin.join(format!("kpsewhich{}", std::env::consts::EXE_SUFFIX)),
+        "probe",
+    )
+    .unwrap();
+    fs::write(
+        root.join("tlpkg/texlive.tlpdb"),
+        format!(
+            "name demo
+category Package
+revision 10
+depend helper
+runfiles size=1
+ RELOC/tex/latex/demo/demo.sty
+
+name helper
+category TLCore
+revision 11
+depend helper.ARCH
+
+name helper.test
+category TLCore
+revision 12
+binfiles arch=test size=1
+ bin/test/{exe}"
+        ),
+    )
+    .unwrap();
+    let inputs = root.join("texmf-dist/tex/latex/demo");
+    fs::create_dir_all(&inputs).unwrap();
+    fs::write(inputs.join("demo.sty"), "example").unwrap();
+    let invoke = |args: &[&str]| {
+        project
+            .cli()
+            .env("PATH", &bin)
+            .env("TEXIUM_TEXLIVE_ROOT", root)
+            .env("TEXIUM_OFFLINE", "1")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let missing = invoke(&["add", "demo"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing native tool"));
+    assert!(!root.join("Texium.lock").exists());
+    assert!(!root.join(".texium/packages").exists());
+    let tool = bin.join(&exe);
+    fs::write(&tool, "original").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let output = invoke(&["add", "demo"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("helper.test r12 (runtime)"));
+    assert_eq!(fs::read_dir(root.join("cache")).unwrap().count(), 1);
+    assert!(invoke(&["sync"]).status.success());
+    let shadow = root.join("shadow");
+    fs::create_dir(&shadow).unwrap();
+    fs::copy(&tool, shadow.join(&exe)).unwrap();
+    let conflict = project
+        .cli()
+        .env("PATH", std::env::join_paths([&shadow, &bin]).unwrap())
+        .arg("sync")
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("shadowed on PATH"));
+    fs::write(tool, "modified").unwrap();
+    let changed = invoke(&["sync"]);
+    assert!(!changed.status.success());
+    assert!(String::from_utf8_lossy(&changed.stderr).contains("native tool checksum mismatch"));
+    assert!(invoke(&["update"]).status.success());
+}

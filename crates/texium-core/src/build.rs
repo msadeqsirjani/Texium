@@ -175,6 +175,10 @@ impl Build {
                 hash.update([0]);
                 hash.update(paths.as_encoded_bytes());
             }
+            for checksum in &environment.native_checksums {
+                hash.update([0]);
+                hash.update(checksum);
+            }
             Some(hash.finalize())
         } else {
             None

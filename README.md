@@ -124,6 +124,29 @@ cached inputs and the usual TeX search path. The selected toolchain still provid
 engines, font maps, formats and fallback resources. Build and watch verify packages
 at startup. Restart watch after changing package requirements.
 
+### Platform-specific dependencies
+
+When a package depends on its own `.ARCH` component, Texium looks up
+the corresponding binary record in the active TeX Live installation.
+For example, `texium add epstopdf-pkg` can resolve the `epstopdf` tools
+already present in that installation. Use `texium tree` to see the selected
+platform and binary revision. Texium keeps these tools in the runtime.
+It never installs them from a package mirror or copies them into the shared
+package cache.
+
+For system installations, put the TeX Live `bin/<platform>` directory
+containing `kpsewhich` on PATH. The selected tools must resolve there.
+A pinned portable runtime takes precedence. `TEXIUM_TEXLIVE_ROOT` selects
+a package source only. If a tool is missing, install it in the toolchain
+or select a runtime that supplies it.
+
+Locks with native dependencies use version 2. Other locks keep version 1.
+Sync and build check the platform and SHA-256 digests of the listed tool
+files. Run `texium update` after intentionally changing tools or platforms.
+This check covers the files in the binary record. External interpreters,
+libraries and supporting programs may still be required. Shell escape
+remains disabled for managed builds.
+
 ### Automatic installation
 
 Set `auto_install = true` in a trusted project's `Texium.toml` to let
@@ -221,11 +244,12 @@ cargo test --workspace --locked
 To measure dependency coverage against a local TeX Live installation, run
 the following check. Set `TEXIUM_TEXLIVE_ROOT` to select a specific tree.
 The check walks the index without installing packages. A complete graph
-means every dependency has supported input files listed in the database.
+means every dependency has supported inputs or a matching native component.
+The audit reads and hashes the required tools from the active installation.
 Compilation and file availability require separate checks.
 
 ```sh
-cargo test -p texium-core --locked audit_local_dependency_graph -- --ignored --nocapture
+cargo test --release -p texium-core --locked audit_local_dependency_graph -- --ignored --nocapture
 ```
 
 The package stress test generates a temporary local repository with cycles,
