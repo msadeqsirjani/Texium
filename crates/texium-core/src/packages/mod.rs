@@ -174,7 +174,7 @@ impl Resolution {
                 }
             }
             if !cache.join(checksum).try_exists()? {
-                let repo = Repository::open(&mut repository, self.repository.as_deref())?;
+                let repo = Repository::open(&mut repository, self.repository.as_deref(), root)?;
                 ensure!(
                     repo.get(name)?.revision == package.revision,
                     "locked revision unavailable for {name}"
@@ -260,7 +260,7 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
         let package = if let Some(pin) = locked.remove(&name) {
             pin
         } else {
-            let repo = Repository::open(&mut repository, result.repository.as_deref())?;
+            let repo = Repository::open(&mut repository, result.repository.as_deref(), root)?;
             let entry = repo.get(&name)?;
             Package {
                 revision: entry.revision,
@@ -291,14 +291,17 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
 
 /// The search path for managed LaTeX inputs, shared by builds and legacy commands.
 pub struct Environment {
+    pub(crate) runtime: Option<crate::runtime::Runtime>,
     pub(crate) inputs: Option<OsString>,
     isolated: bool,
 }
 
 impl Environment {
     pub fn load(root: &Path) -> Result<Self> {
+        let runtime = crate::runtime::Runtime::load(root)?;
         if !root.join(MANIFEST).try_exists()? {
             return Ok(Self {
+                runtime,
                 inputs: None,
                 isolated: false,
             });
@@ -323,17 +326,25 @@ impl Environment {
         }
         if !isolated {
             // An empty component asks Kpathsea to include distribution defaults.
-            inputs.extend(env::split_paths(
-                &env::var_os("TEXINPUTS").unwrap_or_default(),
-            ));
+            if runtime.is_some() {
+                inputs.push(PathBuf::new());
+            } else {
+                inputs.extend(env::split_paths(
+                    &env::var_os("TEXINPUTS").unwrap_or_default(),
+                ));
+            }
         }
         Ok(Self {
+            runtime,
             inputs: Some(env::join_paths(inputs)?),
             isolated,
         })
     }
 
-    pub fn apply(&self, command: &mut Command) {
+    pub fn apply(&self, command: &mut Command) -> Result<()> {
+        if let Some(runtime) = &self.runtime {
+            runtime.apply(command)?;
+        }
         if self.isolated {
             // Kpathsea checks program-specific variables before the generic value.
             for (key, _) in env::vars_os() {
@@ -346,5 +357,6 @@ impl Environment {
         if let Some(inputs) = &self.inputs {
             command.env("TEXINPUTS", inputs);
         }
+        Ok(())
     }
 }

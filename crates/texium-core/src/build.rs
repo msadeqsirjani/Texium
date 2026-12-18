@@ -130,10 +130,19 @@ impl Build {
             crate::packages::Environment::load(&self.root).map_err(BuildError::Packages)?;
         // latexmk tracks the old files, but cannot see a change in search order.
         let marker = self.pdf.with_extension("texium-inputs");
-        let fingerprint = environment
-            .inputs
-            .as_ref()
-            .map(|paths| Sha256::digest(paths.as_encoded_bytes()));
+        let fingerprint = if environment.runtime.is_some() || environment.inputs.is_some() {
+            let mut hash = Sha256::new();
+            if let Some(runtime) = &environment.runtime {
+                hash.update(runtime.root.as_os_str().as_encoded_bytes());
+                hash.update([0]);
+            }
+            if let Some(inputs) = &environment.inputs {
+                hash.update(inputs.as_encoded_bytes());
+            }
+            Some(hash.finalize())
+        } else {
+            None
+        };
         let previous = fs::read(&marker).ok();
         let force = previous.as_deref() != fingerprint.as_ref().map(|hash| &hash[..]);
         let mut command = latexmk::build_command(
@@ -144,7 +153,9 @@ impl Build {
             mode,
             force,
         );
-        environment.apply(&mut command);
+        environment
+            .apply(&mut command)
+            .map_err(BuildError::Packages)?;
         if force {
             fs::write(&marker, []).map_err(|source| BuildError::CreateOutput {
                 path: marker.clone(),

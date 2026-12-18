@@ -2,7 +2,7 @@ use std::fmt;
 use std::io;
 use std::process::{Command, ExitStatus};
 
-use crate::{latexmk::LATEXMK, Engine};
+use crate::{latexmk::LATEXMK, runtime::Runtime, Engine};
 
 /// The version probe result for an executable, including tools that failed to run.
 #[derive(Debug)]
@@ -44,9 +44,13 @@ pub struct Toolchain {
 impl Toolchain {
     /// Probe the configured PATH without launching a document build.
     pub fn detect() -> Self {
+        Self::detect_with(None)
+    }
+
+    pub fn detect_with(runtime: Option<&Runtime>) -> Self {
         Self {
-            latexmk: probe(LATEXMK, "-v"),
-            engines: Engine::ALL.map(|engine| probe(engine.executable(), "--version")),
+            latexmk: probe(LATEXMK, "-v", runtime),
+            engines: Engine::ALL.map(|engine| probe(engine.executable(), "--version", runtime)),
         }
     }
 
@@ -56,10 +60,13 @@ impl Toolchain {
     }
 }
 
-fn probe(executable: &'static str, version_flag: &str) -> ToolStatus {
-    let version = Command::new(executable)
-        .arg(version_flag)
-        .output()
+fn probe(executable: &'static str, version_flag: &str, runtime: Option<&Runtime>) -> ToolStatus {
+    let mut command = Command::new(executable);
+    let version = runtime
+        .map(|runtime| runtime.apply(&mut command))
+        .transpose()
+        .map_err(io::Error::other)
+        .and_then(|_| command.arg(version_flag).output())
         .map_err(ProbeError::Launch)
         .and_then(|output| {
             if !output.status.success() {

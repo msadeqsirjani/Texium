@@ -14,6 +14,8 @@ Usage:
   texium tree
   texium sync
   texium update
+  texium runtime install|verify
+  texium runtime import|export DIRECTORY
   texium doctor
   texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|kpsewhich> [ARGS...]
   texium --version
@@ -37,7 +39,16 @@ pub(crate) enum CliCommand {
     Tree,
     Sync,
     Update,
+    Runtime(RuntimeAction),
     Doctor,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum RuntimeAction {
+    Install,
+    Verify,
+    Import(PathBuf),
+    Export(PathBuf),
 }
 
 impl CliCommand {
@@ -48,7 +59,17 @@ impl CliCommand {
         if args == ["--help"]
             && matches!(
                 command.to_str(),
-                Some("init" | "build" | "watch" | "doctor" | "add" | "tree" | "sync" | "update")
+                Some(
+                    "init"
+                        | "build"
+                        | "watch"
+                        | "doctor"
+                        | "add"
+                        | "tree"
+                        | "sync"
+                        | "update"
+                        | "runtime"
+                )
             )
         {
             return Ok(Self::Help);
@@ -90,6 +111,17 @@ impl CliCommand {
             Some("tree") if args.is_empty() => Ok(Self::Tree),
             Some("sync") if args.is_empty() => Ok(Self::Sync),
             Some("update") if args.is_empty() => Ok(Self::Update),
+            Some("runtime") => match args {
+                [verb] if verb == "install" => Ok(Self::Runtime(RuntimeAction::Install)),
+                [verb] if verb == "verify" => Ok(Self::Runtime(RuntimeAction::Verify)),
+                [verb, path] if verb == "import" => {
+                    Ok(Self::Runtime(RuntimeAction::Import(path.into())))
+                }
+                [verb, path] if verb == "export" => {
+                    Ok(Self::Runtime(RuntimeAction::Export(path.into())))
+                }
+                _ => Err("usage: texium runtime install|verify|import DIR|export DIR".into()),
+            },
             Some("doctor") if args.is_empty() => Ok(Self::Doctor),
             _ => Err("invalid command or arguments; run texium --help".into()),
         }

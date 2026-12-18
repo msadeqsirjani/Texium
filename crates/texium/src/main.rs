@@ -11,7 +11,8 @@ use texium_core::packages::{resolve, Resolution};
 
 use texium_core::{init, Build, BuildError, BuildMode, Toolchain};
 
-use crate::args::{CliCommand, HELP};
+use crate::args::{CliCommand, RuntimeAction, HELP};
+use texium_core::runtime::{self, Runtime};
 
 fn main() -> ExitCode {
     let mut arguments = env::args_os();
@@ -123,8 +124,36 @@ fn run(command: CliCommand) -> Result<(), RunError> {
             }
             println!("{}", resolution.tree());
         }
+        CliCommand::Runtime(action) => {
+            let root = Path::new(".");
+            let result = match action {
+                RuntimeAction::Install => runtime::provision(root, None).map(|rt| rt.root),
+                RuntimeAction::Import(path) => {
+                    runtime::provision(root, Some(&path)).map(|rt| rt.root)
+                }
+                RuntimeAction::Verify | RuntimeAction::Export(_) => {
+                    let selected = Runtime::load(root)
+                        .map_err(|error| RunError::Packages(format!("{error:#}")))?
+                        .ok_or_else(|| {
+                            RunError::Packages("run texium runtime install first".into())
+                        })?;
+                    if let RuntimeAction::Export(path) = action {
+                        selected.export(&path).map(|_| path)
+                    } else {
+                        selected.verify().map(|_| selected.root)
+                    }
+                }
+            }
+            .map_err(|error| RunError::Packages(format!("{error:#}")))?;
+            println!("Runtime ready at {}", result.display());
+        }
         CliCommand::Doctor => {
-            let tools = Toolchain::detect();
+            let runtime = Runtime::load(Path::new("."))
+                .map_err(|error| RunError::Packages(format!("{error:#}")))?;
+            if let Some(selected) = &runtime {
+                println!("Runtime: {}", selected.root.display());
+            }
+            let tools = Toolchain::detect_with(runtime.as_ref());
             for tool in std::iter::once(&tools.latexmk).chain(&tools.engines) {
                 match &tool.version {
                     Ok(version) => println!(

@@ -28,10 +28,19 @@ pub fn run(name: &str, args: &[OsString]) -> Result<ExitCode, String> {
         .env("PATH", child_path(name).map_err(|e| e.to_string())?);
     let root = env::current_dir().map_err(|e| e.to_string())?;
     // Repository discovery can itself invoke a kpsewhich shim on PATH.
-    if !(name == "kpsewhich" && args == ["-var-value=TEXMFROOT"]) {
+    if name == "kpsewhich" && args == ["-var-value=TEXMFROOT"] {
+        if let Some(runtime) =
+            texium_core::runtime::Runtime::load(&root).map_err(|error| format!("{error:#}"))?
+        {
+            runtime
+                .apply(&mut command)
+                .map_err(|error| format!("{error:#}"))?;
+        }
+    } else {
         Environment::load(&root)
             .map_err(|e| format!("{e:#}"))?
-            .apply(&mut command);
+            .apply(&mut command)
+            .map_err(|error| format!("{error:#}"))?;
     }
     let status = command
         .status()

@@ -25,19 +25,26 @@ pub(super) enum Source {
 }
 
 impl Repository {
-    pub fn open<'a>(slot: &'a mut Option<Self>, url: Option<&str>) -> Result<&'a Self> {
+    pub fn open<'a>(
+        slot: &'a mut Option<Self>,
+        url: Option<&str>,
+        project: &Path,
+    ) -> Result<&'a Self> {
         match slot {
             Some(repo) => Ok(repo),
-            None => Ok(slot.insert(Self::discover(url)?)),
+            None => Ok(slot.insert(Self::discover(url, project)?)),
         }
     }
 
-    fn discover(url: Option<&str>) -> Result<Self> {
+    fn discover(url: Option<&str>, project: &Path) -> Result<Self> {
         if let Some(url) = url {
             let file = super::remote::index(url)?;
             return Self::parse(Source::Remote(url.to_owned()), file);
         }
-        let root = match env::var_os("TEXIUM_TEXLIVE_ROOT") {
+        let root = match crate::runtime::Runtime::load(project)?
+            .map(|runtime| runtime.root.into_os_string())
+            .or_else(|| env::var_os("TEXIUM_TEXLIVE_ROOT"))
+        {
             Some(path) => PathBuf::from(path),
             None => {
                 let output = Command::new("kpsewhich")
