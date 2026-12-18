@@ -121,7 +121,7 @@ The same selection applies to direct engine aliases. Generic commands
 such as `kpsewhich` can search all four directories.
 
 Texium indexes supported input files in TeX Live `Package` and `TLCore`
-records, including KOMA-Script. It skips collections and executable files.
+records, including KOMA-Script. The input cache excludes executable tools.
 Dependencies come from the TeX Live database. Project sources take precedence, followed by
 cached inputs and the usual TeX search path. The selected toolchain still provides
 engines, font maps, formats and fallback resources. Build and watch verify packages
@@ -143,12 +143,29 @@ A pinned portable runtime takes precedence. `TEXIUM_TEXLIVE_ROOT` selects
 a package source only. If a tool is missing, install it in the toolchain
 or select a runtime that supplies it.
 
-Locks with native dependencies use version 2. Other locks keep version 1.
+Input-only locks use version 1. Native dependencies require version 2.
+Projects using installed collections require version 3.
 Sync and build check the platform and SHA-256 digests of the listed tool
 files. Run `texium update` after intentionally changing tools or platforms.
 This check covers the files in the binary record. External interpreters,
 libraries and supporting programs may still be required. Shell escape
 remains disabled for managed builds.
+
+### Installed collections
+
+A document class such as `yb-book` can depend on whole TeX Live collections.
+Texium resolves these requirements against the active installation, including
+when the package source is an HTTPS mirror. The collections must already be
+installed. Use `texium tree` to see the number of installed records for each
+collection. The lock records the platform, nested collections, component
+revisions and platform-specific binary revisions.
+
+Collection files stay in the distribution. Sync checks membership and
+revisions in the installed database. It does not hash every collection file.
+Use `texium runtime verify` to check an entire pinned portable tree.
+A missing component or a changed revision stops sync. After an intentional
+distribution update, run `texium update` to refresh the pins.
+Projects with `isolated = true` cannot rely on distribution collections.
 
 ### Automatic installation
 
@@ -254,7 +271,8 @@ cargo test --workspace --locked
 To measure dependency coverage against a local TeX Live installation, run
 the following check. Set `TEXIUM_TEXLIVE_ROOT` to select a specific tree.
 The check walks the index without installing packages. A complete graph
-means every dependency has supported inputs or a matching native component.
+means every dependency has supported inputs, a matching native component
+or an installed collection with its member revisions available.
 The audit reads and hashes the required tools from the active installation.
 Compilation and file availability require separate checks.
 

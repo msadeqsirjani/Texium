@@ -1,5 +1,6 @@
 //! Locked TeX package resolution and installation.
 mod cache;
+mod collection;
 mod environment;
 use crate::Engine;
 pub use environment::{is_legacy_format, Environment};
@@ -43,6 +44,8 @@ pub struct Resolution {
     repository: Option<String>,
     direct: BTreeSet<String>,
     packages: BTreeMap<String, Package>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    collections: BTreeMap<String, collection::Collection>,
 }
 
 fn valid_name(name: &str) -> bool {
@@ -113,6 +116,9 @@ impl Package {
 impl Resolution {
     // Older clients must not silently ignore verification of native dependencies.
     fn format_version(&self) -> u32 {
+        if !self.collections.is_empty() {
+            return 3;
+        }
         if self
             .packages
             .values()
@@ -137,6 +143,9 @@ impl Resolution {
         while let Some(name) = pending.pop_first() {
             if visited.insert(name.clone()) {
                 ensure!(valid_name(&name), "invalid package name {name:?}");
+                if locked.collections.contains_key(&name) {
+                    continue;
+                }
                 let package = locked
                     .packages
                     .get(&name)
@@ -145,7 +154,7 @@ impl Resolution {
             }
         }
         ensure!(
-            visited.len() == locked.packages.len(),
+            visited.len() == locked.packages.len() + locked.collections.len(),
             "unreachable packages in Texium.lock"
         );
         Ok(locked)
@@ -163,7 +172,17 @@ impl Resolution {
             names == locked.direct && repository_url(document)? == locked.repository,
             "Texium.lock is stale; run texium update"
         );
+        locked.check_isolation(document)?;
         Ok(locked)
+    }
+
+    fn check_isolation(&self, document: &DocumentMut) -> Result<()> {
+        ensure!(
+            self.collections.is_empty()
+                || document.get("isolated").and_then(|v| v.as_bool()) != Some(true),
+            "isolated projects cannot use distribution collections"
+        );
+        Ok(())
     }
 
     pub fn tree(&self) -> String {
@@ -171,6 +190,14 @@ impl Resolution {
         let mut shown = BTreeSet::new();
         let mut stack: Vec<_> = self.direct.iter().rev().map(|name| (name, 0)).collect();
         while let Some((name, depth)) = stack.pop() {
+            if let Some(pin) = self.collections.get(name) {
+                lines.push(format!(
+                    "{}{name} (runtime collection, {} records)",
+                    "  ".repeat(depth),
+                    pin.revisions.len()
+                ));
+                continue;
+            }
             let package = &self.packages[name];
             let first = shown.insert(name);
             let suffix = if first { "" } else { " (*)" };
@@ -202,13 +229,20 @@ impl Resolution {
 
     /// Restore missing packages from the same revisions and verify all cached bytes.
     pub fn sync(&self, root: &Path) -> Result<Vec<PathBuf>> {
+        let mut installation = None;
+        for (name, pin) in &self.collections {
+            let actual = native::Installation::open(&mut installation, root)?.collection(name)?;
+            ensure!(
+                &actual == pin,
+                "installed collection {name} changed; run texium update"
+            );
+        }
         if self.packages.is_empty() {
             return Ok(Vec::new());
         }
         let cache = cache_dir(root);
         let mut repository = None;
         let mut paths = Vec::new();
-        let mut installation = None;
         for (name, package) in &self.packages {
             if let Some(pin) = &package.native {
                 native::Installation::open(&mut installation, root)?
@@ -350,12 +384,14 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
                 .push(name);
         }
     }
+    let mut previous_collections = BTreeMap::new();
     let mut locked = if add.is_some() && root.join(LOCK).try_exists()? {
         let old = Resolution::read(root)?;
         ensure!(
             old.repository == url,
             "repository changed; run texium update"
         );
+        previous_collections = old.collections;
         old.packages
     } else {
         BTreeMap::new()
@@ -365,16 +401,24 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
         repository: url,
         direct: names.clone(),
         packages: BTreeMap::new(),
+        collections: BTreeMap::new(),
     };
     // Resolve every edge before downloading archives or writing the package cache.
     let mut installs = BTreeMap::new();
     let mut installation = None;
     let mut parents = BTreeMap::new();
     while let Some(name) = names.pop_first() {
-        if result.packages.contains_key(&name) || installs.contains_key(&name) {
+        if result.collections.contains_key(&name)
+            || result.packages.contains_key(&name)
+            || installs.contains_key(&name)
+        {
             continue;
         }
         ensure!(valid_name(&name), "unsupported dependency {name:?}");
+        if let Some(pin) = previous_collections.remove(&name) {
+            result.collections.insert(name, pin);
+            continue;
+        }
         let dependencies = if let Some(pin) = locked.remove(&name) {
             &result
                 .packages
@@ -383,6 +427,13 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
                 .dependencies
         } else {
             let repo = Repository::open(&mut repository, result.repository.as_deref(), root)?;
+            if repo.collections.contains_key(&name) {
+                let pin = native::Installation::open(&mut installation, root)?
+                    .collection(&name)
+                    .with_context(|| dependency_path(&parents, &name))?;
+                result.collections.insert(name, pin);
+                continue;
+            }
             let entry = repo
                 .get(&name)
                 .with_context(|| dependency_path(&parents, &name))?;
@@ -407,6 +458,7 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
             names.insert(dependency.clone());
         }
     }
+    result.check_isolation(&document)?;
     if let Some(repo) = repository {
         let cache = cache_dir(root);
         for (name, native) in installs {

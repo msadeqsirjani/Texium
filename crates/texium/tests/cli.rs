@@ -734,3 +734,76 @@ fn development_and_japanese_trees_are_scoped_to_the_requested_format() {
         assert_eq!(names, expected, "{program}");
     }
 }
+
+#[test]
+fn collections_pin_nested_runtime_revisions_and_reject_isolation() {
+    let project = Project::new();
+    let root = &project.0;
+    let bin = root.join("bin/test");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        bin.join(format!("kpsewhich{}", std::env::consts::EXE_SUFFIX)),
+        "probe",
+    )
+    .unwrap();
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let db = root.join("tlpkg/texlive.tlpdb");
+    let index = "name collection-fonts
+category Collection
+revision 1
+depend collection-base
+
+name collection-base
+category Collection
+revision 2
+depend fonts
+
+name fonts
+category Package
+revision 3
+runfiles size=1
+ RELOC/fonts/tfm/demo/font.tfm";
+    fs::write(&db, index).unwrap();
+    let invoke = |args: &[&str]| {
+        project
+            .cli()
+            .env("PATH", &bin)
+            .env("TEXIUM_TEXLIVE_ROOT", root)
+            .env("TEXIUM_OFFLINE", "1")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let add = invoke(&["add", "collection-fonts"]);
+    assert!(
+        add.status.success(),
+        "{}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+    assert!(String::from_utf8_lossy(&add.stdout).contains("runtime collection, 3 records"));
+    let lock = root.join("Texium.lock");
+    let saved = fs::read(&lock).unwrap();
+    assert!(!root.join(".texium/packages").exists());
+    fs::write(&db, index.replace("revision 3", "revision 4")).unwrap();
+    let drift = invoke(&["sync"]);
+    assert!(!drift.status.success());
+    assert!(String::from_utf8_lossy(&drift.stderr).contains("collection-fonts changed"));
+    assert_eq!(fs::read(&lock).unwrap(), saved);
+    assert!(invoke(&["update"]).status.success());
+    assert_ne!(fs::read(&lock).unwrap(), saved);
+    fs::write(&db, index.replace("depend fonts", "depend absent")).unwrap();
+    let missing = invoke(&["update"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing installed component absent"));
+    fs::write(&db, index).unwrap();
+    fs::write(
+        root.join("Texium.toml"),
+        "isolated = true\npackages = [\"collection-fonts\"]",
+    )
+    .unwrap();
+    for action in ["sync", "update"] {
+        let rejected = invoke(&[action]);
+        assert!(!rejected.status.success());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("isolated projects"));
+    }
+}

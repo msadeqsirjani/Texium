@@ -75,6 +75,11 @@ impl Installation {
         }))
     }
 
+    pub fn collection(&mut self, name: &str) -> Result<super::collection::Collection> {
+        let installed = Repository::open_local(&mut self.local, &self.root)?;
+        super::collection::Collection::snapshot(installed, name, &self.platform)
+    }
+
     pub fn bind(&mut self, repo: &Repository, name: &str, tools_only: bool) -> Result<Native> {
         // The installed database determines which executables belong to a package.
         let installed = if matches!(&repo.source, Source::Local(path) if path.canonicalize()? == self.root)

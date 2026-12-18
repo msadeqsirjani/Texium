@@ -166,11 +166,18 @@ impl Environment {
             .unwrap_or(false);
         let locked = Resolution::from_manifest(root, &document)?;
         let paths = locked.sync(root)?;
-        let native_checksums = locked
+        let mut native_checksums: Vec<_> = locked
             .packages
             .into_values()
             .filter_map(|package| package.native.map(|pin| pin.sha256))
             .collect();
+        if !locked.collections.is_empty() {
+            use sha2::{Digest, Sha256};
+            native_checksums.push(format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&locked.collections)?)
+            ));
+        }
         let mut resources = BTreeMap::new();
         let search =
             |variable: &str, subdirs: &[&str], restrict: bool| -> Result<Option<OsString>> {

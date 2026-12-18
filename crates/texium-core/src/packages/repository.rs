@@ -18,7 +18,8 @@ pub(super) struct Entry {
 
 pub(super) struct Repository {
     pub source: Source,
-    entries: BTreeMap<String, Entry>,
+    pub(super) entries: BTreeMap<String, Entry>,
+    pub(super) collections: BTreeMap<String, Entry>,
 }
 
 pub(super) enum Source {
@@ -92,6 +93,8 @@ impl Repository {
 
     fn parse(source: Source, file: File) -> Result<Self> {
         let mut entries = BTreeMap::new();
+        let mut collections = BTreeMap::new();
+        let mut collection = false;
         let mut name = String::new();
         let mut entry = Entry::default();
         let mut package = false;
@@ -100,11 +103,14 @@ impl Repository {
         for line in BufReader::new(file).lines() {
             let line = line?;
             if line.is_empty() {
-                if package {
+                if collection {
+                    collections.insert(std::mem::take(&mut name), std::mem::take(&mut entry));
+                } else if package {
                     entries.insert(std::mem::take(&mut name), std::mem::take(&mut entry));
                 }
                 entry = Entry::default();
                 package = false;
+                collection = false;
                 runtime = false;
                 binary = false;
             } else if let Some(path) = line.strip_prefix(' ') {
@@ -127,6 +133,8 @@ impl Repository {
                 binary = line.starts_with("binfiles ");
                 if let Some(value) = line.strip_prefix("name ") {
                     name = value.to_owned();
+                } else if line == "category Collection" {
+                    collection = true;
                 } else if matches!(line.as_str(), "category Package" | "category TLCore") {
                     package = true;
                 } else if let Some(value) = line.strip_prefix("revision ") {
@@ -142,10 +150,16 @@ impl Repository {
                 }
             }
         }
-        if package {
+        if collection {
+            collections.insert(name, entry);
+        } else if package {
             entries.insert(name, entry);
         }
-        Ok(Self { source, entries })
+        Ok(Self {
+            source,
+            entries,
+            collections,
+        })
     }
 
     pub fn owner(&self, file: &str, engine: crate::Engine) -> Result<String> {
@@ -251,6 +265,17 @@ runfiles size=1
             let mut missing = BTreeSet::new();
             while let Some(dep) = pending.pop() {
                 if !seen.insert(dep) {
+                    continue;
+                }
+                if repo.collections.contains_key(dep) {
+                    if let Err(error) =
+                        super::super::native::Installation::open(&mut installation, project.path())
+                            .and_then(|tools| tools.collection(dep))
+                    {
+                        println!("{dep}: {error:#}");
+                        missing.insert(dep);
+                        *blockers.entry(dep).or_insert(0usize) += 1;
+                    }
                     continue;
                 }
                 match repo.get(dep) {
