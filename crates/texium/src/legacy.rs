@@ -9,7 +9,10 @@ use texium_core::{packages::Environment, Engine};
 pub fn supported(name: &str) -> bool {
     Engine::ALL.iter().any(|engine| engine.executable() == name)
         || texium_core::packages::is_legacy_format(name)
-        || matches!(name, "latexmk" | "bibtex" | "biber" | "kpsewhich")
+        || matches!(
+            name,
+            "latexmk" | "bibtex" | "biber" | "makeindex" | "kpsewhich"
+        )
 }
 
 // Drop the shim directory for the child and any engines started by latexmk.

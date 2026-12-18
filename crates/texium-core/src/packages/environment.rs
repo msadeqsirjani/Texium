@@ -21,6 +21,10 @@ pub fn is_legacy_format(name: &str) -> bool {
 
 fn format_trees(name: &str) -> Option<&'static [&'static str]> {
     match name {
+        "latex" => Some(COMMON),
+        "tex" | "pdftex" => Some(&[PLAIN, "tex/generic/"]),
+        "xetex" => Some(&["tex/xetex/", PLAIN, "tex/generic/"]),
+        "luatex" => Some(&["tex/luatex/", PLAIN, "tex/generic/"]),
         "ptex" | "eptex" => Some(&[PTEX, PLAIN, "tex/generic/", "tex/latex/"]),
         "uptex" | "euptex" => Some(&[UPTEX, PTEX, PLAIN, "tex/generic/", "tex/latex/"]),
         "platex" => Some(&[PLATEX, "tex/latex/", "tex/generic/"]),
@@ -154,7 +158,7 @@ impl Environment {
             Some(trees) => Self::load_with_trees(
                 root,
                 trees.to_vec(),
-                program == "lualatex-dev",
+                matches!(program, "luatex" | "lualatex-dev"),
                 false,
             ),
             None => Self::load_for_engine(root, program.parse().ok()),
