@@ -1,4 +1,4 @@
-use super::{manifest, Resolution, MANIFEST};
+use super::{manifest, Resolution, LOCK, MANIFEST};
 use crate::Engine;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
@@ -133,23 +133,49 @@ impl Environment {
     }
 
     pub fn load_for_engine(root: &Path, engine: Option<Engine>) -> Result<Self> {
+        Self::load_for_build(root, engine, false)
+    }
+
+    pub(crate) fn load_for_build(
+        root: &Path,
+        engine: Option<Engine>,
+        require_lock: bool,
+    ) -> Result<Self> {
         Self::load_with_trees(
             root,
             subtrees(engine).collect(),
             engine.is_none_or(|e| e == Engine::LuaLatex),
+            require_lock,
         )
     }
 
     pub fn load_for_program(root: &Path, program: &str) -> Result<Self> {
         match format_trees(program) {
-            Some(trees) => Self::load_with_trees(root, trees.to_vec(), program == "lualatex-dev"),
+            Some(trees) => Self::load_with_trees(
+                root,
+                trees.to_vec(),
+                program == "lualatex-dev",
+                false,
+            ),
             None => Self::load_for_engine(root, program.parse().ok()),
         }
     }
 
-    fn load_with_trees(root: &Path, mut trees: Vec<&'static str>, lua: bool) -> Result<Self> {
+    fn load_with_trees(
+        root: &Path,
+        mut trees: Vec<&'static str>,
+        lua: bool,
+        require_lock: bool,
+    ) -> Result<Self> {
         let runtime = crate::runtime::Runtime::load(root)?;
-        if !root.join(MANIFEST).try_exists()? {
+        let has_manifest = root.join(MANIFEST).try_exists()?;
+        if require_lock {
+            anyhow::ensure!(
+                has_manifest && root.join(LOCK).try_exists()?,
+                "--locked requires Texium.toml and Texium.lock; run texium update first"
+            );
+        }
+        if !has_manifest {
             return Ok(Self {
                 runtime,
                 inputs: None,

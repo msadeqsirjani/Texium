@@ -319,17 +319,34 @@ esac
     )
     .unwrap();
     fs::set_permissions(driver, fs::Permissions::from_mode(0o700)).unwrap();
-    let build = || {
+    let invoke = |args: &[&str]| {
         project
             .cli()
             .env("TEXIUM_TEXLIVE_ROOT", root)
-            .arg("build")
+            .args(args)
             .output()
             .unwrap()
     };
+    let build = || invoke(&["build"]);
     assert!(!build().status.success());
     assert!(!root.join("Texium.lock").exists());
     fs::write(root.join("Texium.toml"), "auto_install = true\n").unwrap();
+    // Even with a known owner and auto-install enabled, locked builds must
+    // propagate the driver failure without adding the missing package.
+    assert!(invoke(&["update"]).status.success());
+    let lock = root.join("Texium.lock");
+    let original = fs::read(&lock).unwrap();
+    for command in ["build", "watch"] {
+        let failure = invoke(&[command, "--locked"]);
+        assert!(!failure.status.success());
+        assert!(String::from_utf8_lossy(&failure.stderr).contains("latexmk failed"));
+        assert_eq!(fs::read(&lock).unwrap(), original);
+        assert_eq!(
+            fs::read_to_string(root.join("Texium.toml")).unwrap(),
+            "auto_install = true\n"
+        );
+    }
+    fs::remove_file(lock).unwrap();
     let result = build();
     assert!(
         result.status.success(),
@@ -340,6 +357,7 @@ esac
         .unwrap()
         .contains("\"bundle\""));
     fs::remove_file(root.join("tlpkg/texlive.tlpdb")).unwrap();
+    assert!(invoke(&["build", "--locked"]).status.success());
     assert!(build().status.success());
 }
 
@@ -806,4 +824,50 @@ runfiles size=1
         assert!(!rejected.status.success());
         assert!(String::from_utf8_lossy(&rejected.stderr).contains("isolated projects"));
     }
+}
+
+#[test]
+fn locked_build_never_initializes_or_updates_pins() {
+    let project = Project::new();
+    let root = &project.0;
+    texium_core::init(root).unwrap();
+    let manifest = root.join("Texium.toml");
+    let lock = root.join("Texium.lock");
+    let settings = "engine = \"xelatex\"\nauto_install = true\npackages = []\n";
+    fs::write(&manifest, settings).unwrap();
+    for command in ["build", "watch"] {
+        let result = project.cli().args([command, "--locked"]).output().unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("--locked requires"));
+        assert!(!lock.exists());
+    }
+    assert!(project
+        .cli()
+        .arg("update")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let original = fs::read(&lock).unwrap();
+    let source = root.join("main.tex");
+    assert!(Build::from_project(&source, None)
+        .unwrap()
+        .pdf()
+        .ends_with("xelatex/main.pdf"));
+    assert!(Build::from_project(&source, Some(Engine::LuaLatex))
+        .unwrap()
+        .pdf()
+        .ends_with("lualatex/main.pdf"));
+    fs::write(&manifest, settings.replace("[]", "[\"unknown\"]")).unwrap();
+    let result = project.cli().args(["build", "--locked"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&result.stderr).contains("stale"));
+    fs::write(&manifest, "engine = \"unknown\"").unwrap();
+    assert!(!project
+        .cli()
+        .arg("update")
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(fs::read(lock).unwrap(), original);
 }

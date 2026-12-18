@@ -94,9 +94,10 @@ fn run(command: CliCommand) -> Result<(), RunError> {
         CliCommand::Compile {
             source,
             engine,
+            locked,
             mode,
         } => {
-            let build = Build::new(&source, engine)?;
+            let build = Build::from_project(&source, engine)?;
             if mode == BuildMode::Watch {
                 println!(
                     "Watching {}. PDF will be written to {}",
@@ -104,7 +105,11 @@ fn run(command: CliCommand) -> Result<(), RunError> {
                     build.pdf().display()
                 );
             }
-            build.run(mode)?;
+            if locked {
+                build.run_locked(mode)?;
+            } else {
+                build.run(mode)?;
+            }
             if mode == BuildMode::Once {
                 println!("Built {}", build.pdf().display());
             }

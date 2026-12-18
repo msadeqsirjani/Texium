@@ -8,8 +8,8 @@ Texium — local LaTeX builds
 
 Usage:
   texium init [DIRECTORY]
-  texium build [SOURCE] [--engine ENGINE]
-  texium watch [SOURCE] [--engine ENGINE]
+  texium build [SOURCE] [--engine ENGINE] [--locked]
+  texium watch [SOURCE] [--engine ENGINE] [--locked]
   texium add PACKAGE
   texium tree
   texium sync
@@ -24,7 +24,9 @@ Usage:
   texium <latex-dev|pdflatex-dev|xelatex-dev|lualatex-dev|platex-dev|uplatex-dev> [ARGS...]
   texium --version
 
-SOURCE defaults to main.tex. ENGINE is pdflatex (default), xelatex, or lualatex.
+SOURCE defaults to main.tex. --engine overrides the Texium.toml setting.
+ENGINE is pdflatex (default), xelatex, or lualatex.
+--locked requires a matching package lock and disables automatic additions.
 Use -- before a path beginning with a hyphen.";
 
 #[derive(Debug, Eq, PartialEq)]
@@ -36,7 +38,8 @@ pub(crate) enum CliCommand {
     },
     Compile {
         source: PathBuf,
-        engine: Engine,
+        engine: Option<Engine>,
+        locked: bool,
         mode: BuildMode,
     },
     Add(String),
@@ -98,7 +101,7 @@ impl CliCommand {
                 Ok(Self::Init { directory })
             }
             Some("build" | "watch") => {
-                let (source, engine) = build_args(args)?;
+                let (source, engine, locked) = build_args(args)?;
                 let mode = if command == "watch" {
                     BuildMode::Watch
                 } else {
@@ -107,6 +110,7 @@ impl CliCommand {
                 Ok(Self::Compile {
                     source,
                     engine,
+                    locked,
                     mode,
                 })
             }
@@ -146,16 +150,24 @@ impl CliCommand {
     }
 }
 
-fn build_args(args: &[OsString]) -> Result<(PathBuf, Engine), String> {
+fn build_args(args: &[OsString]) -> Result<(PathBuf, Option<Engine>, bool), String> {
     let mut args = args.iter();
     let mut source = None;
     let mut engine = None;
     let mut positional = false;
+    let mut locked = false;
     while let Some(arg) = args.next() {
         if !positional {
             match arg.to_str() {
                 Some("--") => {
                     positional = true;
+                    continue;
+                }
+                Some("--locked") => {
+                    if locked {
+                        return Err("--locked may only be given once".into());
+                    }
+                    locked = true;
                     continue;
                 }
                 Some("--engine") => {
@@ -182,7 +194,8 @@ fn build_args(args: &[OsString]) -> Result<(PathBuf, Engine), String> {
     }
     Ok((
         source.unwrap_or_else(|| DEFAULT_SOURCE.into()),
-        engine.unwrap_or_default(),
+        engine,
+        locked,
     ))
 }
 
@@ -196,7 +209,8 @@ mod tests {
             CliCommand::parse(&["build".into()]).unwrap(),
             CliCommand::Compile {
                 source: "main.tex".into(),
-                engine: Engine::PdfLatex,
+                engine: None,
+                locked: false,
                 mode: BuildMode::Once,
             }
         );
@@ -204,12 +218,21 @@ mod tests {
 
     #[test]
     fn watch_accepts_explicit_engine_and_hyphenated_path() {
-        let args = ["watch", "--engine", "lualatex", "--", "-draft.tex"].map(OsString::from);
+        let args = [
+            "watch",
+            "--locked",
+            "--engine",
+            "lualatex",
+            "--",
+            "-draft.tex",
+        ]
+        .map(OsString::from);
         assert_eq!(
             CliCommand::parse(&args).unwrap(),
             CliCommand::Compile {
                 source: "-draft.tex".into(),
-                engine: Engine::LuaLatex,
+                engine: Some(Engine::LuaLatex),
+                locked: true,
                 mode: BuildMode::Watch,
             }
         );

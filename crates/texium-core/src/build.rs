@@ -84,6 +84,11 @@ pub struct Build {
 
 impl Build {
     pub fn new(source: &Path, engine: Engine) -> Result<Self, BuildError> {
+        Self::from_project(source, Some(engine))
+    }
+
+    /// Select the explicit engine first, then the entry point's manifest default.
+    pub fn from_project(source: &Path, engine: Option<Engine>) -> Result<Self, BuildError> {
         // Resolve the working directory without changing the entry point's name.
         let name = source
             .file_name()
@@ -108,6 +113,10 @@ impl Build {
             return Err(BuildError::InvalidSource(source.into()));
         }
 
+        let engine = match engine {
+            Some(engine) => engine,
+            None => crate::packages::project_engine(&root).map_err(BuildError::Packages)?,
+        };
         let output = Path::new(".texium").join("build").join(engine.executable());
         let pdf = root.join(&output).join(name).with_extension("pdf");
         Ok(Self {
@@ -124,19 +133,25 @@ impl Build {
         &self.pdf
     }
 
+    /// Require an existing matching package lock and disable automatic additions.
+    pub fn run_locked(&self, mode: BuildMode) -> Result<(), BuildError> {
+        let _output_lock = lock_output(&self.root.join(&self.output))?;
+        self.run_once(mode, true)
+    }
+
     pub fn run(&self, mode: BuildMode) -> Result<(), BuildError> {
         let _output_lock = lock_output(&self.root.join(&self.output))?;
         if mode != BuildMode::Once
             || !crate::packages::prepare_build(&self.root).map_err(BuildError::Packages)?
         {
-            return self.run_once(mode);
+            return self.run_once(mode, false);
         }
         let log = self.pdf.with_extension("log");
         let mut attempted = std::collections::BTreeSet::new();
         let modified = || fs::metadata(&log).and_then(|m| m.modified()).ok();
         loop {
             let before = modified();
-            let result = self.run_once(mode);
+            let result = self.run_once(mode, false);
             if !matches!(result, Err(BuildError::Failed(_)))
                 || attempted.len() >= 16
                 || modified() == before
@@ -154,10 +169,13 @@ impl Build {
         }
     }
 
-    fn run_once(&self, mode: BuildMode) -> Result<(), BuildError> {
-        let environment =
-            crate::packages::Environment::load_for_engine(&self.root, Some(self.engine))
-                .map_err(BuildError::Packages)?;
+    fn run_once(&self, mode: BuildMode, require_lock: bool) -> Result<(), BuildError> {
+        let environment = crate::packages::Environment::load_for_build(
+            &self.root,
+            Some(self.engine),
+            require_lock,
+        )
+        .map_err(BuildError::Packages)?;
         // latexmk tracks the old files, but cannot see a change in search order.
         let marker = self.pdf.with_extension("texium-inputs");
         let fingerprint = if environment.runtime.is_some() || environment.inputs.is_some() {

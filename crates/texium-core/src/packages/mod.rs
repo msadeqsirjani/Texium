@@ -89,10 +89,37 @@ fn direct(document: &DocumentMut) -> Result<BTreeSet<String>> {
 }
 
 fn manifest(root: &Path) -> Result<DocumentMut> {
-    fs::read_to_string(root.join(MANIFEST))
+    let document: DocumentMut = fs::read_to_string(root.join(MANIFEST))
         .context("cannot read Texium.toml")?
         .parse()
-        .context("invalid Texium.toml")
+        .context("invalid Texium.toml")?;
+    configured_engine(&document)?;
+    for name in ["isolated", "auto_install"] {
+        if let Some(value) = document.get(name) {
+            ensure!(value.is_bool(), "{name} must be a boolean");
+        }
+    }
+    Ok(document)
+}
+
+fn configured_engine(document: &DocumentMut) -> Result<Option<Engine>> {
+    document
+        .get("engine")
+        .map(|value| {
+            value
+                .as_str()
+                .context("engine must be a string")?
+                .parse()
+                .map_err(anyhow::Error::msg)
+        })
+        .transpose()
+}
+
+pub(crate) fn project_engine(root: &Path) -> Result<Engine> {
+    if !root.join(MANIFEST).try_exists()? {
+        return Ok(Engine::default());
+    }
+    Ok(configured_engine(&manifest(root)?)?.unwrap_or_default())
 }
 
 fn cache_dir(root: &Path) -> PathBuf {
