@@ -6,7 +6,10 @@ checksums, `tempfile` for staged writes, `tar` and `xz2` for TeX Live archives,
 and `anyhow` for package diagnostics. Remote access invokes the host's `curl`.
 The XZ reader uses `lzma-sys`. Include the linked liblzma build in release
 dependency reviews.
-Each direct dependency declares MIT OR Apache-2.0 in Cargo metadata.
+The local editor uses Axum and Tokio (MIT) for HTTP and asynchronous
+execution. It uses getrandom (MIT OR Apache-2.0) for session keys and
+reuses sha2 and tempfile for revision checks and staged writes. The browser
+supplies the PDF viewer. Include the server dependencies in CLI inventories.
 The locked transitive graph includes `unicode-ident`, which also declares
 Unicode-3.0. Cargo publishing is disabled while Texium's project license
 is being decided. The project cache contains local copies of TeX inputs

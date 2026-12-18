@@ -118,11 +118,20 @@ with `--install` to test a fresh network installation.
 
 ## Phase 3 — Web application
 
+### Local editor
+
+- [x] Start a private loopback session with `texium serve`. Require the session key for project APIs and reject foreign origins and unexpected hosts.
+- [x] Load and atomically save main.tex. Reject stale revisions, unsupported engines and oversized input. Exercise the HTTP API with `python3 tests/web.py --texium target/release/texium`.
+- [x] Build locally through texium-core, preview and download the PDF, and retain the last successful preview on failure. Verified editing, compilation and failure handling in headless Chrome on macOS.
+- [ ] Extend the editor to included sources and bibliography files. Add line-linked diagnostics, cancellation and recovery for interrupted builds.
+
+### Web services and deployment
+
 - [ ] Evaluate Overleaf Community Edition at a pinned revision. Map dependencies, AGPL obligations and source delivery before selecting reusable components.
 - [ ] Define the Rust compilation service around texium-core. Model queued, running, failed, cancelled and completed jobs. Test cancellation and cleanup after a crashed worker.
 - [ ] Add project CRUD, file trees, templates, bibliography files and archive import/export. Round-trip a multi-file paper and reject archive paths outside the project.
 - [ ] Integrate the source editor and PDF viewer. Link diagnostics to source locations and keep the last successful preview visible after a failed edit.
-- [ ] Implement `texium serve` and a local compiler adapter. Add remote submission with explicit user selection, status streaming and artifact retrieval. Compare the same locked paper across both adapters.
+- [ ] Extend `texium serve` with remote submission with explicit user selection, status streaming and artifact retrieval. Compare the same locked paper across both adapters.
 - [ ] Implement `texium server start`, authenticated project access, storage and job scheduling. Test authorization at every file and artifact boundary.
 - [ ] Before accepting untrusted documents, isolate workers and enforce CPU, memory, time, filesystem and network limits. Test denied access, quotas and cleanup. Local TeX input isolation alone is insufficient.
 - [ ] Package a self-hosted deployment with Docker, persistent storage, health checks, metrics, backups and a rehearsed restore.

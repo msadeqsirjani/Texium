@@ -46,6 +46,27 @@ Texium uses `latexmk` for references, bibliography generation, and dependency
 tracking. It ignores automatic `latexmk` configuration scripts and disables
 engine shell escape. Use trusted documents and runtime sources.
 
+## Local web editor
+
+Run `texium serve` in a trusted project containing `main.tex`. Open the
+private URL printed in the terminal. Each session uses a random port on
+127.0.0.1 and a new access key. Keep the URL private. Stop the server with
+Ctrl+C.
+
+Use Ctrl+S or ⌘S to save. Ctrl+Enter or ⌘Enter saves changes and compiles
+with the project default or the engine selected in the toolbar. Compilation
+uses the same local settings as `texium build`, including any opt-in
+automatic package installation. The last successful preview remains visible
+after a failed build. Download the PDF if your browser lacks an embedded
+PDF viewer.
+
+This first editor supports one regular UTF-8 file up to 2 MiB. Included
+files are available to the compiler. If a save detects an external change,
+copy your edits before reloading and merge them with the file on disk.
+The server runs with your local account's permissions. Use trusted documents
+only and keep the listener private. It has no compilation sandbox or remote
+user management.
+
 ## Portable runtime
 
 Run `texium runtime install` beside the main document. Texium downloads the
