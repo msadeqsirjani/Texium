@@ -26,6 +26,14 @@ pub(super) struct Installation {
     system: bool,
 }
 
+// The installer stores its private helpers outside the public bin directory.
+fn installer_helper(path: &str, platform: &str) -> bool {
+    super::valid_name(platform)
+        && ["lz4", "xz"]
+            .iter()
+            .any(|tool| path == format!("tlpkg/installer/{tool}/{tool}.{platform}"))
+}
+
 impl Installation {
     pub fn open<'a>(slot: &'a mut Option<Self>, project: &Path) -> Result<&'a mut Self> {
         if let Some(installation) = slot {
@@ -82,6 +90,9 @@ impl Installation {
             .binaries
             .iter()
             .map(|path| {
+                if name == "texlive.infra" && installer_helper(path, &self.platform) {
+                    return Ok(path.clone());
+                }
                 path.strip_prefix(&prefix)
                     .map(str::to_owned)
                     .context("binary outside selected platform")
@@ -116,12 +127,15 @@ impl Installation {
         ensure!(!files.is_empty(), "empty native tool list");
         let mut hash = Sha256::new();
         for name in files {
+            let private = installer_helper(name, &self.platform);
             ensure!(
-                !name.contains(['/', '\\', ':']) && !matches!(name.as_str(), "" | "." | ".."),
+                private
+                    || !name.contains(['/', '\\', ':'])
+                        && !matches!(name.as_str(), "" | "." | ".."),
                 "invalid native tool name {name:?}"
             );
-            let source = self
-                .bin
+            let base = if private { &self.root } else { &self.bin };
+            let source = base
                 .join(name)
                 .canonicalize()
                 .with_context(|| format!("missing native tool {name}"))?;
@@ -136,7 +150,7 @@ impl Installation {
             );
             // ConTeXt loads these companion files as data, not via PATH.
             let companion = matches!(name.as_str(), "context.lua" | "mtxrun.lua");
-            if self.system && !companion {
+            if self.system && !companion && !private {
                 let current = env::current_exe()?.canonicalize()?;
                 let selected = env::split_paths(&env::var_os("PATH").unwrap_or_default())
                     .map(|dir| dir.join(name))
@@ -172,6 +186,17 @@ impl Installation {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn private_helpers_require_exact_platform_paths() {
+        assert!(installer_helper("tlpkg/installer/xz/xz.test", "test"));
+        assert!(!installer_helper("tlpkg/installer/xz/xz.foreign", "test"));
+        assert!(!installer_helper("tlpkg/installer/xz/../xz.test", "test"));
+        assert!(!installer_helper(
+            "tlpkg/installer/xz/xz.../other",
+            "../other"
+        ));
+    }
 
     #[test]
     fn companion_files_are_hashed_and_manual_links_are_confined() -> Result<()> {
