@@ -5,6 +5,7 @@ mod engine;
 mod latexmk;
 pub mod packages;
 mod project;
+pub mod runtime;
 mod toolchain;
 
 pub use build::{Build, BuildError, BuildMode};
