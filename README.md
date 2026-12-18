@@ -60,6 +60,17 @@ automatic package installation. Opening the editor triggers an initial compile. 
 remains visible after a failed build. Use the page and zoom controls to
 navigate, or download the PDF. Share exports a copy of the PDF or current source.
 
+Use Ctrl+K or ⌘K to jump to a file, section, label or bibliography key.
+Switch tabs to keep multiple edits open. Select **Live** to save and compile
+after a 1.2-second typing pause. Live starts off each session. When LaTeX
+reports a project file and line number, click the error link to jump there.
+
+After two successful builds, select **Compare** to review the previous and
+current PDFs. The overlay shows removed ink in rose and added ink in teal.
+Use Before and After to read overlapping text. The changed-pages button
+cycles through pages with visible differences at the comparison resolution.
+The browser keeps the two most recent successful PDFs for this session.
+
 The file tree lists regular .tex, .bib, .sty and .cls files at startup.
 The editor accepts UTF-8 files up to 2 MiB each. Save writes all edited files.
 Visual Editor displays bold, italic, emphasis, section and subsection commands

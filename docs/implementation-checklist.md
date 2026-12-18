@@ -124,7 +124,9 @@ with `--install` to test a fresh network installation.
 - [x] Load and atomically save main.tex. Reject stale revisions, unsupported engines and oversized input. Exercise the HTTP API with `python3 tests/web.py --texium target/release/texium`.
 - [x] Build locally through texium-core, preview and download the PDF, and retain the last successful preview on failure. Verified editing, compilation and failure handling in headless Chrome on macOS.
 - [x] Edit included sources and bibliography files using CodeMirror, browse the outline and navigate PDF.js previews.
-- [ ] Add line-linked diagnostics, cancellation and recovery for interrupted builds.
+- [x] Jump to project files, sections, labels and bibliography keys. Open a compiler error at its reported source line.
+- [x] Offer optional live compilation and compare the two most recent successful PDFs by page.
+- [ ] Add cancellation and recovery for interrupted builds.
 
 ### Web services and deployment
 
