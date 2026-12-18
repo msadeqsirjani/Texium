@@ -551,6 +551,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "getrandom",
+ "serde_json",
  "sha2",
  "tempfile",
  "texium-core",

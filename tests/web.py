@@ -1,6 +1,7 @@
 """Run the local editor against a disposable project and real TeX tools."""
 
 import argparse
+import json
 from http.client import HTTPConnection
 from pathlib import Path
 import subprocess
@@ -28,6 +29,14 @@ def verify(url, source):
     request("GET", "/api/source", 403, Origin="https://example.invalid")
     request("GET", "/api/source", 403, Host="example.invalid")
     request("GET", "/main.tex", 404)
+    project = json.loads(request("GET", "/api/project", 200)[1])
+    assert project["files"] == ["main.tex", "parts/notes.bib"]
+    other = {"X-Texium-File": "1"}
+    tag, bib = request("GET", "/api/source", 200, **other)
+    assert bib == b"% notes"
+    request("PUT", "/api/source", 200, b"% updated", **other, **{"If-Match": tag})
+    assert (source.parent / "parts/notes.bib").read_bytes() == b"% updated"
+    request("GET", "/api/source", 404, **{"X-Texium-File": "../other"})
     rev, text = request("GET", "/api/source", 200)
     assert text == source.read_bytes()
     original = {"If-Match": rev}
@@ -57,6 +66,10 @@ def main():
     binary = parser.parse_args().texium.resolve()
     with tempfile.TemporaryDirectory(prefix="texium-web-") as temp:
         subprocess.run([binary, "init"], cwd=temp, check=True)
+        parts = Path(temp) / "parts"
+        parts.mkdir()
+        (parts / "notes.bib").write_bytes(b"% notes")
+        (parts / ".hidden.tex").touch()
         with subprocess.Popen([binary, "serve"], cwd=temp, stdout=subprocess.PIPE,
                               text=True, errors="replace") as server:
             try:

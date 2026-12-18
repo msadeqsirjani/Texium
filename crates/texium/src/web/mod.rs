@@ -18,13 +18,17 @@ const LIMIT: usize = 2 * 1024 * 1024;
 type Failure = (StatusCode, String);
 
 struct Session {
+    files: Vec<String>,
     host: String,
     authorization: String,
     writer: Mutex<()>,
 }
 
 pub fn serve() -> io::Result<()> {
-    read_source()?;
+    read_source(DEFAULT_SOURCE)?;
+    let mut files = vec![DEFAULT_SOURCE.to_owned()];
+    collect_files(Path::new(""), &mut files)?;
+    files[1..].sort();
     let mut key = [0; 32];
     getrandom::fill(&mut key).map_err(|e| io::Error::other(e.to_string()))?;
     let token = format!("{:x}", Sha256::digest(key));
@@ -32,21 +36,15 @@ pub fn serve() -> io::Result<()> {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let host = listener.local_addr()?.to_string();
         let session = Arc::new(Session {
+            files,
             host: host.clone(),
             authorization: format!("Bearer {token}"),
             writer: Mutex::new(()),
         });
         let app = Router::new()
             .route("/", get(|| async { Html(include_str!("index.html")) }))
-            .route(
-                "/editor.js",
-                get(|| async {
-                    (
-                        [(header::CONTENT_TYPE, "text/javascript")],
-                        include_str!("editor.js"),
-                    )
-                }),
-            )
+            .route("/api/project", get(project))
+            .route("/{asset}", get(asset))
             .route("/api/source", get(source).put(save))
             .route("/api/build", post(build))
             .layer(DefaultBodyLimit::max(LIMIT))
@@ -76,19 +74,96 @@ async fn guard(State(session): State<Arc<Session>>, req: Request, next: Next) ->
     let mut res = next.run(req).await;
     let headers = res.headers_mut();
     headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    headers.insert(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'".parse().unwrap());
+    headers.insert(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; worker-src 'self'; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'".parse().unwrap());
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     res
 }
 
-fn read_source() -> io::Result<String> {
-    let meta = fs::symlink_metadata(DEFAULT_SOURCE)?;
+async fn asset(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    let data = match name.as_str() {
+        "editor.js" => include_str!("editor.js"),
+        "editor.css" => include_str!("editor.css"),
+        "codemirror.js" => include_str!("vendor/codemirror.js"),
+        "codemirror.css" => include_str!("vendor/codemirror.css"),
+        "stex.js" => include_str!("vendor/stex.js"),
+        "active-line.js" => include_str!("vendor/active-line.js"),
+        "pdf.min.mjs" => include_str!("vendor/pdf.min.mjs"),
+        "pdf.worker.min.mjs" => include_str!("vendor/pdf.worker.min.mjs"),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let mime = if name.ends_with(".css") {
+        "text/css"
+    } else {
+        "text/javascript"
+    };
+    ([(header::CONTENT_TYPE, mime)], data).into_response()
+}
+
+async fn project(State(session): State<Arc<Session>>) -> Result<String, Failure> {
+    let dir = std::env::current_dir().map_err(error)?;
+    Ok(serde_json::json!({
+        "name": dir.file_name().unwrap_or_default().to_string_lossy(),
+        "files": session.files,
+    })
+    .to_string())
+}
+
+fn collect_files(dir: &Path, files: &mut Vec<String>) -> io::Result<()> {
+    for entry in fs::read_dir(Path::new(".").join(dir))? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = dir.join(name);
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            collect_files(&path, files)?;
+        } else if kind.is_file()
+            && path != Path::new(DEFAULT_SOURCE)
+            && matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("tex" | "bib" | "sty" | "cls")
+            )
+        {
+            if let Some(name) = path.to_str() {
+                files.push(name.to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn selected(session: &Session, headers: &HeaderMap) -> Result<String, Failure> {
+    let Some(value) = headers.get("x-texium-file") else {
+        return Ok(DEFAULT_SOURCE.to_owned());
+    };
+    value
+        .to_str()
+        .ok()
+        .and_then(|s| s.parse::<usize>().ok())
+        .and_then(|i| session.files.get(i))
+        .cloned()
+        .ok_or((StatusCode::NOT_FOUND, "Unknown file".into()))
+}
+
+fn read_source(path: &str) -> io::Result<String> {
+    for parent in Path::new(path)
+        .ancestors()
+        .skip(1)
+        .filter(|p| !p.as_os_str().is_empty())
+    {
+        if !fs::symlink_metadata(parent)?.is_dir() {
+            return Err(io::Error::other("Invalid project directory"));
+        }
+    }
+    let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.len() > LIMIT as u64 {
         return Err(io::Error::other(
-            "main.tex must be a regular UTF-8 file up to 2 MiB",
+            "Source must be a regular UTF-8 file up to 2 MiB",
         ));
     }
-    fs::read_to_string(DEFAULT_SOURCE)
+    fs::read_to_string(path)
 }
 
 fn revision(text: &str) -> String {
@@ -99,8 +174,11 @@ fn error(e: impl std::fmt::Display) -> Failure {
     (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
 }
 
-async fn source() -> Result<impl IntoResponse, Failure> {
-    let text = read_source().map_err(error)?;
+async fn source(
+    State(session): State<Arc<Session>>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, Failure> {
+    let text = read_source(&selected(&session, &headers)?).map_err(error)?;
     Ok(([(header::ETAG, revision(&text))], text))
 }
 
@@ -108,6 +186,7 @@ async fn source() -> Result<impl IntoResponse, Failure> {
 async fn change<T: Send + 'static>(
     session: Arc<Session>,
     headers: HeaderMap,
+    path: String,
     action: impl FnOnce(String) -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
     tokio::task::spawn_blocking(move || {
@@ -117,14 +196,14 @@ async fn change<T: Send + 'static>(
                 "A save or build is in progress.".into(),
             )
         })?;
-        let current = read_source().map_err(error)?;
+        let current = read_source(&path).map_err(error)?;
         if headers
             .get(header::IF_MATCH)
             .is_none_or(|tag| tag != revision(&current).as_str())
         {
             return Err((
                 StatusCode::PRECONDITION_FAILED,
-                "main.tex changed on disk. Copy your edits before reloading.".into(),
+                "Source changed on disk. Copy your edits before reloading.".into(),
             ));
         }
         action(current)
@@ -138,10 +217,11 @@ async fn save(
     headers: HeaderMap,
     body: String,
 ) -> Result<impl IntoResponse, Failure> {
-    change(session, headers, move |current| {
-        let meta = fs::metadata(DEFAULT_SOURCE).map_err(error)?;
+    let path = selected(&session, &headers)?;
+    change(session, headers, path.clone(), move |current| {
+        let meta = fs::metadata(&path).map_err(error)?;
         if meta.permissions().readonly() {
-            return Err((StatusCode::FORBIDDEN, "main.tex is read-only.".into()));
+            return Err((StatusCode::FORBIDDEN, "Source is read-only.".into()));
         }
         let text = if current.contains("\r\n") {
             body.replace("\r\n", "\n").replace('\n', "\r\n")
@@ -154,13 +234,15 @@ async fn save(
                 "Source exceeds 2 MiB.".into(),
             ));
         }
-        let mut temp = tempfile::NamedTempFile::new_in(".").map_err(error)?;
+        let mut temp =
+            tempfile::NamedTempFile::new_in(Path::new(".").join(&path).parent().unwrap())
+                .map_err(error)?;
         temp.write_all(text.as_bytes()).map_err(error)?;
         temp.as_file()
             .set_permissions(meta.permissions())
             .map_err(error)?;
         temp.as_file().sync_all().map_err(error)?;
-        temp.persist(DEFAULT_SOURCE).map_err(error)?;
+        temp.persist(&path).map_err(error)?;
         Ok(([(header::ETAG, revision(&text))], "Saved"))
     })
     .await
@@ -171,7 +253,7 @@ async fn build(
     headers: HeaderMap,
     engine: String,
 ) -> Result<impl IntoResponse, Failure> {
-    change(session, headers, move |_| {
+    change(session, headers, DEFAULT_SOURCE.to_owned(), move |_| {
         let engine = if engine.is_empty() {
             None
         } else {
