@@ -23,8 +23,11 @@ def rust_dependencies():
     )
 
 
-def components(database):
+def components(database, *, include_collections=False):
     result = {}
+    categories = {"Package", "TLCore"}
+    if include_collections:
+        categories.add("Collection")
     fields = {"name", "category", "revision", "catalogue-license", "catalogue-version"}
     for block in re.split(r"\n\s*\n", database.strip()):
         record = {}
@@ -32,7 +35,7 @@ def components(database):
             key, _, value = line.partition(" ")
             if key in fields:
                 record[key] = value.strip()
-        if record.get("category") not in ("Package", "TLCore"):
+        if record.get("category") not in categories:
             continue
         name = record["name"]
         if name in result:
@@ -55,12 +58,32 @@ def inventory(project):
         raise ValueError("invalid runtime digest")
     database = project / ".texium" / "runtimes" / digest / "tlpkg" / "texlive.tlpdb"
     raw = database.read_bytes()
-    packages = components(raw.decode("utf-8").replace("\r\n", "\n"))
+    records = components(raw.decode("utf-8").replace("\r\n", "\n"), include_collections=True)
+    packages = {key: item for key, item in records.items() if item["category"] != "Collection"}
     lock = project / "Texium.lock"
     inputs = {}
+    collections = {}
+    tools = {}
+    mismatches = set()
     if lock.exists() or (project / "Texium.toml").exists():
         selection = json.loads(lock.read_text(encoding="utf-8"))
+        collections = selection.get("collections", {})
+        for name, group in collections.items():
+            if group["platform"] != pin["platform"]:
+                mismatches.add(name)
+            for member, revision in group["revisions"].items():
+                if records.get(member, {}).get("revision") != revision:
+                    mismatches.add(member)
         for name, package in selection["packages"].items():
+            native = package.get("native")
+            if native:
+                key = f"{name}.{native['platform']}"
+                tools[key] = native
+                if (native["platform"] != pin["platform"]
+                        or packages.get(key, {}).get("revision") != native["revision"]):
+                    mismatches.add(key)
+                if native["tools_only"]:
+                    continue
             # A separate mirror's revision number alone cannot establish provenance.
             metadata = packages.get(name, {})
             same = not selection.get("repository") and metadata.get("revision") == package["revision"]
@@ -77,6 +100,9 @@ def inventory(project):
             "components": packages,
         },
         "project_inputs": inputs,
+        "native_components": tools,
+        "installed_collections": collections,
+        "runtime_record_mismatches": sorted(mismatches),
         "missing_runtime_license": sorted(name for name, item in packages.items() if not item["license"]),
         "missing_input_license_hint": sorted(name for name, item in inputs.items()
                                             if not item["runtime_license_hint"]),

@@ -68,3 +68,9 @@ actually shipped. Local package pins with a matching name and revision get
 a runtime license hint. Mirror pins need independent review. The inventory
 does not verify file integrity, inspect native libraries or establish
 permission to redistribute the kit.
+
+For version 2 and 3 package locks, the report lists native component pins
+separately from cached inputs. It includes installed collection membership
+and compares locked component revisions and platforms against the selected
+runtime database. Investigate any names in `runtime_record_mismatches`
+before distribution. An empty list only indicates matching metadata.
