@@ -145,6 +145,9 @@ impl Repository {
         for file in &entry.files {
             ensure!(
                 !file.contains(['\\', ':'])
+                    && file
+                        .split('/')
+                        .all(|part| !part.is_empty() && part != "." && part != "..")
                     && Path::new(file)
                         .components()
                         .all(|c| matches!(c, Component::Normal(_))),

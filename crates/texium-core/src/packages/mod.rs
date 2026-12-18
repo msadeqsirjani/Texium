@@ -187,10 +187,7 @@ impl Resolution {
                     repo.get(name)?.revision == package.revision,
                     "locked revision unavailable for {name}"
                 );
-                ensure!(
-                    cache::install(&cache, repo, name, Some(package))? == package.sha256,
-                    "repository contents differ for {name}"
-                );
+                cache::install(&cache, repo, name, Some(package))?;
             }
             if let Some(store) = &shared {
                 if !store.join(checksum).try_exists()? {

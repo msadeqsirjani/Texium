@@ -91,15 +91,29 @@ pub(super) fn install(
     match &repository.source {
         Source::Remote(url) => super::remote::install(url, name, &entry, stage.path())?,
         Source::Local(root) => {
+            let root = root.canonicalize()?;
             for file in &entry.files {
+                let source = root
+                    .join(file)
+                    .canonicalize()
+                    .with_context(|| format!("cannot locate {file}"))?;
+                ensure!(
+                    source.starts_with(&root) && source.is_file(),
+                    "expected a regular file inside the repository: {file}"
+                );
                 let target = stage.path().join(file);
                 fs::create_dir_all(target.parent().context("missing package directory")?)?;
-                fs::copy(root.join(file), target)
-                    .with_context(|| format!("cannot install {file}"))?;
+                fs::copy(source, target).with_context(|| format!("cannot install {file}"))?;
             }
         }
     }
     let checksum = digest(stage.path())?;
+    if let Some(pin) = pin {
+        ensure!(
+            checksum == pin.sha256,
+            "repository contents differ for {name}"
+        );
+    }
     publish(stage, cache, &checksum)?;
     Ok(checksum)
 }

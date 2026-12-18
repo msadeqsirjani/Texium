@@ -502,3 +502,54 @@ fn engine_specific_inputs_are_scoped_and_restorable() {
         );
     }
 }
+
+#[test]
+fn failed_restores_never_publish_unverified_files() {
+    let project = Project::new();
+    let root = &project.0;
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let file = "texmf-dist/tex/latex/test/demo.sty";
+    let input = root.join(file);
+    fs::create_dir_all(input.parent().unwrap()).unwrap();
+    fs::write(&input, "original").unwrap();
+    fs::write(
+        root.join("tlpkg/texlive.tlpdb"),
+        format!("name demo\ncategory Package\nrevision 1\nrunfiles size=1\n {file}\n"),
+    )
+    .unwrap();
+    let invoke = |args: &[&str]| {
+        project
+            .cli()
+            .env("TEXIUM_TEXLIVE_ROOT", root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(invoke(&["add", "demo"]).status.success());
+    let lock = fs::read(root.join("Texium.lock")).unwrap();
+    let cache = root.join(".texium/packages");
+    fs::remove_dir_all(&cache).unwrap();
+    fs::remove_dir_all(root.join("cache")).unwrap();
+    fs::write(&input, "changed").unwrap();
+    let rejected = invoke(&["sync"]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("repository contents differ"));
+    assert_eq!(fs::read_dir(&cache).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(root.join("cache")).unwrap().count(), 0);
+    assert_eq!(fs::read(root.join("Texium.lock")).unwrap(), lock);
+    #[cfg(unix)]
+    {
+        let outside = Project::new();
+        let external = outside.0.join("demo.sty");
+        fs::write(&external, "original").unwrap();
+        fs::remove_file(&input).unwrap();
+        std::os::unix::fs::symlink(external, &input).unwrap();
+        let result = invoke(&["sync"]);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("inside the repository"));
+        assert_eq!(fs::read_dir(&cache).unwrap().count(), 0);
+        fs::remove_file(&input).unwrap();
+    }
+    fs::write(&input, "original").unwrap();
+    assert!(invoke(&["sync"]).status.success());
+}
