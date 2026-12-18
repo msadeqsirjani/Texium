@@ -1,0 +1,68 @@
+"""Verify a portable runtime in a project without host TeX on PATH."""
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "academic"
+
+
+def check(binary, project):
+    env = os.environ.copy()
+    env.update(
+        PATH=os.defpath,
+        TEXIUM_OFFLINE="1",
+        TEXIUM_CACHE_DIR=str(project / ".texium" / "shared"),
+        TEXMFCNF=str(project / "invalid"),
+        TEXINPUTS=str(project / "invalid"),
+        TEXIUM_TEXLIVE_ROOT=str(project / "invalid"),
+    )
+
+    def run(*args):
+        result = subprocess.run(
+            [binary, *args], cwd=project, env=env, timeout=300,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            errors="replace",
+        )
+        if result.returncode:
+            raise SystemExit(result.stdout[-4000:])
+        return result.stdout.strip()
+
+    print(run("doctor"), flush=True)
+    selected = Path(run("kpsewhich", "-var-value=TEXMFROOT")).resolve()
+    assert selected.parent == project.resolve() / ".texium/runtimes", selected
+    print(run("add", "amsmath"), flush=True)
+    for engine in ("pdflatex", "xelatex", "lualatex"):
+        run("build", "--engine", engine)
+        output = project / ".texium" / "build" / engine
+        assert (output / "main.pdf").read_bytes().startswith(b"%PDF-")
+        records = (output / "main.fls").read_text(errors="replace").splitlines()
+        inputs = [Path(line[6:]).resolve() for line in records
+                  if line.startswith("INPUT ") and Path(line[6:]).is_absolute()]
+        assert any(path.suffix == ".fmt" and selected in path.parents for path in inputs)
+        for path in inputs:
+            if path.suffix in {".fmt", ".cls", ".sty", ".tfm", ".pfb"}:
+                assert project.resolve() in path.parents, path
+        print(f"{engine} used project runtime files", flush=True)
+    print(run("runtime", "verify"), flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--texium", required=True, type=Path)
+    parser.add_argument("--runtime", required=True, type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="texium-portable-") as temp:
+        project = Path(temp) / "portable paper"
+        shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".texium"))
+        binary = args.texium.resolve()
+        subprocess.run([binary, "runtime", "import", args.runtime.resolve()],
+                       cwd=project, check=True, timeout=600)
+        check(binary, project)
+
+
+if __name__ == "__main__":
+    main()
