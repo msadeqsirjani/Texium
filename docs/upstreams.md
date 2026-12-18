@@ -44,3 +44,27 @@ and `texium doctor` to identify local engine versions.
 
 Record exact revisions, SPDX identifiers, transitive and native dependencies,
 notices, and distribution obligations when evaluating those integrations.
+
+## Inventory for a specific portable kit
+
+From the project containing the runtime, run `texium runtime verify` and,
+when there is a package manifest, `TEXIUM_OFFLINE=1 texium sync`. Then
+run this command from the Texium workspace used to build the CLI.
+
+```sh
+python3 tools/inventory.py /path/to/paper-kit > target/portable-inventory.json
+```
+
+The script reads the current runtime pin, the installed TeX Live database
+and project package pins. It also runs Cargo metadata offline against the
+workspace lockfile. The Rust list covers the full dependency graph, including
+platform-specific crates that may be absent from a particular executable.
+Use a checkout matching the build and a populated Cargo cache.
+
+The report preserves TeX Live catalogue labels verbatim. It includes Package
+and TLCore records, including configuration records. Review missing fields
+first, then check each component's notices and source against the files
+actually shipped. Local package pins with a matching name and revision get
+a runtime license hint. Mirror pins need independent review. The inventory
+does not verify file integrity, inspect native libraries or establish
+permission to redistribute the kit.
