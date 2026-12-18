@@ -116,6 +116,8 @@ Engine-specific directories take precedence over shared inputs.
 The same selection applies to direct engine aliases. Generic commands
 such as `kpsewhich` can search all four directories.
 
+Texium indexes supported input files in TeX Live `Package` and `TLCore`
+records, including KOMA-Script. It skips collections and executable files.
 Dependencies come from the TeX Live database. Project sources take precedence, followed by
 cached inputs and the usual TeX search path. The selected toolchain still provides
 engines, font maps, formats and fallback resources. Build and watch verify packages
@@ -214,6 +216,16 @@ cargo test --workspace --locked
 ```
 
 ## Compatibility and benchmarks
+
+To measure dependency coverage against a local TeX Live installation, run
+the following check. Set `TEXIUM_TEXLIVE_ROOT` to select a specific tree.
+The check walks the index without installing packages. A complete graph
+means every dependency has supported input files listed in the database.
+Compilation and file availability require separate checks.
+
+```sh
+cargo test -p texium-core --locked audit_local_dependency_graph -- --ignored --nocapture
+```
 
 For an offline end-to-end test, point the following command at an exported
 runtime. It imports into a temporary project, runs all three engines, checks

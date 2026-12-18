@@ -95,7 +95,7 @@ impl Repository {
                 runtime = line.starts_with("runfiles ");
                 if let Some(value) = line.strip_prefix("name ") {
                     name = value.to_owned();
-                } else if line == "category Package" {
+                } else if matches!(line.as_str(), "category Package" | "category TLCore") {
                     package = true;
                 } else if let Some(value) = line.strip_prefix("revision ") {
                     entry.revision = value.parse().context("invalid TeX Live revision")?;
@@ -155,5 +155,90 @@ impl Repository {
             );
         }
         Ok(entry)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn core_inputs_are_indexed_without_executables_or_collections() -> Result<()> {
+        let mut db = tempfile::NamedTempFile::new()?;
+        write!(
+            db,
+            "name classes
+category TLCore
+revision 4
+runfiles size=2
+ RELOC/tex/latex/classes/book.cls
+ bin/test/tool
+
+name binary
+category TLCore
+revision 5
+runfiles size=1
+ bin/test/tool
+
+name collection
+category Collection
+revision 6
+runfiles size=1
+ RELOC/tex/latex/other/book.cls"
+        )?;
+        let repo = Repository::parse(Source::Local(PathBuf::new()), db.reopen()?)?;
+        assert_eq!(repo.owner("book.cls", crate::Engine::PdfLatex)?, "classes");
+        assert_eq!(repo.get("classes")?.files.len(), 1);
+        assert!(repo.get("binary").is_err());
+        assert!(repo.get("collection").is_err());
+        Ok(())
+    }
+
+    /// Check the local database without downloading, installing or executing packages.
+    #[test]
+    #[ignore = "requires a local TeX Live package database"]
+    fn audit_local_dependency_graph() -> Result<()> {
+        let project = tempfile::tempdir()?;
+        let repo = Repository::discover(None, project.path())?;
+        let mut supported = 0;
+        let mut blocked = 0;
+        let mut blockers = BTreeMap::new();
+        for (name, entry) in &repo.entries {
+            if entry.files.is_empty() {
+                continue;
+            }
+            let mut pending = vec![name];
+            let mut seen = BTreeSet::new();
+            let mut complete = true;
+            while let Some(dep) = pending.pop() {
+                if !seen.insert(dep) {
+                    continue;
+                }
+                match repo.get(dep) {
+                    Ok(package) if super::super::valid_name(dep) => {
+                        pending.extend(&package.dependencies)
+                    }
+                    _ => {
+                        complete = false;
+                        *blockers.entry(dep).or_insert(0usize) += 1;
+                    }
+                }
+            }
+            if complete {
+                supported += 1;
+            } else {
+                blocked += 1;
+            }
+        }
+        let mut ranked: Vec<_> = blockers.into_iter().collect();
+        ranked.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        println!("Records: {}, complete graphs: {supported}, blocked graphs: {blocked}, without supported inputs: {}", repo.entries.len(), repo.entries.len()-supported-blocked);
+        println!(
+            "Most common unresolved requirements: {:?}",
+            &ranked[..ranked.len().min(12)]
+        );
+        ensure!(supported > 0, "no resolvable packages");
+        Ok(())
     }
 }
