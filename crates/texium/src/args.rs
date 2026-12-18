@@ -19,6 +19,7 @@ Usage:
   texium runtime install|verify|rollback
   texium runtime upgrade [DIRECTORY]
   texium runtime import|export DIRECTORY
+  texium serve
   texium doctor
   texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|makeindex|kpsewhich> [ARGS...]
   texium <latex|tex|pdftex|xetex|luatex> [ARGS...]
@@ -50,6 +51,7 @@ pub(crate) enum CliCommand {
     Update,
     Export(PathBuf),
     Runtime(RuntimeAction),
+    Serve,
     Doctor,
 }
 
@@ -76,6 +78,7 @@ impl CliCommand {
                     "init"
                         | "build"
                         | "watch"
+                        | "serve"
                         | "doctor"
                         | "add"
                         | "tree"
@@ -152,6 +155,7 @@ impl CliCommand {
                 }
                 _ => Err("usage: texium runtime install|verify|upgrade [DIR]|rollback|import DIR|export DIR".into()),
             },
+            Some("serve") if args.is_empty() => Ok(Self::Serve),
             Some("doctor") if args.is_empty() => Ok(Self::Doctor),
             _ => Err("invalid command or arguments; run texium --help".into()),
         }

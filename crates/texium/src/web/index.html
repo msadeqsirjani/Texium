@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>main.tex · Texium</title>
+<style>
+*{box-sizing:border-box}
+:root{font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#162841;background:white;--line:#d3dce6;--ink:#14273e;--blue:#2056b5}
+body{margin:0;height:100dvh;display:flex;flex-direction:column}
+header,section>div:first-child,footer{display:flex;align-items:center;gap:12px;padding:0 20px}
+header{background:var(--ink);color:white;min-height:66px}
+h1{font: bold 27px Georgia,serif;letter-spacing:-1px;margin:0 auto 0 0}
+h1 i{color:#92ebda;font-weight:normal}
+button,select,a{font:inherit;font-weight:550;color:inherit}
+button,select{cursor:pointer;border:1px solid #61738b;background:var(--ink);padding:9px 14px;border-radius:6px}
+button:hover,select:hover{border-color:white}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #5286ff;outline-offset:2px}
+#compile{color:#102942;background:#91ebd4;border-color:transparent}
+#compile:hover{background:#b0f4e2}
+#compile::before{content:"▶";margin-right:8px;font-size:11px}
+main{display:grid;grid-template-columns:1fr 1fr;min-height:0;flex:1}
+section{display:flex;flex-direction:column;min-width:0;min-height:0}
+section>div:first-child{height:45px;flex:none;background:#f5f8fc;border-bottom:1px solid var(--line)}
+strong{font-weight:600}
+small,footer{font-size:12px;color:#52657a}
+small,a,#position{margin-left:auto}
+a{font-size:13px;color:var(--blue);text-underline-offset:3px}
+.editor{position:relative;flex:1;overflow:hidden}
+textarea,pre{margin:0;white-space:pre;font:15px/25px "SFMono-Regular",Consolas,"Liberation Mono",monospace;tab-size:2;padding:21px 20px 40px 65px}
+textarea{position:absolute;inset:0;width:100%;height:100%;background:transparent;border:0;resize:none;color:var(--ink)}
+textarea:focus{outline:0;box-shadow:inset 0 2px #4a80dd}
+#numbers{position:absolute;padding:21px 12px 0 0;width:49px;text-align:right;color:#8092a9;background:#f5f8fc;min-height:100%;pointer-events:none}
+.preview{background:#e1e7ef;border-left:1px solid var(--line)}
+iframe{flex:1;border:0;width:100%;background:white}
+#empty{margin:auto;width:min(72%,384px);height:min(78%,540px);background:white;box-shadow:0 4px 16px #20395419;align-content:center;text-align:center;padding:18px;color:#54677d}
+#empty b{display:block;font:italic 38px Georgia,serif;color:#335783;margin-bottom:20px}
+footer{min-height:34px;border-top:1px solid var(--line);padding-block:6px;background:#f8fafc}
+#message{white-space:pre-wrap;overflow:auto;max-height:20vh;overflow-wrap:anywhere}
+#message.error{color:#ae3027}
+#position{white-space:nowrap}
+@media(max-width:760px){
+header{gap:6px;flex-wrap:wrap;padding:10px}
+button,select{padding:8px;font-size:12px}
+h1{font-size:22px}
+main{grid-template-columns:1fr;grid-template-rows:1fr 1fr}
+.preview{border:0;border-top:1px solid var(--line)}
+#empty b{display:none}
+section>div:first-child,footer{padding-inline:12px}
+}
+</style>
+<header>
+<h1>Te<i>x</i>ium</h1>
+<select id="engine" aria-label="TeX engine">
+<option value="">Project default</option><option value="pdflatex">pdfLaTeX</option>
+<option value="xelatex">XeLaTeX</option><option value="lualatex">LuaLaTeX</option>
+</select>
+<button id="save" disabled>Save</button>
+<button id="compile" disabled>Compile</button>
+</header>
+<main>
+<section aria-label="Source">
+<div><strong>main.tex</strong><small id="state">Loading…</small></div>
+<div class="editor"><pre id="numbers" aria-hidden="true"></pre>
+<textarea aria-label="main.tex" id="source" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" disabled></textarea></div>
+</section>
+<section class="preview" aria-label="PDF preview">
+<div><strong>PDF preview</strong><a id="download" hidden download="main.pdf">Download PDF</a></div>
+<div id="empty"><b>ƒ(x)</b>Compile to preview your document.</div>
+<iframe id="pdf" title="Compiled main.pdf" hidden></iframe>
+</section>
+</main>
+<footer><span id="message" role="status">Connecting…</span><span id="position"></span></footer>
+<script src="/editor.js"></script>
+</html>

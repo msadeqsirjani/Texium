@@ -1,5 +1,6 @@
 mod args;
 mod legacy;
+mod web;
 
 use std::env;
 use std::ffi::OsString;
@@ -164,6 +165,7 @@ fn run(command: CliCommand) -> Result<(), RunError> {
             .map_err(|error| RunError::Packages(format!("{error:#}")))?;
             println!("Runtime ready at {}", result.display());
         }
+        CliCommand::Serve => web::serve().map_err(|err| RunError::Packages(err.to_string()))?,
         CliCommand::Doctor => {
             let runtime = Runtime::load(Path::new("."))
                 .map_err(|error| RunError::Packages(format!("{error:#}")))?;
