@@ -125,11 +125,18 @@ impl Installation {
                 .join(name)
                 .canonicalize()
                 .with_context(|| format!("missing native tool {name}"))?;
+            // TeX Live lists its manual directory link alongside executable tools.
+            if name == "man" && source == self.root.join("texmf-dist/doc/man") && source.is_dir() {
+                hash.update(b"\0texmf-dist/doc/man\0");
+                continue;
+            }
             ensure!(
                 source.starts_with(&self.root) && source.is_file(),
                 "native tool {name} escapes the TeX Live installation"
             );
-            if self.system {
+            // ConTeXt loads these companion files as data, not via PATH.
+            let companion = matches!(name.as_str(), "context.lua" | "mtxrun.lua");
+            if self.system && !companion {
                 let current = env::current_exe()?.canonicalize()?;
                 let selected = env::split_paths(&env::var_os("PATH").unwrap_or_default())
                     .map(|dir| dir.join(name))
@@ -145,7 +152,7 @@ impl Installation {
             {
                 use std::os::unix::fs::PermissionsExt;
                 ensure!(
-                    metadata.permissions().mode() & 0o111 != 0,
+                    companion || metadata.permissions().mode() & 0o111 != 0,
                     "native tool {name} is not executable"
                 );
             }
@@ -158,5 +165,41 @@ impl Installation {
             );
         }
         Ok(format!("{:x}", hash.finalize()))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn companion_files_are_hashed_and_manual_links_are_confined() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let bin = root.join("bin/test");
+        fs::create_dir_all(&bin)?;
+        fs::create_dir_all(root.join("texmf-dist/doc/man"))?;
+        symlink("../../texmf-dist/doc/man", bin.join("man"))?;
+        fs::write(bin.join("context.lua"), "first")?;
+        let installation = Installation {
+            root,
+            bin: bin.clone(),
+            platform: "test".into(),
+            local: None,
+            system: false,
+        };
+        let files = BTreeSet::from(["context.lua".into(), "man".into()]);
+        let digest = installation.digest(&files)?;
+        fs::write(bin.join("context.lua"), "second")?;
+        assert_ne!(digest, installation.digest(&files)?);
+        fs::remove_file(bin.join("man"))?;
+        symlink("../../texmf-dist/doc", bin.join("man"))?;
+        assert!(installation.digest(&files).is_err());
+        fs::write(bin.join("tool"), "non-executable")?;
+        assert!(installation
+            .digest(&BTreeSet::from(["tool".into()]))
+            .is_err());
+        Ok(())
     }
 }

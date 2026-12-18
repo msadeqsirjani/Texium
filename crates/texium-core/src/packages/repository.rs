@@ -248,7 +248,7 @@ runfiles size=1
             }
             let mut pending = vec![name];
             let mut seen = BTreeSet::new();
-            let mut complete = true;
+            let mut missing = BTreeSet::new();
             while let Some(dep) = pending.pop() {
                 if !seen.insert(dep) {
                     continue;
@@ -265,20 +265,21 @@ runfiles size=1
                                 .is_ok()
                             })
                         {
-                            complete = false;
+                            missing.insert(dep);
                             *blockers.entry(dep).or_insert(0usize) += 1;
                         }
                         pending.extend(&package.dependencies)
                     }
                     _ => {
-                        complete = false;
+                        missing.insert(dep);
                         *blockers.entry(dep).or_insert(0usize) += 1;
                     }
                 }
             }
-            if complete {
+            if missing.is_empty() {
                 supported += 1;
             } else {
+                println!("{name} requires {missing:?}");
                 blocked += 1;
             }
         }
