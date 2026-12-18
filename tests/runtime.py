@@ -10,7 +10,7 @@ import tempfile
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "academic"
 
 
-def check(binary, project):
+def check(binary, project, *, exported=False):
     env = os.environ.copy()
     env.update(
         PATH=os.defpath,
@@ -34,15 +34,31 @@ def check(binary, project):
     print(run("doctor"), flush=True)
     selected = Path(run("kpsewhich", "-var-value=TEXMFROOT")).resolve()
     assert selected.parent == project.resolve() / ".texium/runtimes", selected
-    print(run("add", "amsmath"), flush=True)
+    if not exported:
+        print(run("add", "amsmath"), flush=True)
+        kit = project.parent / "exported kit"
+        run("export", kit)
+        for name in ("Texium.toml", "Texium.lock", "Texium.runtime.lock"):
+            assert (project / name).read_bytes() == (kit / name).read_bytes(), name
+        shutil.copytree(FIXTURE, kit, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".texium"))
+        project.rename(project.parent / "disconnected source")
+        moved = kit.rename(project.parent / "moved kit")
+        executable = moved / ("texium.exe" if os.name == "nt" else "texium")
+        return check(executable, moved, exported=True)
+    pins = (project / "Texium.lock").read_bytes()
     for engine in ("pdflatex", "xelatex", "lualatex"):
-        run("build", "--engine", engine)
+        run("build", "--locked", "--engine", engine)
+        assert (project / "Texium.lock").read_bytes() == pins
         output = project / ".texium" / "build" / engine
         assert (output / "main.pdf").read_bytes().startswith(b"%PDF-")
         records = (output / "main.fls").read_text(errors="replace").splitlines()
         inputs = [Path(line[6:]).resolve() for line in records
                   if line.startswith("INPUT ") and Path(line[6:]).is_absolute()]
         assert any(path.suffix == ".fmt" and selected in path.parents for path in inputs)
+        packages = project.resolve() / ".texium/packages"
+        styles = [(project / line[6:]).resolve() for line in records
+                  if line.startswith("INPUT ") and Path(line[6:]).name == "amsmath.sty"]
+        assert styles and all(packages in path.parents for path in styles), styles
         for path in inputs:
             if path.suffix in {".fmt", ".cls", ".sty", ".tfm", ".pfb"}:
                 assert project.resolve() in path.parents, path
