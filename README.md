@@ -1,5 +1,7 @@
 # Texium
 
+[Implementation checklist](docs/implementation-checklist.md)
+
 Texium is a Rust-based LaTeX toolchain with a local CLI, reusable compilation
 library, project package management, and portable TeX Live runtimes.
 
@@ -31,6 +33,15 @@ data under `.texium/build/<engine>/` in that directory. Watch mode keeps updatin
 the PDF as source dependencies change. Press Ctrl+C to stop. Each output
 directory permits one active Texium build or watch session.
 
+Set `engine = "xelatex"` in the `Texium.toml` beside the entry point to
+choose a default for build and watch. Valid engines are `pdflatex` (the
+default), `xelatex`, and `lualatex`. The `--engine` flag takes precedence.
+
+Use `texium build --locked` or `texium watch --locked` to require an existing
+`Texium.toml` and matching `Texium.lock`. This disables automatic package
+additions even when `auto_install = true`. Run `texium update` to create or
+refresh the lock before building. Use `TEXIUM_OFFLINE=1` to disable downloads.
+
 Texium uses `latexmk` for references, bibliography generation, and dependency
 tracking. It ignores automatic `latexmk` configuration scripts and disables
 engine shell escape. Use trusted documents and runtime sources.
@@ -42,6 +53,16 @@ official installer from the MIT CTAN mirror over HTTPS, checks its SHA-512
 digest against the mirror's checksum, and runs a portable TeX Live Basic
 installation in a staging directory. It adds XeTeX, latexmk, fontspec, xcolor
 and mathtools, then selects the finished tree under `.texium/runtimes/`.
+
+To migrate a trusted, self-contained TeX Live installation, run
+`texium migrate --from texlive`. Texium copies the entire tree reported by
+`kpsewhich -var-value=TEXMFROOT` into the project and pins the copy. Set
+`TEXIUM_TEXLIVE_ROOT` to select a different source. Allow enough disk space
+for a full copy. The source stays unchanged. Migration requires one platform,
+the three engines and their formats, latexmk, BibTeX, kpsewhich, fonts and the
+TeX Live database. For a split system installation use the system toolchain
+or `texium runtime install`. A different existing pin requires an explicit
+`texium runtime upgrade DIRECTORY`.
 
 Commit `Texium.runtime.lock` alongside the document. Its SHA-256 digest covers
 the platform-specific tree, including generated formats, fonts, executable
@@ -227,7 +248,8 @@ the filesystem permissions of the current user.
 
 From the directory containing the manifest, prefix an existing command with
 `texium`. Supported commands are `pdflatex`, `xelatex`, `lualatex`,
-`latexmk`, `bibtex`, `biber`, and `kpsewhich`.
+`latex`, `tex`, `pdftex`, `xetex`, `luatex`, `latexmk`, `bibtex`, `biber`, `makeindex`
+and `kpsewhich`.
 
 ```sh
 texium kpsewhich amsmath.sty
@@ -292,8 +314,11 @@ python3 tests/package_stress.py --texium target/release/texium --packages 512 --
 ```
 
 For an offline end-to-end test, point the following command at an exported
-runtime. It imports into a temporary project, runs all three engines, checks
-the recorded input paths and verifies the runtime after compilation.
+runtime. It imports into a temporary project, adds amsmath and exports the
+CLI, runtime and package pins. The test moves the export and renames the
+original project. It then runs all three engines with the exported CLI and
+`--locked`, checks the recorded input paths and verifies the runtime after
+compilation.
 
 ```sh
 python3 tests/runtime.py --texium target/release/texium --runtime /path/to/paper-runtime
@@ -320,8 +345,23 @@ rebuild after editing an included section. It verifies references, extracted
 text, and page pixels at 120 DPI. It alternates command order across trials and
 reports median build times excluding PDF verification. System font and file
 caches can persist between trials. Use `--engine xelatex` to select one engine.
-The default single trial is a compatibility check. Broader workloads and
-cross-platform verification are pending.
+The default single trial is a compatibility check.
+
+Run `python3 tests/documents.py --texium target/release/texium` with a local
+TeX Live database to compare the academic paper, a KOMA-Script report,
+Beamer slides with TikZ, and a Unicode document with direct `latexmk`.
+The Unicode fixture uses XeLaTeX and LuaLaTeX. The other fixtures use all
+three engines. Each test restores locked packages from a shared cache offline,
+checks the sources of selected inputs, and compares text and rendered pages.
+The first `build --locked` restores the packages without a separate sync.
+The LuaLaTeX run uses the manifest default and the other runs override it.
+Use `--fixture slides` to run one document.
+
+On installations without a TeX Live database, use `--local-inputs` as in
+Ubuntu CI. This creates a temporary package from selected classes and styles
+located by `kpsewhich`. Other dependencies come from the system TeX tree.
+This checks offline restoration and input selection without testing the full
+TeX Live dependency graph. Use `--system` to skip package restoration entirely.
 
 LuaLaTeX needs a writable font cache. If the TeX Live user cache is
 unavailable in a restricted environment, set both `TEXMFVAR` and
