@@ -14,6 +14,7 @@ Usage:
   texium tree
   texium sync
   texium update
+  texium export [DIRECTORY]
   texium runtime install|verify
   texium runtime import|export DIRECTORY
   texium doctor
@@ -39,6 +40,7 @@ pub(crate) enum CliCommand {
     Tree,
     Sync,
     Update,
+    Export(PathBuf),
     Runtime(RuntimeAction),
     Doctor,
 }
@@ -69,6 +71,7 @@ impl CliCommand {
                         | "sync"
                         | "update"
                         | "runtime"
+                        | "export"
                 )
             )
         {
@@ -111,6 +114,13 @@ impl CliCommand {
             Some("tree") if args.is_empty() => Ok(Self::Tree),
             Some("sync") if args.is_empty() => Ok(Self::Sync),
             Some("update") if args.is_empty() => Ok(Self::Update),
+            Some("export") => match args {
+                [] => Ok(Self::Export("texium-export".into())),
+                [path] if !path.as_encoded_bytes().starts_with(b"-") => {
+                    Ok(Self::Export(path.into()))
+                }
+                _ => Err("usage: texium export [DIRECTORY]".into()),
+            },
             Some("runtime") => match args {
                 [verb] if verb == "install" => Ok(Self::Runtime(RuntimeAction::Install)),
                 [verb] if verb == "verify" => Ok(Self::Runtime(RuntimeAction::Verify)),

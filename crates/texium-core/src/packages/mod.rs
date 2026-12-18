@@ -161,6 +161,9 @@ impl Resolution {
 
     /// Restore missing packages from the same revisions and verify all cached bytes.
     pub fn sync(&self, root: &Path) -> Result<Vec<PathBuf>> {
+        if self.packages.is_empty() {
+            return Ok(Vec::new());
+        }
         let cache = cache_dir(root);
         let mut repository = None;
         let mut paths = Vec::new();
@@ -287,6 +290,21 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
         return Err(error.context("could not save Texium.lock"));
     }
     Ok(result)
+}
+
+/// Copy only the inputs selected by the manifest and its matching lockfile.
+pub(crate) fn export(root: &Path, destination: &Path) -> Result<()> {
+    if !root.join(MANIFEST).try_exists()? {
+        return Ok(());
+    }
+    fs::copy(root.join(MANIFEST), destination.join(MANIFEST))?;
+    fs::copy(root.join(LOCK), destination.join(LOCK))?;
+    let resolution = Resolution::load(destination)?;
+    resolution.sync(root)?;
+    for package in resolution.packages.values() {
+        cache::replicate(&cache_dir(root), &cache_dir(destination), &package.sha256)?;
+    }
+    Ok(())
 }
 
 /// The search path for managed LaTeX inputs, shared by builds and legacy commands.

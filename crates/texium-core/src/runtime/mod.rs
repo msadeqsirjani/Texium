@@ -169,6 +169,40 @@ impl Runtime {
     }
 }
 
+/// Publish a self-contained build environment without including document sources.
+pub fn export_environment(project: &Path, destination: &Path, executable: &Path) -> Result<()> {
+    let runtime = Runtime::load(project)?.context("run texium runtime install before exporting")?;
+    ensure!(
+        !destination.try_exists()?,
+        "export destination already exists"
+    );
+    let parent = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .canonicalize()?;
+    ensure!(
+        !parent.starts_with(project.canonicalize()?.join(".texium")),
+        "export destination must be outside .texium"
+    );
+    let stage = tempfile::tempdir_in(parent)?;
+    let root = stage.path();
+    let store = root.join(".texium/runtimes");
+    fs::create_dir_all(&store)?;
+    runtime.export(&store.join(&runtime.pin.sha256))?;
+    let mut lock = fs::File::create_new(root.join(LOCK))?;
+    serde_json::to_writer_pretty(&mut lock, &runtime.pin)?;
+    writeln!(lock)?;
+    drop(lock);
+    crate::packages::export(project, root)?;
+    fs::copy(
+        executable,
+        root.join(format!("texium{}", env::consts::EXE_SUFFIX)),
+    )?;
+    fs::rename(root, destination)?;
+    Ok(())
+}
+
 /// Stage and verify a complete tree before selecting it for this project.
 pub fn provision(project: &Path, source: Option<&Path>) -> Result<Runtime> {
     let project = project.canonicalize()?;
@@ -262,6 +296,35 @@ mod tests {
             fs::write(file, path)?;
         }
         Ok(())
+    }
+
+    #[test]
+    fn environment_export_is_atomic_and_excludes_document_sources() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let source = temp.path().join("source");
+        fixture(&source)?;
+        let project = temp.path().join("paper");
+        fs::create_dir(&project)?;
+        provision(&project, Some(&source))?;
+        let executable = project.join("cli");
+        fs::write(&executable, "binary")?;
+        fs::write(project.join("main.tex"), "private document")?;
+        fs::write(project.join("Texium.toml"), "packages = []")?;
+        let kit = temp.path().join("kit");
+        assert!(export_environment(&project, &kit, &executable).is_err());
+        assert!(!kit.exists());
+        fs::write(
+            project.join("Texium.lock"),
+            r#"{"version":1,"direct":[],"packages":{}}"#,
+        )?;
+        export_environment(&project, &kit, &executable)?;
+        assert!(!kit.join("main.tex").exists());
+        assert!(kit
+            .join(format!("texium{}", env::consts::EXE_SUFFIX))
+            .is_file());
+        assert!(export_environment(&project, &kit, &executable).is_err());
+        crate::packages::Resolution::load(&kit)?;
+        Runtime::load(&kit)?.unwrap().verify()
     }
 
     #[test]

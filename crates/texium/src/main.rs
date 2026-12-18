@@ -124,6 +124,13 @@ fn run(command: CliCommand) -> Result<(), RunError> {
             }
             println!("{}", resolution.tree());
         }
+        CliCommand::Export(destination) => {
+            let executable =
+                env::current_exe().map_err(|error| RunError::Packages(error.to_string()))?;
+            runtime::export_environment(Path::new("."), &destination, &executable)
+                .map_err(|error| RunError::Packages(format!("{error:#}")))?;
+            println!("Exported build environment to {}", destination.display());
+        }
         CliCommand::Runtime(action) => {
             let root = Path::new(".");
             let result = match action {
