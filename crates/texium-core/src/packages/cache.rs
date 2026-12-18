@@ -73,13 +73,18 @@ pub(super) fn install(
     cache: &Path,
     repository: &Repository,
     name: &str,
-    resources: bool,
+    pin: Option<&super::Package>,
 ) -> Result<String> {
     let mut entry = repository.get(name)?.clone();
-    if !resources {
-        entry
-            .files
-            .retain(|file| file.starts_with("texmf-dist/tex/"));
+    if let Some(pin) = pin {
+        entry.files.retain(|file| {
+            (pin.resources || file.starts_with("texmf-dist/tex/"))
+                && (pin.engine_inputs || !super::environment::engine_input(file))
+        });
+        ensure!(
+            !entry.files.is_empty(),
+            "no matching files for pinned package {name}"
+        );
     }
     fs::create_dir_all(cache)?;
     let stage = tempfile::tempdir_in(cache)?;

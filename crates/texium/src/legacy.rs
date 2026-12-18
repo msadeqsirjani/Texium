@@ -37,7 +37,7 @@ pub fn run(name: &str, args: &[OsString]) -> Result<ExitCode, String> {
                 .map_err(|error| format!("{error:#}"))?;
         }
     } else {
-        Environment::load(&root)
+        Environment::load_for_engine(&root, name.parse().ok())
             .map_err(|e| format!("{e:#}"))?
             .apply(&mut command)
             .map_err(|error| format!("{error:#}"))?;

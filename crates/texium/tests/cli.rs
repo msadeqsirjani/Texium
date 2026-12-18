@@ -434,3 +434,71 @@ fn legacy_pin_restores_only_original_inputs_until_update() {
     invoke(&["update"]);
     assert_ne!(fs::read_to_string(lock).unwrap(), original);
 }
+
+#[test]
+fn engine_specific_inputs_are_scoped_and_restorable() {
+    use texium_core::packages::Environment;
+    let project = Project::new();
+    let root = &project.0;
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let mut record = String::from("name mixed\ncategory Package\nrevision 1\nrunfiles size=1\n");
+    for tree in ["lualatex", "luatex", "xelatex", "xetex", "latex", "generic"] {
+        let file = format!("tex/{tree}/mixed/driver.sty");
+        let path = root.join("texmf-dist").join(&file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, tree).unwrap();
+        record.push_str(&format!(" RELOC/{file}\n"));
+    }
+    fs::write(root.join("tlpkg/texlive.tlpdb"), record).unwrap();
+    fs::write(
+        root.join("Texium.toml"),
+        "isolated = true\npackages = [\"mixed\"]",
+    )
+    .unwrap();
+    for action in ["update", "sync"] {
+        if action == "sync" {
+            fs::remove_dir_all(root.join("cache")).unwrap();
+            fs::remove_dir_all(root.join(".texium/packages")).unwrap();
+        }
+        let result = project
+            .cli()
+            .env("TEXIUM_TEXLIVE_ROOT", root)
+            .arg(action)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    for engine in Engine::ALL {
+        let mut command = Command::new(engine.executable());
+        Environment::load_for_engine(root, Some(engine))
+            .unwrap()
+            .apply(&mut command)
+            .unwrap();
+        let paths = command
+            .get_envs()
+            .find(|(key, _)| *key == "TEXINPUTS")
+            .unwrap()
+            .1
+            .unwrap();
+        let trees: Vec<_> = std::env::split_paths(paths)
+            .skip(1)
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        let expected = match engine {
+            Engine::PdfLatex => vec!["latex", "generic"],
+            Engine::LuaLatex => vec!["lualatex", "luatex", "latex", "generic"],
+            Engine::XeLatex => vec!["xelatex", "xetex", "latex", "generic"],
+        };
+        assert_eq!(trees, expected);
+        assert_eq!(
+            command
+                .get_envs()
+                .any(|(key, value)| key == "LUAINPUTS" && value.is_some()),
+            engine == Engine::LuaLatex
+        );
+    }
+}

@@ -1,5 +1,8 @@
 //! Locked TeX package resolution and installation.
 mod cache;
+mod environment;
+use crate::Engine;
+pub use environment::Environment;
 mod remote;
 mod repository;
 
@@ -7,12 +10,9 @@ use anyhow::{ensure, Context, Result};
 use repository::Repository;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
-use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use toml_edit::{Array, DocumentMut};
 
 const MANIFEST: &str = "Texium.toml";
@@ -23,6 +23,8 @@ struct Package {
     // Older pins hashed only latex and generic inputs.
     #[serde(default)]
     resources: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    engine_inputs: bool,
     revision: u64,
     sha256: String,
     dependencies: BTreeSet<String>,
@@ -186,7 +188,7 @@ impl Resolution {
                     "locked revision unavailable for {name}"
                 );
                 ensure!(
-                    cache::install(&cache, repo, name, package.resources)? == package.sha256,
+                    cache::install(&cache, repo, name, Some(package))? == package.sha256,
                     "repository contents differ for {name}"
                 );
             }
@@ -211,7 +213,7 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
 
 enum Request<'a> {
     Package(&'a str),
-    File(&'a str),
+    File(&'a str, Engine),
     Initialize,
 }
 
@@ -230,8 +232,8 @@ pub(crate) fn prepare_build(root: &Path) -> Result<bool> {
     Ok(enabled)
 }
 
-pub(crate) fn install_missing(root: &Path, file: &str) -> Result<()> {
-    resolve_request(root, Some(Request::File(file)))?;
+pub(crate) fn install_missing(root: &Path, file: &str, engine: Engine) -> Result<()> {
+    resolve_request(root, Some(Request::File(file, engine)))?;
     Ok(())
 }
 
@@ -261,9 +263,9 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
     let owner;
     let add = match request {
         Some(Request::Package(name)) => Some(name),
-        Some(Request::File(file)) => {
+        Some(Request::File(file, engine)) => {
             let locked = Resolution::from_manifest(root, &document)?;
-            owner = Repository::open(&mut repository, url.as_deref(), root)?.owner(file)?;
+            owner = Repository::open(&mut repository, url.as_deref(), root)?.owner(file, engine)?;
             ensure!(
                 !locked.packages.contains_key(&owner),
                 "{owner} already pinned but {file} is missing"
@@ -317,8 +319,12 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
             let entry = repo.get(&name)?;
             Package {
                 resources: true,
+                engine_inputs: entry
+                    .files
+                    .iter()
+                    .any(|path| environment::engine_input(path)),
                 revision: entry.revision,
-                sha256: cache::install(&cache_dir(root), repo, &name, true)?,
+                sha256: cache::install(&cache_dir(root), repo, &name, None)?,
                 dependencies: entry.dependencies.clone(),
             }
         };
@@ -356,112 +362,4 @@ pub(crate) fn export(root: &Path, destination: &Path) -> Result<()> {
         cache::replicate(&cache_dir(root), &cache_dir(destination), &package.sha256)?;
     }
     Ok(())
-}
-
-const RESOURCES: &[(&str, &str)] = &[
-    ("BIBINPUTS", "bibtex/bib/"),
-    ("BSTINPUTS", "bibtex/bst/"),
-    ("TFMFONTS", "fonts/tfm/"),
-    ("T1FONTS", "fonts/type1/"),
-    ("OPENTYPEFONTS", "fonts/opentype/"),
-    ("TTFONTS", "fonts/truetype/"),
-    ("VFFONTS", "fonts/vf/"),
-    ("ENCFONTS", "fonts/enc/"),
-];
-
-/// The search path for managed LaTeX inputs, shared by builds and legacy commands.
-pub struct Environment {
-    pub(crate) runtime: Option<crate::runtime::Runtime>,
-    pub(crate) inputs: Option<OsString>,
-    pub(crate) resources: BTreeMap<&'static str, OsString>,
-    isolated: bool,
-}
-
-impl Environment {
-    pub fn load(root: &Path) -> Result<Self> {
-        let runtime = crate::runtime::Runtime::load(root)?;
-        if !root.join(MANIFEST).try_exists()? {
-            return Ok(Self {
-                runtime,
-                inputs: None,
-                resources: BTreeMap::new(),
-                isolated: false,
-            });
-        }
-        let document = manifest(root)?;
-        let isolated = document
-            .get("isolated")
-            .map(|value| value.as_bool().context("isolated must be a boolean"))
-            .transpose()?
-            .unwrap_or(false);
-        let paths = Resolution::from_manifest(root, &document)?.sync(root)?;
-        let mut resources = BTreeMap::new();
-        for &(variable, subtree) in RESOURCES {
-            let mut directories = vec![PathBuf::from(".")];
-            for path in &paths {
-                let directory = path.join("texmf-dist").join(subtree.trim_end_matches('/'));
-                if directory.is_dir() {
-                    let mut recursive = directory.into_os_string();
-                    recursive.push("//");
-                    directories.push(recursive.into());
-                }
-            }
-            if directories.len() > 1 {
-                if runtime.is_some() {
-                    directories.push(PathBuf::new());
-                } else {
-                    directories
-                        .extend(env::split_paths(&env::var_os(variable).unwrap_or_default()));
-                }
-                resources.insert(variable, env::join_paths(directories)?);
-            }
-        }
-        let mut inputs = vec![PathBuf::from(".")];
-        for path in paths {
-            for subtree in ["latex", "generic"] {
-                let directory = path.join("texmf-dist/tex").join(subtree);
-                if directory.is_dir() {
-                    let mut recursive = directory.into_os_string();
-                    recursive.push("//");
-                    inputs.push(recursive.into());
-                }
-            }
-        }
-        if !isolated {
-            // An empty component asks Kpathsea to include distribution defaults.
-            if runtime.is_some() {
-                inputs.push(PathBuf::new());
-            } else {
-                inputs.extend(env::split_paths(
-                    &env::var_os("TEXINPUTS").unwrap_or_default(),
-                ));
-            }
-        }
-        Ok(Self {
-            resources,
-            runtime,
-            inputs: Some(env::join_paths(inputs)?),
-            isolated,
-        })
-    }
-
-    pub fn apply(&self, command: &mut Command) -> Result<()> {
-        if let Some(runtime) = &self.runtime {
-            runtime.apply(command)?;
-        }
-        command.envs(&self.resources);
-        if self.isolated {
-            // Kpathsea checks program-specific variables before the generic value.
-            for (key, _) in env::vars_os() {
-                let name = key.to_string_lossy().to_ascii_uppercase();
-                if name.starts_with("TEXINPUTS.") || name.starts_with("TEXINPUTS_") {
-                    command.env_remove(key);
-                }
-            }
-        }
-        if let Some(inputs) = &self.inputs {
-            command.env("TEXINPUTS", inputs);
-        }
-        Ok(())
-    }
 }

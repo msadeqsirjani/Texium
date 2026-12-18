@@ -105,11 +105,18 @@ marks repeated entries with `(*)`.
 The selected runtime supplies the local repository. With a system toolchain,
 Texium locates the installed tree through `kpsewhich`. Set
 `TEXIUM_TEXLIVE_ROOT` to select a tree containing `tlpkg/texlive.tlpdb` and
-`texmf-dist`. Texium caches LaTeX and generic inputs, BibTeX databases and
-styles, and font files from the tfm, type1, opentype, truetype, vf and enc
+`texmf-dist`. Texium caches LaTeX and generic inputs, engine-specific inputs,
+BibTeX databases and styles, and font files from the tfm, type1, opentype, truetype, vf and enc
 directories under `.texium/packages/<checksum>`. Run `texium update` to
-include these resources in older pins. Dependencies come
-from the TeX Live database. Project sources take precedence, followed by
+include these resources in older pins.
+
+LuaLaTeX looks in `tex/lualatex` and `tex/luatex` and exposes Lua modules
+through `LUAINPUTS`. XeLaTeX looks in `tex/xelatex` and `tex/xetex`.
+Engine-specific directories take precedence over shared inputs.
+The same selection applies to direct engine aliases. Generic commands
+such as `kpsewhich` can search all four directories.
+
+Dependencies come from the TeX Live database. Project sources take precedence, followed by
 cached inputs and the usual TeX search path. The selected toolchain still provides
 engines, font maps, formats and fallback resources. Build and watch verify packages
 at startup. Restart watch after changing package requirements.

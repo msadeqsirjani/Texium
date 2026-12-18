@@ -149,13 +149,15 @@ impl Build {
             if !attempted.insert(file.clone()) {
                 return result;
             }
-            crate::packages::install_missing(&self.root, &file).map_err(BuildError::Packages)?;
+            crate::packages::install_missing(&self.root, &file, self.engine)
+                .map_err(BuildError::Packages)?;
         }
     }
 
     fn run_once(&self, mode: BuildMode) -> Result<(), BuildError> {
         let environment =
-            crate::packages::Environment::load(&self.root).map_err(BuildError::Packages)?;
+            crate::packages::Environment::load_for_engine(&self.root, Some(self.engine))
+                .map_err(BuildError::Packages)?;
         // latexmk tracks the old files, but cannot see a change in search order.
         let marker = self.pdf.with_extension("texium-inputs");
         let fingerprint = if environment.runtime.is_some() || environment.inputs.is_some() {

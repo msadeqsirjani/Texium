@@ -88,15 +88,7 @@ impl Repository {
                 } else {
                     path
                 };
-                if runtime
-                    && (path.starts_with("texmf-dist/tex/latex/")
-                        || path.starts_with("texmf-dist/tex/generic/")
-                        || path.strip_prefix("texmf-dist/").is_some_and(|relative| {
-                            super::RESOURCES
-                                .iter()
-                                .any(|(_, prefix)| relative.starts_with(prefix))
-                        }))
-                {
+                if runtime && super::environment::supported(path) {
                     entry.files.insert(path.to_owned());
                 }
             } else {
@@ -120,12 +112,16 @@ impl Repository {
         Ok(Self { source, entries })
     }
 
-    pub fn owner(&self, file: &str) -> Result<String> {
+    pub fn owner(&self, file: &str, engine: crate::Engine) -> Result<String> {
         let suffix = format!("/{file}");
         let mut owners = self
             .entries
             .iter()
-            .filter(|(_, entry)| entry.files.iter().any(|path| path.ends_with(&suffix)))
+            .filter(|(_, entry)| {
+                entry.files.iter().any(|path| {
+                    path.ends_with(&suffix) && super::environment::tex_input(path, Some(engine))
+                })
+            })
             .map(|(name, _)| name);
         let owner = owners
             .next()

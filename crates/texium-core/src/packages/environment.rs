@@ -1,0 +1,150 @@
+use super::{manifest, Resolution, MANIFEST};
+use crate::Engine;
+use anyhow::{Context, Result};
+use std::collections::BTreeMap;
+use std::env;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const COMMON: &[&str] = &["tex/latex/", "tex/generic/"];
+const LUA: &[&str] = &["tex/lualatex/", "tex/luatex/"];
+const XE: &[&str] = &["tex/xelatex/", "tex/xetex/"];
+
+fn subtrees(engine: Option<Engine>) -> impl Iterator<Item = &'static str> {
+    LUA.iter()
+        .filter(move |_| engine.is_none_or(|e| e == Engine::LuaLatex))
+        .chain(
+            XE.iter()
+                .filter(move |_| engine.is_none_or(|e| e == Engine::XeLatex)),
+        )
+        .chain(COMMON)
+        .copied()
+}
+
+pub(super) fn engine_input(path: &str) -> bool {
+    path.strip_prefix("texmf-dist/")
+        .is_some_and(|file| LUA.iter().chain(XE).any(|dir| file.starts_with(dir)))
+}
+
+pub(super) fn tex_input(path: &str, engine: Option<Engine>) -> bool {
+    path.strip_prefix("texmf-dist/")
+        .is_some_and(|file| subtrees(engine).any(|dir| file.starts_with(dir)))
+}
+
+pub(super) fn supported(path: &str) -> bool {
+    tex_input(path, None)
+        || path
+            .strip_prefix("texmf-dist/")
+            .is_some_and(|file| RESOURCES.iter().any(|(_, dir)| file.starts_with(dir)))
+}
+
+const RESOURCES: &[(&str, &str)] = &[
+    ("BIBINPUTS", "bibtex/bib/"),
+    ("BSTINPUTS", "bibtex/bst/"),
+    ("TFMFONTS", "fonts/tfm/"),
+    ("T1FONTS", "fonts/type1/"),
+    ("OPENTYPEFONTS", "fonts/opentype/"),
+    ("TTFONTS", "fonts/truetype/"),
+    ("VFFONTS", "fonts/vf/"),
+    ("ENCFONTS", "fonts/enc/"),
+];
+
+/// The search path for managed LaTeX inputs, shared by builds and legacy commands.
+pub struct Environment {
+    pub(crate) runtime: Option<crate::runtime::Runtime>,
+    pub(crate) inputs: Option<OsString>,
+    pub(crate) resources: BTreeMap<&'static str, OsString>,
+    isolated: bool,
+}
+
+impl Environment {
+    pub fn load(root: &Path) -> Result<Self> {
+        Self::load_for_engine(root, None)
+    }
+
+    pub fn load_for_engine(root: &Path, engine: Option<Engine>) -> Result<Self> {
+        let runtime = crate::runtime::Runtime::load(root)?;
+        if !root.join(MANIFEST).try_exists()? {
+            return Ok(Self {
+                runtime,
+                inputs: None,
+                resources: BTreeMap::new(),
+                isolated: false,
+            });
+        }
+        let document = manifest(root)?;
+        let isolated = document
+            .get("isolated")
+            .map(|value| value.as_bool().context("isolated must be a boolean"))
+            .transpose()?
+            .unwrap_or(false);
+        let paths = Resolution::from_manifest(root, &document)?.sync(root)?;
+        let mut resources = BTreeMap::new();
+        let search =
+            |variable: &str, subdirs: &[&str], restrict: bool| -> Result<Option<OsString>> {
+                let mut directories = vec![PathBuf::from(".")];
+                for subtree in subdirs {
+                    for path in &paths {
+                        let directory = path.join("texmf-dist").join(subtree.trim_end_matches('/'));
+                        if directory.is_dir() {
+                            let mut recursive = directory.into_os_string();
+                            recursive.push("//");
+                            directories.push(recursive.into());
+                        }
+                    }
+                }
+                if directories.len() == 1 && variable != "TEXINPUTS" {
+                    return Ok(None);
+                }
+                if !restrict {
+                    // An empty component includes Kpathsea distribution defaults.
+                    if runtime.is_some() {
+                        directories.push(PathBuf::new());
+                    } else {
+                        directories
+                            .extend(env::split_paths(&env::var_os(variable).unwrap_or_default()));
+                    }
+                }
+                Ok(Some(env::join_paths(directories)?))
+            };
+        for &(variable, subtree) in RESOURCES {
+            if let Some(value) = search(variable, &[subtree], false)? {
+                resources.insert(variable, value);
+            }
+        }
+        let trees: Vec<_> = subtrees(engine).collect();
+        let inputs = search("TEXINPUTS", &trees, isolated)?;
+        if engine.is_none_or(|e| e == Engine::LuaLatex) {
+            if let Some(value) = search("LUAINPUTS", &trees, false)? {
+                resources.insert("LUAINPUTS", value);
+            }
+        }
+        Ok(Self {
+            resources,
+            runtime,
+            inputs,
+            isolated,
+        })
+    }
+
+    pub fn apply(&self, command: &mut Command) -> Result<()> {
+        if let Some(runtime) = &self.runtime {
+            runtime.apply(command)?;
+        }
+        command.envs(&self.resources);
+        if self.isolated {
+            // Kpathsea checks program-specific variables before the generic value.
+            for (key, _) in env::vars_os() {
+                let name = key.to_string_lossy().to_ascii_uppercase();
+                if name.starts_with("TEXINPUTS.") || name.starts_with("TEXINPUTS_") {
+                    command.env_remove(key);
+                }
+            }
+        }
+        if let Some(inputs) = &self.inputs {
+            command.env("TEXINPUTS", inputs);
+        }
+        Ok(())
+    }
+}
