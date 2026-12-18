@@ -1,6 +1,6 @@
 # Upstream review
 
-The CLI runs the installed TeX toolchain as child processes. Phase 2 adds
+The CLI runs the selected TeX toolchain as child processes. Phase 2 adds
 `toml_edit` for manifests, `serde` and `serde_json` for lockfiles, `sha2` for
 checksums, `tempfile` for staged writes, `tar` and `xz2` for TeX Live archives,
 and `anyhow` for package diagnostics. Remote access invokes the host's `curl`.
@@ -12,7 +12,14 @@ Unicode-3.0. Cargo publishing is disabled while Texium's project license
 is being decided. The project cache contains local copies of TeX inputs
 and is excluded from version control.
 
-The local verification used TeX Live 2025 with latexmk 4.86a. The Python
+Local verification covered system TeX Live 2025 with latexmk 4.86a and
+portable TeX Live 2026 with latexmk 4.90 on macOS. The portable installer
+uses the upstream installation script and package manager. Runtime exports
+include TeX Live binaries, fonts, and package files. Review their individual
+licenses and the source availability requirements for the selected release
+before redistribution. [TeX Live installer](https://github.com/TeX-Live/installer/blob/master/install-tl)
+
+The Python
 comparison harness uses the standard library and invokes Poppler's
 `pdftotext` and `pdftoppm` as external test tools (26.02.0 on the test host).
 Run `cargo tree --workspace --locked` to inspect the Rust dependency graph

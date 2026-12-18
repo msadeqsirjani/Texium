@@ -1,23 +1,28 @@
 # Texium
 
 Texium is a Rust-based LaTeX toolchain with a local CLI, reusable compilation
-library, and project package management for existing TeX Live installations.
+library, project package management, and portable TeX Live runtimes.
 
 ## Build and run
 
-Install Rust 1.89 or newer and a TeX distribution with `latexmk` and at least one
-of pdfLaTeX, XeLaTeX, or LuaLaTeX. Make sure their executables are available on
-`PATH`. Building the XZ reader requires a C toolchain or an installed
-liblzma development package. Remote package downloads use `curl` on `PATH`.
-The macOS toolchain was verified with TeX Live 2025.
+Build with Rust 1.89 or newer and a C toolchain or liblzma development
+package. The portable installer uses `curl`, `tar`, and Perl on the host.
+TeX Live supplies the engines, fonts, formats, BibTeX and `latexmk`.
+The latter also needs Perl at build time on Unix.
 
 ```sh
 cargo install --path crates/texium --locked
-texium doctor
 texium init paper
-texium build paper/main.tex
-texium watch paper/main.tex --engine lualatex
+cd paper
+texium runtime install
+texium doctor
+texium build
+texium watch --engine lualatex
 ```
+
+To use a system toolchain instead, skip `texium runtime install`. Make
+`latexmk` and at least one of pdfLaTeX, XeLaTeX, or LuaLaTeX available on
+`PATH`. Existing projects select the system toolchain until a runtime is pinned.
 
 With no source argument, the CLI looks for `main.tex` in the current directory.
 It runs `latexmk` from the entry point's parent directory, so relative document
@@ -28,15 +33,52 @@ directory permits one active Texium build or watch session.
 
 Texium uses `latexmk` for references, bibliography generation, and dependency
 tracking. It ignores automatic `latexmk` configuration scripts and disables
-engine shell escape. Use this local prototype with documents you trust.
+engine shell escape. Use trusted documents and runtime sources.
+
+## Portable runtime
+
+Run `texium runtime install` beside the main document. Texium downloads the
+official installer from the MIT CTAN mirror over HTTPS, checks its SHA-512
+digest against the mirror's checksum, and runs a portable TeX Live Basic
+installation in a staging directory. It adds XeTeX, latexmk, fontspec, xcolor
+and mathtools, then selects the finished tree under `.texium/runtimes/`.
+
+Commit `Texium.runtime.lock` alongside the document. Its SHA-256 digest covers
+the platform-specific tree, including generated formats, fonts, executable
+contents and link targets. Run `texium runtime verify` to rehash the tree.
+An existing pin requires its exact runtime. Repeating the install command
+verifies an installed pin. A missing runtime requires the matching export.
+
+To take the build environment offline, run `texium export ../paper-kit`.
+It creates a new directory containing the CLI, runtime, project manifest,
+lockfiles and verified packages. By default the directory is named
+`texium-export`. Move the complete directory, including the hidden
+`.texium` tree, to a compatible machine. Preserve symbolic links and
+executable permissions. Copy your document sources into the directory
+and run `TEXIUM_OFFLINE=1 ./texium build` there.
+
+To transfer just the TeX Live runtime, export to a new directory and
+import from the receiving project.
+
+```sh
+texium runtime export ../paper-runtime
+# In the receiving project with its copy of Texium.runtime.lock
+texium runtime import ../paper-runtime
+texium runtime verify
+texium doctor
+```
+
+For a fresh runtime version, keep the old lock in version control and move it
+aside before installing. Builds and watch sessions use the runtime selected
+at startup. Mutable font caches live in `.texium/runtime-cache/`.
+The distribution includes Latin Modern and Computer Modern. Documents
+requesting other system fonts need those fonts on the receiving machine.
 
 ## Project packages
 
-Run package commands beside the main document. For example, in the `paper`
-directory created above, install the TeX Live package named `mathtools`.
+Run package commands beside the main document. For example, install the TeX Live package named `mathtools`.
 
 ```sh
-cd paper
 texium add mathtools
 texium tree
 texium build
@@ -55,13 +97,14 @@ marks repeated entries with `(*)`.
 - `texium update` resolves the current manifest against the selected repository.
   Use it after editing the package list or upgrading TeX Live.
 
+The selected runtime supplies the local repository. With a system toolchain,
 Texium locates the installed tree through `kpsewhich`. Set
 `TEXIUM_TEXLIVE_ROOT` to select a tree containing `tlpkg/texlive.tlpdb` and
 `texmf-dist`. The current importer caches runtime files from `tex/latex`
 and `tex/generic` under `.texium/packages/<checksum>`. Dependencies come
 from the TeX Live database. Project sources take precedence, followed by
 cached inputs and the usual TeX search path. Engines, fonts, and other
-resources come from the host installation. Build and watch verify packages
+resources come from the selected toolchain. Build and watch verify packages
 at startup. Restart watch after changing package requirements.
 
 ### HTTPS repositories and offline builds
@@ -102,9 +145,9 @@ packages = ["latex", "l3backend", "amsmath"]
 ```
 
 Run `texium update` and then `texium build`. The TeX Live database can omit
-implicit requirements. Add missing packages explicitly. Host executables,
-precompiled formats, fonts, and bibliography tools still participate in
-the build. Documents have the filesystem permissions of the current user.
+implicit requirements. Add missing packages explicitly. The selected
+runtime supplies formats, fonts, and bibliography tools. Documents have
+the filesystem permissions of the current user.
 
 ### Legacy commands
 
@@ -143,6 +186,14 @@ cargo test --workspace --locked
 ```
 
 ## Compatibility and benchmarks
+
+For an offline end-to-end test, point the following command at an exported
+runtime. It imports into a temporary project, runs all three engines, checks
+the recorded input paths and verifies the runtime after compilation.
+
+```sh
+python3 tests/runtime.py --texium target/release/texium --runtime /path/to/paper-runtime
+```
 
 Build the release binary and run the comparison with Python 3, Poppler's
 `pdftotext` and `pdftoppm`, and a TeX installation that includes `amsmath`,
