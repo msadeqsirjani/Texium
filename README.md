@@ -106,8 +106,9 @@ The selected runtime supplies the local repository. With a system toolchain,
 Texium locates the installed tree through `kpsewhich`. Set
 `TEXIUM_TEXLIVE_ROOT` to select a tree containing `tlpkg/texlive.tlpdb` and
 `texmf-dist`. Texium caches LaTeX and generic inputs, engine-specific inputs,
-BibTeX databases and styles, and font files from the tfm, type1, opentype, truetype, vf and enc
-directories under `.texium/packages/<checksum>`. Run `texium update` to
+plain TeX files, BibTeX databases and styles, MakeIndex styles, and font
+files from the tfm, type1, opentype, truetype, vf, enc, afm and cmap trees
+under `.texium/packages/<checksum>`. Run `texium update` to
 include these resources in older pins.
 
 LuaLaTeX looks in `tex/lualatex` and `tex/luatex` and exposes Lua modules

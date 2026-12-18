@@ -80,6 +80,8 @@ pub(super) fn install(
         entry.files.retain(|file| {
             (pin.resources || file.starts_with("texmf-dist/tex/"))
                 && (pin.engine_inputs || !super::environment::engine_input(file))
+                && super::environment::additional_tree(file)
+                    .is_none_or(|tree| pin.additional_trees.contains(tree))
         });
         ensure!(
             !entry.files.is_empty(),

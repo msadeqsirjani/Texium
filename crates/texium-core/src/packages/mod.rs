@@ -25,6 +25,9 @@ struct Package {
     resources: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     engine_inputs: bool,
+    // Further input trees are tracked by prefix so old pins keep their exact file set.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    additional_trees: BTreeSet<String>,
     revision: u64,
     sha256: String,
     dependencies: BTreeSet<String>,
@@ -352,6 +355,11 @@ fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resoluti
             let entry = repo.get(&name)?;
             let package = Package {
                 resources: true,
+                additional_trees: entry
+                    .files
+                    .iter()
+                    .filter_map(|path| environment::additional_tree(path).map(str::to_owned))
+                    .collect(),
                 engine_inputs: entry
                     .files
                     .iter()

@@ -7,7 +7,21 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const COMMON: &[&str] = &["tex/latex/", "tex/generic/"];
+const PLAIN: &str = "tex/plain/";
+const EXTRA_RESOURCES: &[(&str, &str)] = &[
+    ("AFMFONTS", "fonts/afm/"),
+    ("CMAPFONTS", "fonts/cmap/"),
+    ("INDEXSTYLE", "makeindex/"),
+];
+
+pub(super) fn additional_tree(path: &str) -> Option<&'static str> {
+    let relative = path.strip_prefix("texmf-dist/")?;
+    std::iter::once(PLAIN)
+        .chain(EXTRA_RESOURCES.iter().map(|(_, dir)| *dir))
+        .find(|dir| relative.starts_with(dir))
+}
+
+const COMMON: &[&str] = &["tex/latex/", "tex/generic/", PLAIN];
 const LUA: &[&str] = &["tex/lualatex/", "tex/luatex/"];
 const XE: &[&str] = &["tex/xelatex/", "tex/xetex/"];
 
@@ -34,9 +48,12 @@ pub(super) fn tex_input(path: &str, engine: Option<Engine>) -> bool {
 
 pub(super) fn supported(path: &str) -> bool {
     tex_input(path, None)
-        || path
-            .strip_prefix("texmf-dist/")
-            .is_some_and(|file| RESOURCES.iter().any(|(_, dir)| file.starts_with(dir)))
+        || path.strip_prefix("texmf-dist/").is_some_and(|file| {
+            RESOURCES
+                .iter()
+                .chain(EXTRA_RESOURCES)
+                .any(|(_, dir)| file.starts_with(dir))
+        })
 }
 
 const RESOURCES: &[(&str, &str)] = &[
@@ -108,7 +125,7 @@ impl Environment {
                 }
                 Ok(Some(env::join_paths(directories)?))
             };
-        for &(variable, subtree) in RESOURCES {
+        for &(variable, subtree) in RESOURCES.iter().chain(EXTRA_RESOURCES) {
             if let Some(value) = search(variable, &[subtree], false)? {
                 resources.insert(variable, value);
             }

@@ -354,6 +354,9 @@ fn resource_only_package_sets_bibliography_and_font_paths() {
         ("BIBINPUTS", "bibtex/bib/example/test.bib"),
         ("BSTINPUTS", "bibtex/bst/example/test.bst"),
         ("TFMFONTS", "fonts/tfm/example/test.tfm"),
+        ("AFMFONTS", "fonts/afm/example/test.afm"),
+        ("CMAPFONTS", "fonts/cmap/example/test.cmap"),
+        ("INDEXSTYLE", "makeindex/example/test.ist"),
     ];
     for (_, file) in files {
         let path = root.join("texmf-dist").join(file);
@@ -387,7 +390,7 @@ fn resource_only_package_sets_bibliography_and_font_paths() {
         let directory = std::env::split_paths(value.unwrap()).nth(1).unwrap();
         assert!(directory.starts_with(root.join(".texium/packages")));
         assert_eq!(
-            fs::read_to_string(directory.join(file.splitn(3, '/').last().unwrap())).unwrap(),
+            fs::read_to_string(directory.join(&file[file.find("example/").unwrap()..])).unwrap(),
             file
         );
     }
@@ -401,7 +404,8 @@ fn legacy_pin_restores_only_original_inputs_until_update() {
     fs::create_dir(root.join("tlpkg")).unwrap();
     let style = "texmf-dist/tex/latex/example/example.sty";
     let bib = "texmf-dist/bibtex/bib/example/example.bib";
-    for file in [style, bib] {
+    let plain = "texmf-dist/tex/plain/example/plain.tex";
+    for file in [style, bib, plain] {
         fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
         fs::write(root.join(file), file).unwrap();
     }
@@ -426,7 +430,7 @@ fn legacy_pin_restores_only_original_inputs_until_update() {
     let legacy = original.replace("\"resources\": true,", "");
     assert_ne!(legacy, original);
     fs::write(&lock, &legacy).unwrap();
-    fs::write(db, format!("{record} {bib}\n")).unwrap();
+    fs::write(db, format!("{record} {bib}\n {plain}\n")).unwrap();
     fs::remove_dir_all(root.join("cache")).unwrap();
     fs::remove_dir_all(root.join(".texium/packages")).unwrap();
     invoke(&["sync"]);
@@ -442,7 +446,9 @@ fn engine_specific_inputs_are_scoped_and_restorable() {
     let root = &project.0;
     fs::create_dir(root.join("tlpkg")).unwrap();
     let mut record = String::from("name mixed\ncategory Package\nrevision 1\nrunfiles size=1\n");
-    for tree in ["lualatex", "luatex", "xelatex", "xetex", "latex", "generic"] {
+    for tree in [
+        "lualatex", "luatex", "xelatex", "xetex", "latex", "generic", "plain",
+    ] {
         let file = format!("tex/{tree}/mixed/driver.sty");
         let path = root.join("texmf-dist").join(&file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -489,9 +495,9 @@ fn engine_specific_inputs_are_scoped_and_restorable() {
             .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         let expected = match engine {
-            Engine::PdfLatex => vec!["latex", "generic"],
-            Engine::LuaLatex => vec!["lualatex", "luatex", "latex", "generic"],
-            Engine::XeLatex => vec!["xelatex", "xetex", "latex", "generic"],
+            Engine::PdfLatex => vec!["latex", "generic", "plain"],
+            Engine::LuaLatex => vec!["lualatex", "luatex", "latex", "generic", "plain"],
+            Engine::XeLatex => vec!["xelatex", "xetex", "latex", "generic", "plain"],
         };
         assert_eq!(trees, expected);
         assert_eq!(
