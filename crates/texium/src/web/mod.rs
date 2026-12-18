@@ -81,6 +81,7 @@ async fn guard(State(session): State<Arc<Session>>, req: Request, next: Next) ->
 
 async fn asset(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
     let data = match name.as_str() {
+        "compare.js" => include_str!("compare.js"),
         "editor.js" => include_str!("editor.js"),
         "editor.css" => include_str!("editor.css"),
         "codemirror.js" => include_str!("vendor/codemirror.js"),
@@ -268,7 +269,13 @@ async fn build(
             let log = fs::read_to_string(job.pdf().with_extension("log")).unwrap_or_default();
             let detail = log
                 .lines()
-                .find(|line| line.starts_with('!') || line.contains("main.tex:"))
+                .find(|line| {
+                    line.split_once(".tex:").is_some_and(|(_, rest)| {
+                        rest.split_once(':')
+                            .is_some_and(|(n, _)| n.parse::<usize>().is_ok())
+                    })
+                })
+                .or_else(|| log.lines().find(|line| line.starts_with('!')))
                 .unwrap_or("");
             return Err((StatusCode::UNPROCESSABLE_ENTITY, format!("{e}\n{detail}")));
         }
