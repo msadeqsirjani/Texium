@@ -134,6 +134,10 @@ fn run(command: CliCommand) -> Result<(), RunError> {
         CliCommand::Runtime(action) => {
             let root = Path::new(".");
             let result = match action {
+                RuntimeAction::Rollback => runtime::rollback(root).map(|rt| rt.root),
+                RuntimeAction::Upgrade(source) => {
+                    runtime::upgrade(root, source.as_deref()).map(|rt| rt.root)
+                }
                 RuntimeAction::Install => runtime::provision(root, None).map(|rt| rt.root),
                 RuntimeAction::Import(path) => {
                     runtime::provision(root, Some(&path)).map(|rt| rt.root)

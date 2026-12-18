@@ -15,7 +15,8 @@ Usage:
   texium sync
   texium update
   texium export [DIRECTORY]
-  texium runtime install|verify
+  texium runtime install|verify|rollback
+  texium runtime upgrade [DIRECTORY]
   texium runtime import|export DIRECTORY
   texium doctor
   texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|kpsewhich> [ARGS...]
@@ -48,6 +49,8 @@ pub(crate) enum CliCommand {
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum RuntimeAction {
     Install,
+    Upgrade(Option<PathBuf>),
+    Rollback,
     Verify,
     Import(PathBuf),
     Export(PathBuf),
@@ -122,6 +125,9 @@ impl CliCommand {
                 _ => Err("usage: texium export [DIRECTORY]".into()),
             },
             Some("runtime") => match args {
+                [verb] if verb == "rollback" => Ok(Self::Runtime(RuntimeAction::Rollback)),
+                [verb] if verb == "upgrade" => Ok(Self::Runtime(RuntimeAction::Upgrade(None))),
+                [verb, path] if verb == "upgrade" => Ok(Self::Runtime(RuntimeAction::Upgrade(Some(path.into())))),
                 [verb] if verb == "install" => Ok(Self::Runtime(RuntimeAction::Install)),
                 [verb] if verb == "verify" => Ok(Self::Runtime(RuntimeAction::Verify)),
                 [verb, path] if verb == "import" => {
@@ -130,7 +136,7 @@ impl CliCommand {
                 [verb, path] if verb == "export" => {
                     Ok(Self::Runtime(RuntimeAction::Export(path.into())))
                 }
-                _ => Err("usage: texium runtime install|verify|import DIR|export DIR".into()),
+                _ => Err("usage: texium runtime install|verify|upgrade [DIR]|rollback|import DIR|export DIR".into()),
             },
             Some("doctor") if args.is_empty() => Ok(Self::Doctor),
             _ => Err("invalid command or arguments; run texium --help".into()),

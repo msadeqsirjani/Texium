@@ -12,11 +12,44 @@ use std::process::Command;
 
 const LOCK: &str = "Texium.runtime.lock";
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, PartialEq, Eq, Clone)]
 struct Pin {
     version: u32,
     platform: String,
     sha256: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Selection {
+    #[serde(flatten)]
+    current: Pin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous: Option<Pin>,
+}
+
+impl Selection {
+    fn read(lock: &Path) -> Result<Self> {
+        let selection: Self =
+            serde_json::from_slice(&fs::read(lock)?).context("invalid Texium.runtime.lock")?;
+        for pin in std::iter::once(&selection.current).chain(&selection.previous) {
+            ensure!(
+                pin.version == 1
+                    && pin.sha256.len() == 64
+                    && pin.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
+                "invalid runtime pin"
+            );
+        }
+        Ok(selection)
+    }
+
+    fn save(&self, project: &Path) -> Result<()> {
+        let mut file = tempfile::NamedTempFile::new_in(project)?;
+        serde_json::to_writer_pretty(&mut file, self)?;
+        writeln!(file)?;
+        file.as_file().sync_all()?;
+        file.persist(project.join(LOCK))?;
+        Ok(())
+    }
 }
 
 pub struct Runtime {
@@ -70,14 +103,7 @@ impl Runtime {
         if !lock.try_exists()? {
             return Ok(None);
         }
-        let pin: Pin =
-            serde_json::from_slice(&fs::read(lock)?).context("invalid Texium.runtime.lock")?;
-        ensure!(
-            pin.version == 1
-                && pin.sha256.len() == 64
-                && pin.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
-            "invalid runtime pin"
-        );
+        let pin = Selection::read(&lock)?.current;
         let state = project.canonicalize()?.join(".texium");
         let root = state.join("runtimes").join(&pin.sha256);
         let bin = validate(&root)
@@ -205,17 +231,57 @@ pub fn export_environment(project: &Path, destination: &Path, executable: &Path)
 
 /// Stage and verify a complete tree before selecting it for this project.
 pub fn provision(project: &Path, source: Option<&Path>) -> Result<Runtime> {
-    let project = project.canonicalize()?;
-    let store = project.join(".texium/runtimes");
-    fs::create_dir_all(&store)?;
+    select(project, source, false)
+}
+
+pub fn upgrade(project: &Path, source: Option<&Path>) -> Result<Runtime> {
+    select(project, source, true)
+}
+
+fn lock_store(store: &Path) -> Result<fs::File> {
+    fs::create_dir_all(store)?;
     let guard = fs::File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(store.join(".lock"))?;
     guard.lock()?;
+    Ok(guard)
+}
+
+pub fn rollback(project: &Path) -> Result<Runtime> {
+    let store = project.join(".texium/runtimes");
+    let _guard = lock_store(&store)?;
+    let mut selection = Selection::read(&project.join(LOCK))?;
+    let previous = selection
+        .previous
+        .as_mut()
+        .context("no previous runtime available")?;
+    let tree = store.join(&previous.sha256);
+    validate(&tree)?;
+    ensure!(
+        tree::snapshot(&tree, None)? == previous.sha256,
+        "previous runtime is damaged"
+    );
+    std::mem::swap(previous, &mut selection.current);
+    selection.save(project)?;
+    Runtime::load(project)?.context("failed to activate previous runtime")
+}
+
+fn select(project: &Path, source: Option<&Path>, upgrade: bool) -> Result<Runtime> {
+    let project = project.canonicalize()?;
+    let store = project.join(".texium/runtimes");
+    let _guard = lock_store(&store)?;
     let lock = project.join(LOCK);
-    if source.is_none() && lock.try_exists()? {
+    let old = lock
+        .try_exists()?
+        .then(|| Selection::read(&lock))
+        .transpose()?;
+    ensure!(
+        !upgrade || old.is_some(),
+        "run texium runtime install first"
+    );
+    if source.is_none() && old.is_some() && !upgrade {
         let runtime = Runtime::load(&project)?.context("missing runtime")?;
         runtime.verify()?;
         return Ok(runtime);
@@ -246,24 +312,41 @@ pub fn provision(project: &Path, source: Option<&Path>) -> Result<Runtime> {
         platform,
         sha256,
     };
-    if lock.try_exists()? {
-        let previous: Pin = serde_json::from_slice(&fs::read(&lock)?)?;
-        ensure!(previous == pin, "runtime differs from Texium.runtime.lock");
-    }
+    let previous = match old {
+        Some(old) if old.current == pin => old.previous,
+        Some(old) => {
+            ensure!(upgrade, "runtime differs from Texium.runtime.lock");
+            ensure!(
+                old.current.platform == pin.platform,
+                "runtime platform mismatch"
+            );
+            Some(old.current)
+        }
+        None => None,
+    };
     let destination = store.join(&pin.sha256);
     if destination.try_exists()? {
-        ensure!(
-            tree::snapshot(&destination, None)? == pin.sha256,
-            "existing runtime is damaged"
-        );
+        if tree::snapshot(&destination, None).ok().as_ref() != Some(&pin.sha256) {
+            // Keep a damaged tree for recovery if replacing it is interrupted.
+            let backup = tempfile::Builder::new()
+                .prefix("damaged-")
+                .tempdir_in(&store)?
+                .keep()
+                .join("runtime");
+            fs::rename(&destination, &backup)?;
+            if let Err(error) = fs::rename(&root, &destination) {
+                fs::rename(backup, destination)?;
+                return Err(error.into());
+            }
+        }
     } else {
         fs::rename(&root, destination)?;
     }
-    let mut file = tempfile::NamedTempFile::new_in(&project)?;
-    serde_json::to_writer_pretty(&mut file, &pin)?;
-    writeln!(file)?;
-    file.as_file().sync_all()?;
-    file.persist(lock)?;
+    Selection {
+        current: pin,
+        previous,
+    }
+    .save(&project)?;
     Runtime::load(&project)?.context("could not activate runtime")
 }
 
@@ -325,6 +408,23 @@ mod tests {
         assert!(export_environment(&project, &kit, &executable).is_err());
         crate::packages::Resolution::load(&kit)?;
         Runtime::load(&kit)?.unwrap().verify()
+    }
+
+    #[test]
+    fn upgrade_rollback_and_repair_preserve_the_selected_pin() -> Result<()> {
+        let project = tempfile::tempdir()?;
+        let source = project.path().join("source");
+        fixture(&source)?;
+        let first = provision(project.path(), Some(&source))?;
+        fs::write(source.join("texmf-dist/fonts/new.tfm"), "new")?;
+        let next = upgrade(project.path(), Some(&source))?;
+        assert_ne!(next.root, first.root);
+        assert_eq!(rollback(project.path())?.root, first.root);
+        fs::write(next.root.join("texmf-dist/fonts/new.tfm"), "damaged")?;
+        assert!(rollback(project.path()).is_err());
+        assert_eq!(Runtime::load(project.path())?.unwrap().root, first.root);
+        upgrade(project.path(), Some(&source))?.verify()?;
+        Ok(())
     }
 
     #[test]

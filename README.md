@@ -68,8 +68,13 @@ texium runtime verify
 texium doctor
 ```
 
-For a fresh runtime version, keep the old lock in version control and move it
-aside before installing. Builds and watch sessions use the runtime selected
+Run `texium runtime upgrade` for a fresh installation or pass a local
+runtime directory to upgrade offline. Use `texium runtime rollback` to
+verify and switch to the previous local snapshot. Exports include only
+the active tree. To repair a damaged tree, import a matching clean export.
+Texium preserves the damaged copy under `.texium/runtimes/damaged-*/`.
+
+Builds and watch sessions use the runtime selected
 at startup. Mutable font caches live in `.texium/runtime-cache/`.
 The distribution includes Latin Modern and Computer Modern. Documents
 requesting other system fonts need those fonts on the receiving machine.
