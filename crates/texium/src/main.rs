@@ -139,6 +139,7 @@ fn run(command: CliCommand) -> Result<(), RunError> {
         CliCommand::Runtime(action) => {
             let root = Path::new(".");
             let result = match action {
+                RuntimeAction::MigrateTexLive => runtime::migrate_texlive(root).map(|rt| rt.root),
                 RuntimeAction::Rollback => runtime::rollback(root).map(|rt| rt.root),
                 RuntimeAction::Upgrade(source) => {
                     runtime::upgrade(root, source.as_deref()).map(|rt| rt.root)

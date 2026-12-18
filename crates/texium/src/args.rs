@@ -15,11 +15,13 @@ Usage:
   texium sync
   texium update
   texium export [DIRECTORY]
+  texium migrate --from texlive
   texium runtime install|verify|rollback
   texium runtime upgrade [DIRECTORY]
   texium runtime import|export DIRECTORY
   texium doctor
-  texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|kpsewhich> [ARGS...]
+  texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|makeindex|kpsewhich> [ARGS...]
+  texium <latex|tex|pdftex|xetex|luatex> [ARGS...]
   texium <ptex|eptex|uptex|euptex|platex|uplatex> [ARGS...]
   texium <latex-dev|pdflatex-dev|xelatex-dev|lualatex-dev|platex-dev|uplatex-dev> [ARGS...]
   texium --version
@@ -53,6 +55,7 @@ pub(crate) enum CliCommand {
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum RuntimeAction {
+    MigrateTexLive,
     Install,
     Upgrade(Option<PathBuf>),
     Rollback,
@@ -78,6 +81,7 @@ impl CliCommand {
                         | "tree"
                         | "sync"
                         | "update"
+                        | "migrate"
                         | "runtime"
                         | "export"
                 )
@@ -130,6 +134,10 @@ impl CliCommand {
                 }
                 _ => Err("usage: texium export [DIRECTORY]".into()),
             },
+            Some("migrate") if args == ["--from", "texlive"] => {
+                Ok(Self::Runtime(RuntimeAction::MigrateTexLive))
+            }
+            Some("migrate") => Err("usage: texium migrate --from texlive".into()),
             Some("runtime") => match args {
                 [verb] if verb == "rollback" => Ok(Self::Runtime(RuntimeAction::Rollback)),
                 [verb] if verb == "upgrade" => Ok(Self::Runtime(RuntimeAction::Upgrade(None))),

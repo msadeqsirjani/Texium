@@ -1,10 +1,8 @@
 use anyhow::{ensure, Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
-use std::env;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 #[derive(Default, Clone)]
 pub(super) struct Entry {
@@ -44,23 +42,9 @@ impl Repository {
             let file = super::remote::index(url)?;
             return Self::parse(Source::Remote(url.to_owned()), file);
         }
-        let root = match crate::runtime::Runtime::load(project)?
-            .map(|runtime| runtime.root.into_os_string())
-            .or_else(|| env::var_os("TEXIUM_TEXLIVE_ROOT"))
-        {
-            Some(path) => PathBuf::from(path),
-            None => {
-                let output = Command::new("kpsewhich")
-                    .arg("-var-value=TEXMFROOT")
-                    .output()
-                    .context("could not run kpsewhich; set TEXIUM_TEXLIVE_ROOT")?;
-                let path = std::str::from_utf8(&output.stdout)?.trim();
-                ensure!(
-                    output.status.success() && !path.is_empty(),
-                    "could not locate TeX Live"
-                );
-                PathBuf::from(path)
-            }
+        let root = match crate::runtime::Runtime::load(project)? {
+            Some(runtime) => runtime.root,
+            None => crate::runtime::texlive_root()?,
         };
         let database = root.join("tlpkg/texlive.tlpdb");
         let file =

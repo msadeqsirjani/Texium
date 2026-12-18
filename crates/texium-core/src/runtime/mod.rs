@@ -239,6 +239,30 @@ pub fn export_environment(project: &Path, destination: &Path, executable: &Path)
     Ok(())
 }
 
+pub(crate) fn texlive_root() -> Result<PathBuf> {
+    if let Some(path) = env::var_os("TEXIUM_TEXLIVE_ROOT") {
+        ensure!(!path.is_empty(), "empty TEXIUM_TEXLIVE_ROOT");
+        return Ok(path.into());
+    }
+    let output = Command::new("kpsewhich")
+        .arg("-var-value=TEXMFROOT")
+        .output()
+        .context("could not run kpsewhich; set TEXIUM_TEXLIVE_ROOT")?;
+    let path = std::str::from_utf8(&output.stdout)?.trim();
+    ensure!(
+        output.status.success() && !path.is_empty(),
+        "could not locate TeX Live"
+    );
+    Ok(PathBuf::from(path))
+}
+
+/// Snapshot a local installation without modifying the source or upgrading existing pins.
+pub fn migrate_texlive(project: &Path) -> Result<Runtime> {
+    let source = texlive_root()?;
+    provision(project, Some(&source))
+        .with_context(|| format!("cannot migrate TeX Live from {}", source.display()))
+}
+
 /// Stage and verify a complete tree before selecting it for this project.
 pub fn provision(project: &Path, source: Option<&Path>) -> Result<Runtime> {
     select(project, source, false)

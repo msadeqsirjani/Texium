@@ -871,3 +871,62 @@ fn locked_build_never_initializes_or_updates_pins() {
         .success());
     assert_eq!(fs::read(lock).unwrap(), original);
 }
+
+#[test]
+fn migrate_texlive_snapshots_the_source_and_preserves_existing_pins() {
+    let project = Project::new();
+    let source = Project::new();
+    let bin = source.0.join("bin/test");
+    fs::create_dir_all(&bin).unwrap();
+    for tool in [
+        "latexmk",
+        "pdflatex",
+        "xelatex",
+        "lualatex",
+        "kpsewhich",
+        "bibtex",
+    ] {
+        fs::write(
+            bin.join(format!("{tool}{}", std::env::consts::EXE_SUFFIX)),
+            tool,
+        )
+        .unwrap();
+    }
+    fs::create_dir_all(source.0.join("texmf-dist/fonts")).unwrap();
+    for name in [
+        "tlpkg/texlive.tlpdb",
+        "texmf-var/web2c/pdftex/pdflatex.fmt",
+        "texmf-var/web2c/xetex/xelatex.fmt",
+        "texmf-var/web2c/luahbtex/lualatex.fmt",
+    ] {
+        let path = source.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, name).unwrap();
+    }
+    let migrate = || {
+        project
+            .cli()
+            .env("TEXIUM_OFFLINE", "1")
+            .env("TEXIUM_TEXLIVE_ROOT", &source.0)
+            .args(["migrate", "--from", "texlive"])
+            .output()
+            .unwrap()
+    };
+    let result = migrate();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let lock = project.0.join("Texium.runtime.lock");
+    let pins = fs::read(&lock).unwrap();
+    fs::write(source.0.join("tlpkg/texlive.tlpdb"), "new revision").unwrap();
+    assert!(!migrate().status.success());
+    assert_eq!(fs::read(lock).unwrap(), pins);
+    assert!(project
+        .cli()
+        .args(["runtime", "verify"])
+        .status()
+        .unwrap()
+        .success());
+}
