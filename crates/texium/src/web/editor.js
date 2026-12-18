@@ -1,3 +1,4 @@
+import {changes, highlight} from "/compare.js";
 import { getDocument, GlobalWorkerOptions } from "/pdf.min.mjs";
 GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 const $ = id => document.getElementById(id);
@@ -38,7 +39,41 @@ function message(text, error = false) {
     $("message").hidden = !error;
     $("message").classList.toggle("error", error);
 }
-function report(error) { message(error.message, true); }
+function report(error) {
+    message(error.message, true);
+    const match = error.message.match(/(?:^|\n)(.+?\.tex):(\d+):/);
+    if (!match || !project) return;
+    const path = match[1].replaceAll("\\", "/");
+    const index = project.files.findIndex(file => path === file || path.endsWith("/" + file.replaceAll("\\","/")));
+    if (index < 0) return;
+    button($("message"), "Go to " + project.files[index] + " · line " + match[2], () => {
+        goTo(index, Number(match[2])-1).catch(report);
+    });
+}
+
+function result(text, kind) {
+    $("result").textContent = text;
+    $("result").dataset.kind = kind;
+}
+
+let liveTimer;
+let live = false;
+let editNumber = 0;
+function schedule() {
+    clearTimeout(liveTimer);
+    if (live && !busy) liveTimer = setTimeout(() => run(true), 1200);
+}
+$("live").onclick = () => {
+    live = !live;
+    $("live").setAttribute("aria-pressed", String(live));
+    clearTimeout(liveTimer);
+    if (live && dirty()) schedule();
+};
+$("engine").onchange = () => {
+    editNumber++;
+    result("Compiler changed", "pending");
+    schedule();
+};
 
 function button(parent, text, action) {
     const node = document.createElement("button");
@@ -51,10 +86,14 @@ function dirty() {
     return [...files.values()].some(file => !file.doc.isClean(file.generation));
 }
 function status() {
+    for (const node of document.querySelectorAll("button[data-index]")) {
+        const file = files.get(+node.dataset.index);
+        node.dataset.dirty = String(!!file && !file.doc.isClean(file.generation));
+    }
     $("state").textContent = dirty() ? "Unsaved changes" : "Saved";
     $("save").disabled = busy || !dirty();
     $("compile").disabled = busy || !files.has(0);
-    $("compile").textContent = busy ? "Working…" : "Recompile";
+    $("compile").textContent = busy ? "Working…" : "Compile";
 }
 function outline() {
     $("outline").replaceChildren();
@@ -64,16 +103,28 @@ function outline() {
         const node = button($("outline"), match[2], () => {
             editor.setCursor(editor.getLineNumber(line), 0);
             editor.focus();
-            if (innerWidth <= 760) main.classList.add("closed");
+            if (innerWidth <= 840) main.classList.add("closed");
         });
+        node.dataset.line = editor.getLineNumber(line);
         node.style.paddingLeft = 20 + 12 * (match[1].match(/sub/g) || []).length + "px";
     });
 }
+function cursor() {
+    const {line, ch} = editor.getCursor();
+    $("cursor").textContent = "Ln " + (line+1) + "   Col " + (ch+1);
+    const nodes = [...$("outline").children];
+    const current = nodes.filter(n => +n.dataset.line <= line).pop();
+    nodes.forEach(n => n.classList.toggle("current", n === current));
+}
+editor.on("cursorActivity", cursor);
 let refreshTimer;
 editor.on("changes", () => {
     status();
+    editNumber++;
+    result("Preview needs a build", "pending");
+    schedule();
     clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(() => { outline(); if (visual) formatView(); }, 160);
+    refreshTimer = setTimeout(() => { outline(); cursor(); if (visual) formatView(); }, 160);
 });
 let opening = 0;
 async function openFile(index) {
@@ -84,15 +135,27 @@ async function openFile(index) {
         if (turn !== opening) return;
         files.set(index, {doc, revision: response.headers.get("etag"), generation: doc.changeGeneration()});
     }
+    if (!$("tabs").querySelector('[data-index="' + index + '"]')) {
+        const tab = button($("tabs"), project.files[index].split(/[\\/]/).pop(), () => openFile(index).catch(report));
+        tab.title = project.files[index];
+        tab.dataset.index = index;
+        tab.prepend(icon("file-text"));
+    }
+    for (const tab of $("tabs").children) {
+        tab.classList.toggle("active", +tab.dataset.index === index);
+        if (+tab.dataset.index === index) tab.scrollIntoView({block:"nearest", inline:"nearest"});
+    }
     setMode(false);
     active = index;
     editor.swapDoc(files.get(index).doc);
     editor.setOption("readOnly", false);
     $("filename").textContent = project.files[index];
     document.querySelectorAll("#tree button").forEach(b => b.classList.toggle("selected", +b.dataset.index === index));
-    if (innerWidth <= 760) main.classList.add("closed");
+    if (innerWidth <= 840) main.classList.add("closed");
     outline();
+    cursor();
     status();
+    return true;
 }
 function tree() {
     const folders = new Map();
@@ -121,6 +184,10 @@ function tree() {
 
 async function run(build) {
     if (busy || !files.has(0)) return;
+    clearTimeout(liveTimer);
+    const started = performance.now();
+    const snapshotNumber = editNumber;
+    if (build) result("Compiling…", "pending");
     busy = true;
     status();
     try {
@@ -140,26 +207,97 @@ async function run(build) {
             preview = URL.createObjectURL(blob);
             $("download").href = preview;
             $("download").hidden = false;
-            const previous = pdf;
+            const expired = previous;
+            previous = pdf;
+            comparing = false;
+            reviewId++;
+            $("compare").disabled = !previous;
+            $("compare").title = previous ? "Compare with the previous successful build" : "Compile a change to enable comparison";
+            $("compare").setAttribute("aria-pressed", "false");
+            $("review").hidden = true;
             pdf = next;
             $("pages").textContent = "/ " + pdf.numPages;
             await render();
-            previous?.destroy();
+            expired?.destroy();
+            $("duration").textContent = ((performance.now()-started)/1000).toFixed(1) + " s";
+            if (snapshotNumber === editNumber) result("PDF up to date", "ok");
+            else result("Preview needs a build", "pending");
             message("Compilation succeeded.");
         }
-    } catch (error) { report(error); }
-    finally { busy = false; status(); }
+    } catch (error) {
+        result(build ? "Build failed" : "Save failed", "error");
+        report(error);
+    } finally {
+        busy = false;
+        status();
+        if (snapshotNumber !== editNumber || (!build && $("result").dataset.kind === "pending")) schedule();
+    }
 }
 
-let pdf, zoom = 0, rendering = 0;
+let pdf, previous, zoom = 0, rendering = 0;
+let comparing = false, reviewId = 0, versionView = "diff";
+function selectVersion(view) {
+    versionView = view;
+    $("review").classList.toggle("single", view !== "diff");
+    for (const node of $("versions").children) {
+        node.classList.toggle("active", node.dataset.version === view);
+    }
+}
+for (const node of $("versions").children) {
+    node.onclick = () => {
+        selectVersion(node.dataset.version);
+        render().catch(report);
+    };
+}
+function pageCount() {
+    return comparing ? Math.max(previous.numPages, pdf.numPages) : pdf.numPages;
+}
+$("compare").onclick = async () => {
+    if (!previous || busy) return;
+    const id = ++reviewId;
+    comparing = !comparing;
+    selectVersion("diff");
+    $("compare").setAttribute("aria-pressed", String(comparing));
+    $("review").hidden = !comparing;
+    $("changes").disabled = true;
+    $("changes").textContent = "Checking pages…";
+    render().catch(report);
+    if (!comparing) return;
+    try {
+        const numbers = await changes(previous, pdf, () => reviewId === id);
+        if (reviewId !== id) return;
+        $("changes").disabled = !numbers.length;
+        if (!numbers.length) {
+            $("changes").textContent = "No visible changes";
+            return;
+        }
+        let index = 0;
+        const show = () => {
+            $("page").value = numbers[index];
+            jump(0);
+            $("changes").textContent = "Changed pages · " + (index + 1) + "/" + numbers.length + " →";
+            index = (index + 1) % numbers.length;
+        };
+        $("changes").onclick = show;
+        show();
+    } catch (error) {
+        if (reviewId === id) report(error);
+    }
+};
+
 const viewer = $("pdf");
 async function render() {
     if (!pdf || !viewer.clientWidth) return;
     const version = ++rendering;
+    const documentView = comparing && versionView === "before" ? previous : pdf;
+    const alternate = documentView === previous ? pdf : previous;
+    const overlay = comparing && versionView === "diff";
     const ratio = viewer.scrollTop / viewer.scrollHeight;
     const pages = [];
-    for (let number = 1; number <= pdf.numPages; number++) {
-        const page = await pdf.getPage(number);
+    const count = pageCount();
+    $("pages").textContent = "/ " + count;
+    for (let number = 1; number <= count; number++) {
+        const page = await (number <= documentView.numPages ? documentView : alternate).getPage(number);
         if (version !== rendering) return;
         const fit = (viewer.clientWidth - 32) / page.getViewport({scale:1}).width;
         const scale = zoom || fit;
@@ -181,6 +319,19 @@ async function render() {
             const dpr = Math.min(2, devicePixelRatio, 4096 / Math.max(viewport.width, viewport.height));
             canvas.width = viewport.width * dpr;
             canvas.height = viewport.height * dpr;
+            if (overlay) {
+                await highlight(canvas, previous, pdf, i+1, viewport.scale*dpr);
+                return;
+            }
+            if (i >= documentView.numPages) {
+                const ctx = canvas.getContext("2d");
+                ctx.fillStyle = "#67728a";
+                ctx.font = "15px system-ui";
+                ctx.textAlign = "center";
+                ctx.scale(dpr,dpr);
+                ctx.fillText("Page absent in this revision",viewport.width/2,viewport.height/2);
+                return;
+            }
             await page.render({canvasContext:canvas.getContext("2d"), viewport, transform:[dpr,0,0,dpr,0,0]}).promise;
         };
         observer.observe(canvas);
@@ -193,7 +344,7 @@ const observer = new IntersectionObserver(entries => {
         if (!canvas.isConnected) continue;
         if (entry.isIntersecting) {
             observer.unobserve(canvas);
-            canvas.paint().catch(report);
+            canvas.paint().catch(error => { if (canvas.isConnected) report(error); });
         }
     }
 }, {root:viewer, rootMargin:"400px"});
@@ -201,12 +352,12 @@ function updatePage() {
     if (!pdf || document.activeElement === $("page")) return;
     const middle = viewer.getBoundingClientRect().top + viewer.clientHeight / 2;
     const index = [...viewer.children].findIndex(c => c.getBoundingClientRect().bottom > middle);
-    $("page").value = index < 0 ? pdf.numPages : index + 1;
+    $("page").value = index < 0 ? pageCount() : index + 1;
 }
 viewer.onscroll = updatePage;
 function jump(delta) {
     if (!pdf) return;
-    const n = Math.max(1,Math.min(pdf.numPages, (parseInt($("page").value,10)||1) + delta));
+    const n = Math.max(1,Math.min(pageCount(), (parseInt($("page").value,10)||1) + delta));
     $("page").value = n;
     viewer.children[n-1]?.scrollIntoView({block:"start"});
 }
@@ -250,8 +401,8 @@ function formatView() {
 }
 function setMode(value) {
     visual = value;
-    $("code").classList.toggle("green",!visual);
-    $("visual").classList.toggle("green",visual);
+    $("code").classList.toggle("active",!visual);
+    $("visual").classList.toggle("active",visual);
     $("surface").classList.toggle("visual",visual);
     formatView();
     editor.refresh();
@@ -265,6 +416,81 @@ function wrap(command) {
     editor.setSelection(editor.posFromIndex(end-text.length),editor.posFromIndex(end));
     editor.focus();
 }
+async function goTo(index, line) {
+    if (index !== active && !await openFile(index)) return;
+    editor.setCursor(line, 0);
+    editor.scrollIntoView({line, ch:0}, 100);
+    editor.focus();
+    if (innerWidth <= 840) main.classList.add("closed");
+}
+
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) $("quick").querySelector("kbd").textContent = "Ctrl K";
+let jumpSession = 0;
+$("jump").onclose = () => { jumpSession++; };
+let targets = [];
+let choice = 0;
+function showMatches() {
+    const query = $("query").value.trim().toLowerCase();
+    const matches = $("matches");
+    matches.replaceChildren();
+    choice = 0;
+    for (const {index, line, name, type} of targets) {
+        const path = project.files[index];
+        if (!(name + " " + path).toLowerCase().includes(query)) continue;
+        const row = button(matches, name, () => {
+            $("jump").close();
+            goTo(index, line).catch(report);
+        });
+        row.prepend(icon(type));
+        const hint = document.createElement("small");
+        hint.textContent = type === "file-text" ? "File" : path + " · " + (line+1);
+        row.append(hint);
+        if (matches.childElementCount === 60) break;
+    }
+    matches.firstChild?.classList.add("current");
+    if (!matches.childElementCount) matches.textContent = "No matches";
+}
+$("quick").onclick = async () => {
+    if (!project) return;
+    const session = ++jumpSession;
+    $("query").value = "";
+    $("jump").showModal();
+    $("query").focus();
+    targets = project.files.map((name,index) => ({name,index,line:0,type:"file-text"}));
+    showMatches();
+    for (const [index] of project.files.entries()) {
+        if (jumpSession !== session) return;
+        let text;
+        try {
+            text = files.get(index)?.doc.getValue() ?? await (await request("source","GET",undefined,index)).text();
+        } catch { continue; }
+        if (jumpSession !== session) return;
+        text.split("\n").forEach((row,line) => {
+            if (row.trimStart().startsWith("%")) return;
+            for (const section of row.matchAll(/\\(?:chapter|(?:sub)*section|label)\*?\{([^}]+)\}/g)) {
+                targets.push({index, line, name:section[1], type:"list-tree"});
+            }
+            const citation = row.match(/^\s*@\w+\s*\{\s*([^,]+)/);
+            if (citation) targets.push({
+                index, line, name:citation[1], type:"book-open"
+            });
+        });
+    }
+    if ($("jump").open) showMatches();
+};
+$("query").oninput = showMatches;
+$("query").onkeydown = event => {
+    const rows = $("matches").children;
+    if (!rows.length) return;
+    if (event.key === "Enter") return rows[choice].click();
+    if (!["ArrowDown","ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    rows[choice].classList.remove("current");
+    choice = (choice + (event.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length;
+    rows[choice].classList.add("current");
+    rows[choice].scrollIntoView({block:"nearest"});
+};
+
 function info(title, text) {
     dialog.querySelector("h2").textContent = title;
     $("details").textContent = text;
@@ -296,7 +522,7 @@ const actions = {
         button($("details"),"Redo",()=>{editor.redo();dialog.close();});
     },
     share: () => {
-        info("Share a copy","Download a copy to share. Your editor session is private.");
+        info("Export a copy","Download a copy to share. Your editor session is private.");
         button($("details"),"Download current source",actions.export);
         if (preview) button($("details"),"Download PDF",()=>$("download").click());
     }
@@ -343,7 +569,7 @@ for (const bar of document.querySelectorAll(".split")) {
         bar.setPointerCapture(e.pointerId);
         bar.onpointermove = event => {
             const x = event.clientX;
-            if (bar.id === "sideSplit") main.style.setProperty("--side",Math.max(190,Math.min(innerWidth*.4,x-40))+"px");
+            if (bar.id === "sideSplit") main.style.setProperty("--side",Math.max(190,Math.min(innerWidth*.4,x-48))+"px");
             else {
                 const width = x - $("editor").getBoundingClientRect().left;
                 main.style.setProperty("--ratio",Math.min(4,Math.max(.25,width/Math.max(1,innerWidth-x)))+"fr");
@@ -358,7 +584,7 @@ window.addEventListener("beforeunload", event => {
 window.addEventListener("keydown", event => {
     if (event.key === "Escape") $("popup").hidden = true;
     if (!event.metaKey && !event.ctrlKey) return;
-    const action = {s:actions.save,Enter:actions.compile,f:actions.search,b:actions.bold,i:actions.italic}[event.key];
+    const action = {k:()=>$("quick").click(),s:actions.save,Enter:actions.compile,f:actions.search,b:actions.bold,i:actions.italic}[event.key];
     if (action) {event.preventDefault(); action();}
 },true);
 try {
