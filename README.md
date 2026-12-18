@@ -228,6 +228,17 @@ Compilation and file availability require separate checks.
 cargo test -p texium-core --locked audit_local_dependency_graph -- --ignored --nocapture
 ```
 
+The package stress test generates a temporary local repository with cycles,
+installs packages concurrently into separate projects sharing one cache,
+and restores them with the repository disconnected. It also checks that
+simultaneous additions to one project preserve all direct dependencies.
+CI uses 32 packages. To run a larger trial locally, use the release binary.
+
+```sh
+cargo build --release --locked
+python3 tests/package_stress.py --texium target/release/texium --packages 512 --workers 3
+```
+
 For an offline end-to-end test, point the following command at an exported
 runtime. It imports into a temporary project, runs all three engines, checks
 the recorded input paths and verifies the runtime after compilation.

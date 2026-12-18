@@ -16,6 +16,11 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: cargo build --locked
+      - run: python tests/package_stress.py --texium target/debug/texium${{ runner.os == 'Windows' && '.exe' || '' }} --packages 32 --workers 3
 
   compatibility:
     runs-on: ubuntu-latest
