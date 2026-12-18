@@ -35,6 +35,9 @@ def build(command, directory, output):
     text = run(["pdftotext", str(pdf), "-"])
     if b"See Section 1" not in text or b"Leslie Lamport" not in text or b"[1]" not in text:
         raise SystemExit(f"Expected content and resolved references in {pdf}")
+    pages = text.rstrip(b"\f").split(b"\f")
+    if len(pages) != 2 or b"Revised" not in pages[1] or b"Leslie Lamport" not in pages[1]:
+        raise SystemExit(f"Missing second-page table or bibliography in {pdf}")
     rendered = run(["pdftoppm", "-r", "120", str(pdf)])
     if not rendered.startswith(b"P6"):
         raise SystemExit(f"Failed to render {pdf}")
