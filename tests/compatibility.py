@@ -14,10 +14,10 @@ ENGINES = {"pdflatex": "-pdf", "xelatex": "-pdfxe", "lualatex": "-pdflua"}
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "academic"
 
 
-def run(command, directory=None):
+def run(command, directory=None, *, env=None, timeout=120):
     process = subprocess.run(
         command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        check=False, timeout=120,
+        check=False, timeout=timeout, env=env,
     )
     if process.returncode:
         output = process.stdout.decode(errors="replace")
@@ -25,23 +25,45 @@ def run(command, directory=None):
     return process.stdout
 
 
+def direct_command(engine, output):
+    return [
+        "latexmk", "-norc", ENGINES[engine], "-interaction=nonstopmode",
+        "-halt-on-error", "-file-line-error", "-synctex=1",
+        "-latexoption=-no-shell-escape", f"-outdir={output}", "./main.tex",
+    ]
+
+
+def inspect_pdf(pdf):
+    if not pdf.is_file():
+        raise SystemExit(f"Missing PDF at {pdf}")
+    text = run(["pdftotext", str(pdf), "-"])
+    pages = text.rstrip(b"\f").split(b"\f")
+    hashes = []
+    with tempfile.TemporaryDirectory(prefix="texium-render-") as temp:
+        run(["pdftoppm", "-r", "120", str(pdf), str(Path(temp) / "page")])
+        images = sorted(Path(temp).glob("page-*.ppm"))
+        if len(images) != len(pages):
+            raise SystemExit(f"Rendered {len(images)} of {len(pages)} pages in {pdf}")
+        for image in images:
+            rendered = image.read_bytes()
+            if not rendered.startswith(b"P6"):
+                raise SystemExit(f"Invalid page rendering in {pdf}")
+            hashes.append(hashlib.sha256(rendered).digest())
+    return text, tuple(hashes)
+
+
 def build(command, directory, output):
     start = time.perf_counter()
     run(command, directory)
     elapsed = time.perf_counter() - start
     pdf = directory / output / "main.pdf"
-    if not pdf.is_file():
-        raise SystemExit(f"Missing PDF at {pdf}")
-    text = run(["pdftotext", str(pdf), "-"])
+    text, hashes = inspect_pdf(pdf)
     if b"See Section 1" not in text or b"Leslie Lamport" not in text or b"[1]" not in text:
         raise SystemExit(f"Expected content and resolved references in {pdf}")
     pages = text.rstrip(b"\f").split(b"\f")
     if len(pages) != 2 or b"Revised" not in pages[1] or b"Leslie Lamport" not in pages[1]:
         raise SystemExit(f"Missing second-page table or bibliography in {pdf}")
-    rendered = run(["pdftoppm", "-r", "120", str(pdf)])
-    if not rendered.startswith(b"P6"):
-        raise SystemExit(f"Failed to render {pdf}")
-    return elapsed, (text, hashlib.sha256(rendered).digest())
+    return elapsed, (text, hashes)
 
 
 def compare(texium, engine, runs):
@@ -55,11 +77,7 @@ def compare(texium, engine, runs):
             for project in projects:
                 shutil.copytree(FIXTURE, project, ignore=shutil.ignore_patterns(".texium"))
             output = Path(".texium") / "build" / engine
-            baseline = [
-                "latexmk", "-norc", ENGINES[engine], "-interaction=nonstopmode",
-                "-halt-on-error", "-file-line-error", "-synctex=1",
-                "-latexoption=-no-shell-escape", f"-outdir={output}", "./main.tex",
-            ]
+            baseline = direct_command(engine, output)
             commands = [baseline, [str(texium), "build", "--engine", engine]]
             previous = None
             for scenario, samples in timings.items():
