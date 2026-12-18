@@ -126,6 +126,34 @@ impl Build {
 
     pub fn run(&self, mode: BuildMode) -> Result<(), BuildError> {
         let _output_lock = lock_output(&self.root.join(&self.output))?;
+        if mode != BuildMode::Once
+            || !crate::packages::prepare_build(&self.root).map_err(BuildError::Packages)?
+        {
+            return self.run_once(mode);
+        }
+        let log = self.pdf.with_extension("log");
+        let mut attempted = std::collections::BTreeSet::new();
+        let modified = || fs::metadata(&log).and_then(|m| m.modified()).ok();
+        loop {
+            let before = modified();
+            let result = self.run_once(mode);
+            if !matches!(result, Err(BuildError::Failed(_)))
+                || attempted.len() >= 16
+                || modified() == before
+            {
+                return result;
+            }
+            let Some(file) = missing_input(&log) else {
+                return result;
+            };
+            if !attempted.insert(file.clone()) {
+                return result;
+            }
+            crate::packages::install_missing(&self.root, &file).map_err(BuildError::Packages)?;
+        }
+    }
+
+    fn run_once(&self, mode: BuildMode) -> Result<(), BuildError> {
         let environment =
             crate::packages::Environment::load(&self.root).map_err(BuildError::Packages)?;
         // latexmk tracks the old files, but cannot see a change in search order.
@@ -181,6 +209,21 @@ impl Build {
         }
         Ok(())
     }
+}
+
+fn missing_input(log: &Path) -> Option<String> {
+    let bytes = fs::read(log).ok()?;
+    String::from_utf8_lossy(&bytes).lines().find_map(|line| {
+        let (_, rest) = line.split_once("LaTeX Error: File `")?;
+        let file = rest.strip_suffix("' not found.")?;
+        let (stem, extension) = file.rsplit_once('.')?;
+        (matches!(extension, "sty" | "cls")
+            && !stem.is_empty()
+            && stem
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b)))
+        .then(|| file.to_owned())
+    })
 }
 
 fn lock_output(output: &Path) -> Result<fs::File, BuildError> {

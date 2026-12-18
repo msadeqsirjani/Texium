@@ -203,6 +203,36 @@ impl Resolution {
 
 /// Add a direct requirement while preserving existing pins, or refresh all pins on update.
 pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
+    resolve_request(root, add.map(Request::Package))
+}
+
+enum Request<'a> {
+    Package(&'a str),
+    File(&'a str),
+    Initialize,
+}
+
+pub(crate) fn prepare_build(root: &Path) -> Result<bool> {
+    if !root.join(MANIFEST).try_exists()? {
+        return Ok(false);
+    }
+    let enabled = manifest(root)?
+        .get("auto_install")
+        .map(|item| item.as_bool().context("auto_install must be a boolean"))
+        .transpose()?
+        .unwrap_or(false);
+    if enabled && !root.join(LOCK).try_exists()? {
+        resolve_request(root, Some(Request::Initialize))?;
+    }
+    Ok(enabled)
+}
+
+pub(crate) fn install_missing(root: &Path, file: &str) -> Result<()> {
+    resolve_request(root, Some(Request::File(file)))?;
+    Ok(())
+}
+
+fn resolve_request(root: &Path, request: Option<Request<'_>>) -> Result<Resolution> {
     let state = root.join(".texium");
     fs::create_dir_all(&state)?;
     let guard = fs::File::options()
@@ -213,7 +243,7 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
     guard.lock()?;
     let exists = root.join(MANIFEST).try_exists()?;
     ensure!(
-        exists || add.is_some(),
+        exists || matches!(request, Some(Request::Package(_))),
         "no Texium.toml; run texium add PACKAGE"
     );
     let mut document = if exists {
@@ -223,6 +253,25 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
     };
     let original = document.to_string();
     let mut names = direct(&document)?;
+    let url = repository_url(&document)?;
+    let mut repository = None;
+    let owner;
+    let add = match request {
+        Some(Request::Package(name)) => Some(name),
+        Some(Request::File(file)) => {
+            let locked = Resolution::from_manifest(root, &document)?;
+            owner = Repository::open(&mut repository, url.as_deref(), root)?.owner(file)?;
+            ensure!(
+                !locked.packages.contains_key(&owner),
+                "{owner} already pinned but {file} is missing"
+            );
+            Some(owner.as_str())
+        }
+        Some(Request::Initialize) if root.join(LOCK).try_exists()? => {
+            return Resolution::from_manifest(root, &document)
+        }
+        _ => None,
+    };
     let mut changed = false;
     if let Some(name) = add {
         ensure!(valid_name(name), "invalid package name {name:?}");
@@ -237,7 +286,6 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
                 .push(name);
         }
     }
-    let url = repository_url(&document)?;
     let mut locked = if add.is_some() && root.join(LOCK).try_exists()? {
         let old = Resolution::read(root)?;
         ensure!(
@@ -254,7 +302,6 @@ pub fn resolve(root: &Path, add: Option<&str>) -> Result<Resolution> {
         direct: names.clone(),
         packages: BTreeMap::new(),
     };
-    let mut repository = None;
     while let Some(name) = names.pop_first() {
         if result.packages.contains_key(&name) {
             continue;

@@ -112,6 +112,20 @@ cached inputs and the usual TeX search path. Engines, fonts, and other
 resources come from the selected toolchain. Build and watch verify packages
 at startup. Restart watch after changing package requirements.
 
+### Automatic installation
+
+Set `auto_install = true` in a trusted project's `Texium.toml` to let
+`texium build` initialize a missing package lock and retry when LaTeX
+reports a missing `.sty` or `.cls` file. Texium looks up the exact filename
+in the selected repository, adds its unique owner to the manifest and
+preserves existing pins. A build can add up to 16 packages directly.
+Review the manifest and lockfile changes before committing. Installed
+packages remain pinned even if a later compile step fails.
+
+Automatic installation defaults to off. Ambiguous matches require
+`texium add PACKAGE`. Watch and legacy commands use the existing lock.
+Run a one-shot build before starting watch to resolve missing inputs.
+
 ### HTTPS repositories and offline builds
 
 To use a TeX Live network mirror, put its HTTPS root in `Texium.toml`.

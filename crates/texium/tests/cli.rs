@@ -289,3 +289,56 @@ fn offline_update_preserves_pins_and_rejects_insecure_sources() {
         assert_eq!(fs::read_to_string(&manifest).unwrap(), document);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn auto_install_uses_file_owner_and_retries_only_when_enabled() {
+    use std::os::unix::fs::PermissionsExt;
+    let project = Project::new();
+    let root = &project.0;
+    texium_core::init(root).unwrap();
+    fs::create_dir(root.join("tlpkg")).unwrap();
+    let input = "texmf-dist/tex/latex/bundle/example.sty";
+    fs::create_dir_all(root.join(input).parent().unwrap()).unwrap();
+    fs::write(root.join(input), "example").unwrap();
+    fs::write(
+        root.join("tlpkg/texlive.tlpdb"),
+        format!("name bundle\ncategory Package\nrevision 1\nrunfiles size=1\n {input}\n"),
+    )
+    .unwrap();
+    let driver = root.join("latexmk");
+    fs::write(
+        &driver,
+        r#"#!/bin/sh
+out=.texium/build/pdflatex/main
+case "$TEXINPUTS" in
+  */texmf-dist/tex/latex//*) echo success > "$out.pdf" ;;
+  *) echo "LaTeX Error: File \`example.sty' not found." > "$out.log"; exit 12 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(driver, fs::Permissions::from_mode(0o700)).unwrap();
+    let build = || {
+        project
+            .cli()
+            .env("TEXIUM_TEXLIVE_ROOT", root)
+            .arg("build")
+            .output()
+            .unwrap()
+    };
+    assert!(!build().status.success());
+    assert!(!root.join("Texium.lock").exists());
+    fs::write(root.join("Texium.toml"), "auto_install = true\n").unwrap();
+    let result = build();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(fs::read_to_string(root.join("Texium.toml"))
+        .unwrap()
+        .contains("\"bundle\""));
+    fs::remove_file(root.join("tlpkg/texlive.tlpdb")).unwrap();
+    assert!(build().status.success());
+}

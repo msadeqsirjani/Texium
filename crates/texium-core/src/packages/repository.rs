@@ -115,6 +115,23 @@ impl Repository {
         Ok(Self { source, entries })
     }
 
+    pub fn owner(&self, file: &str) -> Result<String> {
+        let suffix = format!("/{file}");
+        let mut owners = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.files.iter().any(|path| path.ends_with(&suffix)))
+            .map(|(name, _)| name);
+        let owner = owners
+            .next()
+            .with_context(|| format!("no package provides {file}"))?;
+        ensure!(
+            owners.next().is_none(),
+            "multiple packages provide {file}, use texium add"
+        );
+        Ok(owner.clone())
+    }
+
     pub fn get(&self, name: &str) -> Result<&Entry> {
         let entry = self.entries.get(name).with_context(|| {
             format!("package {name:?} is missing from the selected TeX Live repository")
