@@ -8,8 +8,8 @@ The XZ reader uses `lzma-sys`. Include the linked liblzma build in release
 dependency reviews.
 The local editor uses Axum and Tokio (MIT) for HTTP and asynchronous
 execution. It uses getrandom (MIT OR Apache-2.0) for session keys and
-reuses sha2 and tempfile for revision checks and staged writes. The browser
-supplies the PDF viewer. Include the server dependencies in CLI inventories.
+reuses sha2 and tempfile for revision checks and staged writes. The CLI embeds CodeMirror 5.65.18, PDF.js 4.10.38 and
+selected Lucide 0.468.0 icons. Their licenses are in `crates/texium/src/web/vendor/`. Include the server dependencies in CLI inventories.
 The locked transitive graph includes `unicode-ident`, which also declares
 Unicode-3.0. Cargo publishing is disabled while Texium's project license
 is being decided. The project cache contains local copies of TeX inputs
@@ -36,8 +36,8 @@ and `texium doctor` to identify local engine versions.
 | Tectonic | Potential engine or resource-management integration. The repository license is MIT. Review dependencies, native components, and any resource bundle separately for the pinned artifact. [Tectonic license](https://github.com/tectonic-typesetting/tectonic/blob/master/LICENSE) |
 | Overleaf Community Edition | Potential web and collaboration foundation under AGPL v3. Review the planned integration and corresponding-source obligations before adapting code. [Overleaf license](https://github.com/overleaf/overleaf/blob/main/LICENSE) |
 | TexLab | Candidate language server for Studio, under GPL v3. Review the selected release and packaging model before shipping it. [TexLab license](https://github.com/latex-lsp/texlab/blob/master/LICENSE) |
-| CodeMirror | Browser editor candidate. The view package is MIT. Check the selected editor packages and extensions individually. [CodeMirror view license](https://github.com/codemirror/view/blob/main/LICENSE) |
-| PDF.js | Browser PDF viewer candidate under Apache-2.0. [PDF.js repository](https://github.com/mozilla/pdf.js#license) |
+| CodeMirror | Local source editor. The view package is MIT. Check the selected editor packages and extensions individually. [CodeMirror view license](https://github.com/codemirror/view/blob/main/LICENSE) |
+| PDF.js | Local PDF viewer under Apache-2.0. [PDF.js repository](https://github.com/mozilla/pdf.js#license) |
 | Yrs and Yjs | Synchronization candidates. Both publish MIT licenses. [Yrs license](https://github.com/y-crdt/y-crdt/blob/main/LICENSE) and [Yjs license](https://github.com/yjs/docs/blob/main/license.md) |
 | Axum and Tokio | Rust web services and async runtime candidates under MIT. [Axum license](https://github.com/tokio-rs/axum#license) and [Tokio license](https://github.com/tokio-rs/tokio#license) |
 | Tauri | Studio shell candidate. Upstream identifies MIT or MIT/Apache-2.0 depending on the component. [Tauri license section](https://github.com/tauri-apps/tauri#license) |
