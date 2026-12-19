@@ -1,9 +1,7 @@
 import {review} from "../review/review";
 import {renderMenu} from "../ui/menus";
-import {commandDialog} from "../ui/commands";
 import {figures} from "../editor/media";
 import {editEquation} from "../editor/equation";
-import {SourceEditor} from "../editor/source";
 import {formattedGroups,listSource} from "../editor/format";
 import {completion} from "../editor/completion";
 import {renderFiles} from "../files/files";
@@ -12,63 +10,16 @@ import {dialogs} from "../ui/panels";
 import {workspace} from "./workspace.js";
 import {search} from "./search.js";
 import {changes, highlight} from "./compare.js";
+import {$, main, mobile, key, projectId, icon, editor, files, state, request, dirty, dialog} from "./context.js";
 
 import { getDocument, GlobalWorkerOptions } from "../../vendor/pdf.min.mjs";
 import pdfWorker from "../../vendor/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
-const $ = id => document.getElementById(id);
-const main = document.querySelector("main");
 
-const mobile = matchMedia("(max-width: 840px)");
-let desktopClosed = false;
-mobile.onchange = event => {
-    if (event.matches) desktopClosed = main.classList.contains("closed");
-    main.classList.toggle("closed", event.matches || desktopClosed);
-};
-const key = location.hash.slice(1) || sessionStorage.getItem("session");
-if (key) sessionStorage.setItem("session", key);
-const projectId = new URLSearchParams(location.search).get("project") || "root";
-history.replaceState(null, "", location.pathname+location.search);
-
-function icon(name) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    const use = document.createElementNS(svg.namespaceURI, "use");
-    use.setAttribute("href", "#icon-" + name);
-    svg.append(use);
-    return svg;
-}
-// Rail tabs carry both variants: the open tab shows the filled icon, others the outline.
-document.querySelectorAll("[data-icon]").forEach(node => {
-    if (!node.closest(".rail")) return node.prepend(icon(node.dataset.icon));
-    const filled = icon(node.dataset.icon), outline = icon(node.dataset.icon + "-outline");
-    filled.classList.add("fillIcon");
-    outline.classList.add("lineIcon");
-    node.prepend(filled, outline);
-});
-
-const editor = new SourceEditor($("surface"));
-let project, panels, finder, suggestions, active = 0, busy = false, preview;
-const files = new Map();
-
-async function request(route, method = "GET", body, index = 0, buildId, revision) {
-    const headers = { Authorization: "Bearer " + key, "X-Texium-Project":projectId, "X-Texium-File": index };
-    if (project) headers["X-Texium-Tree"] = project.generation;
-    if (buildId) headers["X-Texium-Build"] = buildId;
-    if (method !== "GET" && route !== "preferences" && !route.startsWith("projects/")) headers["If-Match"] = revision ?? files.get(index).revision;
-    const response = await fetch("/api/" + route, {method, headers, body});
-    if (response.status === 403 && method === "GET") throw Error("Open the private URL printed by texium serve.");
-    if (!response.ok) {
-        const error = Error(await response.text() || response.statusText);
-        error.response = response;
-        throw error;
-    }
-    return response;
-}
-
-figures.assets=()=>project.assets;
+figures.assets=()=>state.project.assets;
 figures.draw=async (file,canvas)=>{
-    const index=project.assets.indexOf(file);
+    const index=state.project.assets.indexOf(file);
     if(index<0)throw Error("Missing figure");
     const blob=await (await request("figure/"+index)).blob();
     const canvasContext=canvas.getContext("2d");
@@ -102,11 +53,11 @@ $("closeMessage").onclick = () => message("");
 function report(error) {
     message(error.message, true);
     const match = error.message.match(/(?:^|\n)(.+?\.tex):(\d+):/);
-    if (!match || !project) return;
+    if (!match || !state.project) return;
     const path = match[1].replaceAll("\\", "/");
-    const index = project.files.findIndex(file => path === file || path.endsWith("/" + file.replaceAll("\\","/")));
+    const index = state.project.files.findIndex(file => path === file || path.endsWith("/" + file.replaceAll("\\","/")));
     if (index < 0) return;
-    button($("messageBody"), "Go to " + project.files[index] + " · line " + match[2], () => {
+    button($("messageBody"), "Go to " + state.project.files[index] + " · line " + match[2], () => {
         goTo(index, Number(match[2])-1).catch(report);
     });
 }
@@ -119,7 +70,7 @@ function annotate(log) {
         const match = line.match(/^(.+?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
         if (!match) continue;
         const path = match[1].replace(/^\.\//, "").replaceAll("\\", "/");
-        const file = project.files.find(name => path === name || path.endsWith("/" + name));
+        const file = state.project.files.find(name => path === name || path.endsWith("/" + name));
         if (!file) continue;
         if (!buildIssues.has(file)) buildIssues.set(file, []);
         buildIssues.get(file).push({line: Number(match[2]), message: match[3], severity: "error"});
@@ -128,18 +79,18 @@ function annotate(log) {
 }
 // Code check reads LaTeX documents only. Bibliographies, classes and packages use other rules.
 editor.checkable = buffer => {
-    for (const [index, file] of files) if (file.doc === buffer) return project.files[index].endsWith(".tex");
+    for (const [index, file] of files) if (file.doc === buffer) return state.project.files[index].endsWith(".tex");
     return false;
 };
 editor.issues = buffer => {
-    for (const [index, file] of files) if (file.doc === buffer) return buildIssues.get(project.files[index]) ?? [];
+    for (const [index, file] of files) if (file.doc === buffer) return buildIssues.get(state.project.files[index]) ?? [];
     return [];
 };
 
 async function clearCache() {
-    if (busy) throw Error("Wait for the current operation to finish.");
+    if (state.busy) throw Error("Wait for the current operation to finish.");
     await request("output", "DELETE");
-    syncId = null;
+    state.syncId = null;
     message("Cached files cleared. The next build starts from scratch.");
     result("Cached files cleared", "pending");
 }
@@ -172,25 +123,22 @@ function result(text, kind) {
     $("result").dataset.kind = kind;
 }
 
-let liveTimer;
-let live = false, delay = 1200;
-let editNumber = 0;
 function schedule() {
-    clearTimeout(liveTimer);
-    if (live && !busy) liveTimer = setTimeout(() => run(true), delay);
+    clearTimeout(state.liveTimer);
+    if (state.live && !state.busy) state.liveTimer = setTimeout(() => run(true), state.delay);
 }
 function settingsChanged(settings, id) {
-    live = settings.automatic;
-    delay = Number(settings.delay);
-    $("live").setAttribute("aria-pressed", String(live));
+    state.live = settings.automatic;
+    state.delay = Number(settings.delay);
+    $("live").setAttribute("aria-pressed", String(state.live));
     if (["initial","sizing","preview"].includes(id)) setZoom(settings.sizing);
     if (["engine","compiler","mainFile","compileMode","stopOnError"].includes(id)) {
-        editNumber++;
+        state.editNumber++;
         result("Compiler changed", "pending");
     }
     if (["automatic","delay","engine","compiler","mainFile","compileMode","stopOnError"].includes(id) &&
         (dirty() || $("result").dataset.kind === "pending")) schedule();
-    if (!live) clearTimeout(liveTimer);
+    if (!state.live) clearTimeout(state.liveTimer);
 }
 
 async function buildData(response) {
@@ -210,18 +158,14 @@ function button(parent, text, action) {
     parent.append(node);
     return node;
 }
-function dirty() {
-    return [...files.values()].some(file => !file.doc.isClean(file.generation));
-}
-let running;
 async function stopBuild() {
-    const job = running;
+    const job = state.running;
     if (!job || job.stopping) return;
     job.stopping = true;
     status();
     try {
         // The stop request can arrive before the build has registered.
-        for (let attempt = 0; running === job; attempt++) {
+        for (let attempt = 0; state.running === job; attempt++) {
             try {
                 await request("build/"+job.id, "DELETE");
                 return;
@@ -231,7 +175,7 @@ async function stopBuild() {
             }
         }
     } catch (error) {
-        if (running !== job) return;
+        if (state.running !== job) return;
         job.stopping = false;
         status();
         report(error);
@@ -243,10 +187,10 @@ function status() {
         node.dataset.dirty = String(!!file && !file.doc.isClean(file.generation));
     }
     $("state").textContent = dirty() ? "Unsaved changes" : "Saved";
-    $("save").disabled = busy || !dirty();
-    $("compare").disabled = !previous || (busy && !comparing);
-    $("compile").disabled = running ? running.stopping : busy || !files.has(0);
-    $("compile").textContent = running ? (running.stopping ? "Stopping…" : "Stop") : busy ? "Working…" : "Recompile";
+    $("save").disabled = state.busy || !dirty();
+    $("compare").disabled = !state.previous || (state.busy && !state.comparing);
+    $("compile").disabled = state.running ? state.running.stopping : state.busy || !files.has(0);
+    $("compile").textContent = state.running ? (state.running.stopping ? "Stopping…" : "Stop") : state.busy ? "Working…" : "Recompile";
 }
 function outline() {
     $("outline").replaceChildren();
@@ -266,7 +210,7 @@ function cursor() {
     const {line, ch} = editor.getCursor();
     const heading = editor.getLine(line).match(/^\s*\\(section|subsection|subsubsection|paragraph|subparagraph)\*?\{/);
     $("styleLabel").textContent = heading ? heading[1][0].toUpperCase()+heading[1].slice(1) : "Normal text";
-    if(project){
+    if(state.project){
         const headings=[...$("outline").querySelectorAll("button")].filter(b=>Number(b.dataset.line)<=line);
         const section=headings.at(-1)?.textContent;
         $("crumbSection").textContent=section?"›  "+section:"";
@@ -286,7 +230,7 @@ editor.on("cursorActivity", cursor);
 let refreshTimer;
 editor.on("changes", () => {
     status();
-    editNumber++;
+    state.editNumber++;
     result("Preview needs a build", "pending");
     schedule();
     clearTimeout(refreshTimer);
@@ -308,22 +252,22 @@ async function openFile(index) {
         item.firstElementChild.setAttribute("aria-pressed",String(item===tab));
     }
     tab.scrollIntoView({block:"nearest",inline:"nearest"});
-    active = index;
+    state.active = index;
     editor.open(files.get(index).doc);
     markReviews();
-    $("filename").textContent = project.files[index];
+    $("filename").textContent = state.project.files[index];
     document.querySelectorAll("#tree button[data-index]").forEach(b => b.classList.toggle("selected", +b.dataset.index === index));
     if (innerWidth <= 840) main.classList.add("closed");
     outline();
     cursor();
     status();
-    finder?.switched();
+    state.finder?.switched();
     return true;
 }
 function addTab(index) {
     const existing=$("tabs").querySelector('[data-index="'+index+'"]');
     if(existing)return existing.parentElement;
-    const path=project.files[index];
+    const path=state.project.files[index];
     const group=document.createElement("div");
     group.className="fileTab";
     const tab=button(group,path.split(/[\\/]/).pop(),()=>openFile(index).catch(report));
@@ -343,31 +287,31 @@ function addTab(index) {
 }
 function closeTab(index,group){
     const file=files.get(index);
-    if(!file || busy)return;
-    if(!file.doc.isClean(file.generation))return report(Error("Save "+project.files[index]+" before closing its tab."));
+    if(!file || state.busy)return;
+    if(!file.doc.isClean(file.generation))return report(Error("Save "+state.project.files[index]+" before closing its tab."));
     const next=group.nextElementSibling??group.previousElementSibling;
     if(!next)return;
     file.closed=true;
     group.remove();
-    if(index===active)openFile(Number(next.firstElementChild.dataset.index)).catch(report);
+    if(index===state.active)openFile(Number(next.firstElementChild.dataset.index)).catch(report);
     else editor.focus();
 }
 function tree() {
-    renderFiles({project,popup,open:index=>openFile(index).catch(report),change:changeFile,report});
+    renderFiles({project:state.project,popup,open:index=>openFile(index).catch(report),change:changeFile,report});
 }
 
 async function changeFile(action, item, target, upload) {
-    if (busy) throw Error("Wait for the current operation to finish.");
+    if (state.busy) throw Error("Wait for the current operation to finish.");
     const path = ["move","remove"].includes(action) ? item : target;
     if (path.split("/").some(part => !part || part.startsWith(".") || part.includes("\\"))) {
         throw Error("Enter a project path without hidden files or empty segments.");
     }
     const method = {create:"PUT",upload:"PUT",folder:"POST",move:"PATCH",remove:"DELETE"}[action];
-    const headers = {Authorization:"Bearer "+key, "X-Texium-Project":projectId, "X-Texium-Tree":project.generation};
-    const index = project.files.indexOf(item);
+    const headers = {Authorization:"Bearer "+key, "X-Texium-Project":projectId, "X-Texium-Tree":state.project.generation};
+    const index = state.project.files.indexOf(item);
     const file = files.get(index);
-    busy = true;
-    clearTimeout(liveTimer);
+    state.busy = true;
+    clearTimeout(state.liveTimer);
     status();
     try {
         if (action === "remove" && index >= 0) {
@@ -380,22 +324,22 @@ async function changeFile(action, item, target, upload) {
         const next = await response.json();
         // Rebind existing CodeMirror documents, including unsaved edits and undo history.
         const positions = new Map(next.files.map((name,i)=>[name,i]));
-        const remap = project.files.map(name=>{
+        const remap = state.project.files.map(name=>{
             if (action==="move" && (name===item || name.startsWith(item+"/"))) name=target+name.slice(item.length);
             return positions.get(name);
         });
         const previous = [...files];
-        const selected = remap[active] ?? 0;
+        const selected = remap[state.active] ?? 0;
         opening++;
         files.clear();
         $("tabs").replaceChildren();
         for (const [i,doc] of previous) {
             if (remap[i] !== undefined) files.set(remap[i],doc);
         }
-        Object.assign(project,next);
-        if (action === "move" || action === "remove") panels.moveMain(item, action === "move" ? target : "");
-        syncId = null;
-        editNumber++;
+        Object.assign(state.project,next);
+        if (action === "move" || action === "remove") state.panels.moveMain(item, action === "move" ? target : "");
+        state.syncId = null;
+        state.editNumber++;
         result("Preview needs a build","pending");
         message("");
         tree();
@@ -404,24 +348,24 @@ async function changeFile(action, item, target, upload) {
         await openFile(selected);
         if (destination !== undefined) await openFile(destination).catch(report);
     } finally {
-        busy = false;
+        state.busy = false;
         status();
         if (dirty()) schedule();
     }
 }
 
 async function run(build) {
-    if (busy || !files.has(0)) return;
-    clearTimeout(liveTimer);
+    if (state.busy || !files.has(0)) return;
+    clearTimeout(state.liveTimer);
     const started = performance.now();
-    const snapshotNumber = editNumber;
+    const snapshotNumber = state.editNumber;
     let submitted = false;
     if (build) {
         result("Compiling…", "pending");
         $("viewer").classList.add("building");
         $("duration").textContent = "";
     }
-    busy = true;
+    state.busy = true;
     status();
     try {
         for (const [index, file] of files) {
@@ -434,37 +378,37 @@ async function run(build) {
         message("Saved");
         if (build) {
             submitted = true;
-            running = {id: crypto.randomUUID(), stopping:false};
+            state.running = {id: crypto.randomUUID(), stopping:false};
             status();
-            const response = await request("build", "POST", $("engine").value, 0, running.id);
-            running = null;
+            const response = await request("build", "POST", $("engine").value, 0, state.running.id);
+            state.running = null;
             status();
             const [blob, data] = await Promise.all([response.blob(), buildData(response)]);
             const next = await getDocument({data: await blob.arrayBuffer(), isEvalSupported:false}).promise;
-            if (preview) URL.revokeObjectURL(preview);
-            preview = URL.createObjectURL(blob);
-            $("download").href = preview;
+            if (state.preview) URL.revokeObjectURL(state.preview);
+            state.preview = URL.createObjectURL(blob);
+            $("download").href = state.preview;
             $("download").hidden = false;
-            const expired = previous;
-            previous = pdf;
-            comparing = false;
-            reviewId++;
+            const expired = state.previous;
+            state.previous = state.pdf;
+            state.comparing = false;
+            state.reviewId++;
             $("compare").disabled = true;
-            $("compare").title = previous ? "Compare with the previous successful build" : "Compile a change to enable comparison";
+            $("compare").title = state.previous ? "Compare with the previous successful build" : "Compile a change to enable comparison";
             $("compare").setAttribute("aria-pressed", "false");
             $("review").hidden = true;
-            pdf = next;
-            syncId = response.headers.get("x-texium-report");
-            syncEdit = snapshotNumber;
-            $("pages").textContent = "/ " + pdf.numPages;
+            state.pdf = next;
+            state.syncId = response.headers.get("x-texium-report");
+            state.syncEdit = snapshotNumber;
+            $("pages").textContent = "/ " + state.pdf.numPages;
             await render();
             expired?.destroy();
             $("duration").textContent = ((performance.now()-started)/1000).toFixed(1) + " s";
             const partial = response.headers.get("x-texium-partial");
             if (partial) result("PDF has errors", "error");
-            else if (snapshotNumber === editNumber) result("PDF up to date", "ok");
+            else if (snapshotNumber === state.editNumber) result("PDF up to date", "ok");
             else result("Preview needs a build", "pending");
-            panels.record(data, pdf.numPages, blob.size);
+            state.panels.record(data, state.pdf.numPages, blob.size);
             annotate(data?.log);
             message(partial ? "LaTeX reported errors. The PDF may be incomplete." : "Compilation succeeded.", !!partial);
         }
@@ -475,7 +419,7 @@ async function run(build) {
         }
         if (submitted) {
             const data = await buildData(error.response);
-            panels.record(data, 0, 0, error.message);
+            state.panels.record(data, 0, 0, error.message);
             annotate(data?.log);
         }
         result(submitted ? "Build failed" : "Save failed", "error");
@@ -484,16 +428,16 @@ async function run(build) {
         else report(error);
     } finally {
         $("viewer").classList.remove("building");
-        const stopped = running?.stopping;
-        running = null;
-        busy = false;
+        const stopped = state.running?.stopping;
+        state.running = null;
+        state.busy = false;
         status();
-        if (!stopped && (snapshotNumber !== editNumber || (!build && $("result").dataset.kind === "pending"))) schedule();
+        if (!stopped && (snapshotNumber !== state.editNumber || (!build && $("result").dataset.kind === "pending"))) schedule();
     }
 }
 
-let pdf, previous, zoom = 0, fitPage = false, fitHeight=false, rendering = 0;
-let comparing = false, reviewId = 0, versionView = "diff";
+let fitHeight=false, rendering = 0;
+let versionView = "diff";
 function selectVersion(view) {
     versionView = view;
     $("review").classList.toggle("single", view !== "diff");
@@ -508,24 +452,24 @@ for (const node of $("versions").children) {
     };
 }
 function pageCount() {
-    return comparing ? Math.max(previous.numPages, pdf.numPages) : pdf.numPages;
+    return state.comparing ? Math.max(state.previous.numPages, state.pdf.numPages) : state.pdf.numPages;
 }
 $("closeReview").onclick = () => $("compare").click();
 $("compare").onclick = async () => {
-    if (!previous || (busy && !comparing)) return;
-    const id = ++reviewId;
-    comparing = !comparing;
+    if (!state.previous || (state.busy && !state.comparing)) return;
+    const id = ++state.reviewId;
+    state.comparing = !state.comparing;
     status();
     selectVersion("diff");
-    $("compare").setAttribute("aria-pressed", String(comparing));
-    $("review").hidden = !comparing;
+    $("compare").setAttribute("aria-pressed", String(state.comparing));
+    $("review").hidden = !state.comparing;
     $("changes").disabled = true;
     $("changes").textContent = "Checking pages…";
     render().catch(report);
-    if (!comparing) return;
+    if (!state.comparing) return;
     try {
-        const numbers = await changes(previous, pdf, () => reviewId === id);
-        if (reviewId !== id) return;
+        const numbers = await changes(state.previous, state.pdf, () => state.reviewId === id);
+        if (state.reviewId !== id) return;
         $("changes").disabled = !numbers.length;
         if (!numbers.length) {
             $("changes").textContent = "No visible changes";
@@ -541,30 +485,30 @@ $("compare").onclick = async () => {
         $("changes").onclick = show;
         show();
     } catch (error) {
-        if (reviewId === id) report(error);
+        if (state.reviewId === id) report(error);
     }
 };
 
 const viewer = $("pdf");
-let syncId, syncEdit, clearSpot;
+let clearSpot;
 function checkPreview() {
-    if (busy) throw Error("Wait for the build or save to finish.");
-    if (comparing) throw Error("Close Compare to navigate the current PDF.");
-    if (!pdf || !syncId || syncEdit !== editNumber) throw Error("Compile to update source locations.");
+    if (state.busy) throw Error("Wait for the build or save to finish.");
+    if (state.comparing) throw Error("Close Compare to navigate the current PDF.");
+    if (!state.pdf || !state.syncId || state.syncEdit !== state.editNumber) throw Error("Compile to update source locations.");
 }
 async function syncLocation(route) {
     checkPreview();
-    const id = syncId;
-    const target = await (await request("sync/"+id+"/"+route, "GET", undefined, active)).json();
+    const id = state.syncId;
+    const target = await (await request("sync/"+id+"/"+route, "GET", undefined, state.active)).json();
     checkPreview();
-    if (id !== syncId) throw Error("The preview changed. Try again.");
+    if (id !== state.syncId) throw Error("The preview changed. Try again.");
     message("");
     return target;
 }
 async function showPDF() {
     const hit = await syncLocation("view/"+(editor.getCursor().line+1));
     if (main.classList.contains("solo") || main.classList.contains("focusMode") || !$("report").hidden) {
-        panels.logs(false);
+        state.panels.logs(false);
         await render();
     }
     const canvas = viewer.children[hit.page-1];
@@ -592,9 +536,9 @@ async function showSource(event) {
 }
 viewer.ondblclick = event => {if(!document.fullscreenElement)showSource(event).catch(report);};
 async function present(){
-    if(!pdf)return;
+    if(!state.pdf)return;
     if(main.classList.contains("solo")||main.classList.contains("focusMode"))layout("split");
-    panels.logs(false);
+    state.panels.logs(false);
     await viewer.requestFullscreen();
     viewer.focus();
 }
@@ -608,11 +552,11 @@ viewer.addEventListener("keydown",event=>{
     }
 });
 async function render() {
-    if (!pdf || !viewer.clientWidth) return;
+    if (!state.pdf || !viewer.clientWidth) return;
     const version = ++rendering;
-    const documentView = comparing && versionView === "before" ? previous : pdf;
-    const alternate = documentView === previous ? pdf : previous;
-    const overlay = comparing && versionView === "diff";
+    const documentView = state.comparing && versionView === "before" ? state.previous : state.pdf;
+    const alternate = documentView === state.previous ? state.pdf : state.previous;
+    const overlay = state.comparing && versionView === "diff";
     const ratio = viewer.scrollTop / viewer.scrollHeight;
     const pages = [];
     const count = pageCount();
@@ -622,7 +566,7 @@ async function render() {
         if (version !== rendering) return;
         const fit = (viewer.clientWidth - 32) / page.getViewport({scale:1}).width;
         const heightFit = Math.max(1,viewer.clientHeight-36) / page.getViewport({scale:1}).height;
-        const scale = zoom || (fitHeight?heightFit:fitPage ? Math.min(fit,heightFit) : fit);
+        const scale = state.zoom || (fitHeight?heightFit:state.fitPage ? Math.min(fit,heightFit) : fit);
         const viewport = page.getViewport({scale});
         const canvas = document.createElement("canvas");
         canvas.style.width = viewport.width + "px";
@@ -645,7 +589,7 @@ async function render() {
             canvas.width = viewport.width * dpr;
             canvas.height = viewport.height * dpr;
             if (overlay) {
-                await highlight(canvas, previous, pdf, i+1, viewport.scale*dpr);
+                await highlight(canvas, state.previous, state.pdf, i+1, viewport.scale*dpr);
                 return;
             }
             if (i >= documentView.numPages) {
@@ -674,14 +618,14 @@ const observer = new IntersectionObserver(entries => {
     }
 }, {root:viewer, rootMargin:"400px"});
 function updatePage() {
-    if (!pdf || document.activeElement === $("page")) return;
+    if (!state.pdf || document.activeElement === $("page")) return;
     const middle = viewer.getBoundingClientRect().top + viewer.clientHeight / 2;
     const index = [...viewer.children].findIndex(c => c.getBoundingClientRect().bottom > middle);
     $("page").value = index < 0 ? pageCount() : index + 1;
 }
 viewer.onscroll = updatePage;
 function jump(delta) {
-    if (!pdf) return;
+    if (!state.pdf) return;
     const n = Math.max(1,Math.min(pageCount(), (parseInt($("page").value,10)||1) + delta));
     $("page").value = n;
     viewer.children[n-1]?.scrollIntoView({block:"start"});
@@ -691,22 +635,22 @@ $("page").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 $("prev").onclick = () => jump(-1);
 $("next").onclick = () => jump(1);
 function resize(factor) {
-    if (!pdf) return;
-    zoom = factor ? Math.max(.25, Math.min(4, Number(viewer.firstChild.dataset.scale) * factor)) : 0;
+    if (!state.pdf) return;
+    state.zoom = factor ? Math.max(.25, Math.min(4, Number(viewer.firstChild.dataset.scale) * factor)) : 0;
     render().catch(report);
 }
 $("plus").onclick = () => resize(1.2);
 $("minus").onclick = () => resize(1/1.2);
 function setZoom(value) {
-    fitPage = value === "page";
+    state.fitPage = value === "page";
     fitHeight = value === "height";
-    zoom = value === "width" || fitPage || fitHeight ? 0 : value === "actual" ? 4/3 : Number(value)/75;
+    state.zoom = value === "width" || state.fitPage || fitHeight ? 0 : value === "actual" ? 4/3 : Number(value)/75;
     render().catch(report);
 }
 $("zoom").onclick = () => popup($("zoom"), {
     "Fit width":()=>setZoom("width"), "Fit page":()=>setZoom("page"),
     ...Object.fromEntries([75,100,125,150,200].map(n=>[n+"%",()=>setZoom(n)])),
-    "Open PDF in new tab":()=>{if(preview) window.open(preview,"_blank","noopener");}
+    "Open PDF in new tab":()=>{if(state.preview) window.open(state.preview,"_blank","noopener");}
 });
 let resizeTimer;
 new ResizeObserver(() => {
@@ -773,9 +717,9 @@ function formatList(kind){
     else replaceSelected(list,list.indexOf("\\item ")+6,0);
 }
 function insertBlock(type,preferred){
-    const index=active,version=editNumber;
-    dialogs.current.insert({type,assets:preferred?[preferred,...project.assets.filter(p=>p!==preferred)]:project.assets,insert:source=>{
-        if(index!==active || version!==editNumber)throw Error("The editor changed. Reopen this dialog to insert.");
+    const index=state.active,version=state.editNumber;
+    dialogs.current.insert({type,assets:preferred?[preferred,...state.project.assets.filter(p=>p!==preferred)]:state.project.assets,insert:source=>{
+        if(index!==state.active || version!==state.editNumber)throw Error("The editor changed. Reopen this dialog to insert.");
         const start=editor.getCursor("from"),end=editor.getCursor("to");
         const prefix=start.ch?"\n":"";
         const suffix=end.ch<editor.getLine(end.line).length?"\n":"";
@@ -785,7 +729,7 @@ function insertBlock(type,preferred){
 }
 async function goTo(index, line) {
     main.classList.remove("pdfOnly");
-    if (index !== active && !await openFile(index)) return;
+    if (index !== state.active && !await openFile(index)) return;
     editor.setCursor(line, 0);
     editor.scrollIntoView({line, ch:0}, 100);
     editor.focus();
@@ -794,15 +738,15 @@ async function goTo(index, line) {
 
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) $("quick").querySelector("kbd").textContent = "Ctrl K";
 $("quick").onclick = () => {
-    if(project) dialogs.current.jump({
-        files:[...project.files],
-        symbols:index=>suggestions.symbols(index),
+    if(state.project) dialogs.current.jump({
+        files:[...state.project.files],
+        symbols:index=>state.suggestions.symbols(index),
         open:(index,line)=>goTo(index,line).catch(report)
     });
 };
 
 function requireSaved() {
-    if (busy) throw Error("Wait for the current operation to finish.");
+    if (state.busy) throw Error("Wait for the current operation to finish.");
     if (dirty()) throw Error("Save your open files first.");
 }
 function projects() {
@@ -812,30 +756,30 @@ async function exportProject() {
     requireSaved();
     const blob=await (await request("archive")).blob();
     const link=document.createElement("a");
-    link.download=project.name+".zip";
+    link.download=state.project.name+".zip";
     link.href=URL.createObjectURL(blob);
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 function historyData() {
-    const index = active, file = files.get(index);
+    const index = state.active, file = files.get(index);
     if (!file) return;
     const {undo,redo} = editor.historySize();
     const current = file.doc.getValue();
     return {
-        project:project.name,paths:project.files,
+        project:state.project.name,paths:state.project.files,
         select:async next=>{
             if(!await openFile(next))throw Error("Unable to open this file.");
             return historyData();
         },
         labels:async ()=>(await request("history/labels","GET",undefined,index)).json(),
         label:async (id,name)=>{await request("history/"+id+"/label","PUT",name,index);},
-        path:project.files[index],current,live,dirty:!file.doc.isClean(file.generation),
+        path:state.project.files[index],current,live:state.live,dirty:!file.doc.isClean(file.generation),
         undo:undo ? actions.undo : undefined,redo:redo ? actions.redo : undefined,
         list:async ()=>(await request("history","GET",undefined,index)).json(),
         read:async id=>(await request(id ? "history/"+id : "source","GET",undefined,index)).text(),
         restore:text=>{
-            if (busy || files.get(active)!==file || !file.doc.isClean(file.generation) || file.doc.getValue()!==current)
+            if (state.busy || files.get(state.active)!==file || !file.doc.isClean(file.generation) || file.doc.getValue()!==current)
                 throw Error("The editor changed or is busy. Reopen history and try again.");
             editor.replaceRange(text,{line:0,ch:0},{line:editor.lastLine(),ch:Infinity});
             editor.setCursor(0,0);
@@ -846,15 +790,15 @@ const actions = {
     projects,
     files: () => {
         if (review.isOpen) { review.setOpen(false); main.classList.remove("closed"); return; }
-        main.classList.contains("searching") ? finder.close() : main.classList.toggle("closed");
+        main.classList.contains("searching") ? state.finder.close() : main.classList.toggle("closed");
     },
     locate: () => showPDF().catch(report),
     layout: () => main.classList.toggle("solo"),
-    outline: () => { review.setOpen(false); finder.close(); main.classList.remove("closed");
+    outline: () => { review.setOpen(false); state.finder.close(); main.classList.remove("closed");
         if ($("outline").hidden) $("toggleOutline").click();
         requestAnimationFrame(()=>($("outline").querySelector("button") || $("toggleOutline")).focus()); },
-    search: () => finder.show(false),
-    projectSearch: () => { review.setOpen(false); finder.show(true); },
+    search: () => state.finder.show(false),
+    projectSearch: () => { review.setOpen(false); state.finder.show(true); },
     save: () => run(false), compile: () => run(true),
     undo: () => editor.undo(), redo: () => editor.redo(),
     bold: () => wrap("textbf"), italic: () => wrap("textit"),underline:()=>wrap("underline"),
@@ -862,33 +806,32 @@ const actions = {
     table:()=>insertBlock("table"),figure:()=>insertBlock("figure"),equation:()=>editEquation(editor.view),
     export: () => {
         const link = document.createElement("a");
-        link.download = project.files[active].split(/[\\/]/).pop();
+        link.download = state.project.files[state.active].split(/[\\/]/).pop();
         link.href = URL.createObjectURL(new Blob([editor.getValue()]));
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href),1000);
     },
-    logs: () => panels.logs(),
-    settings: () => panels.show("writing"),
-    help: () => panels.show("shortcuts"),
-    project: () => panels.show("overview"),
+    logs: () => state.panels.logs(),
+    settings: () => state.panels.show("writing"),
+    help: () => state.panels.show("shortcuts"),
+    project: () => state.panels.show("overview"),
     history: () => {
         const open = $("history");
         if (open) open.close();
-        else if (files.has(active)) showHistory(historyData());
+        else if (files.has(state.active)) showHistory(historyData());
     },
     comments:()=>review.toggle(),
     share: () => dialogs.current.export({source:actions.export,archive:async()=>{await saved();await exportProject();},
         review:async()=>{
             await saved();
-            return new File([await (await request("review")).blob()],project.name+" - review.zip",{type:"application/zip"});
-        },pdf:preview ? ()=>$("download").click() : undefined})
+            return new File([await (await request("review")).blob()],state.project.name+" - review.zip",{type:"application/zip"});
+        },pdf:state.preview ? ()=>$("download").click() : undefined})
 };
 const item=(label,run,shortcut,disabled=false)=>({label,run,shortcut,disabled});
 const branch=(label,children)=>({label,children});
 const section=(label="")=>({label,heading:true});
 const toggle=(label,checked,run,radio=false)=>({label,checked,run,radio});
 const menuNames=["File","Edit","Insert","View","Format","Help"];
-const dialog=options=>commandDialog.current(options);
 const menuPreferences={breadcrumbs:true,tabs:false,equations:true};
 const viewKey="texium.view."+projectId;
 try{Object.assign(menuPreferences,JSON.parse(localStorage.getItem(viewKey)));}catch{}
@@ -921,11 +864,11 @@ function layoutMenu(){
         toggle("Split view",!solo&&!only,()=>layout("split"),true),
         toggle("Editor only",solo,()=>layout("editor"),true),
         toggle("PDF only",only,()=>layout("pdf"),true),
-        item("Open PDF in new tab",()=>window.open(preview,"_blank","noopener"),null,!preview),
+        item("Open PDF in new tab",()=>window.open(state.preview,"_blank","noopener"),null,!state.preview),
         {...toggle("Focus mode",main.classList.contains("focusMode"),focusMode),shortcut:"Mod+Shift+M"}];
 }
 async function saved(){
-    if(dirty()&&!busy)await run(false);
+    if(dirty()&&!state.busy)await run(false);
     requireSaved();
 }
 function download(blob,name){
@@ -938,19 +881,19 @@ function download(blob,name){
 async function convert(format,suffix){
     await saved();
     const res=await request("document/"+format);
-    download(await res.blob(),project.name+"."+suffix);
+    download(await res.blob(),state.project.name+"."+suffix);
     if(res.headers.has("x-texium-warning"))message("Pandoc reported warnings. Check the downloaded document for missing content.",true);
 }
 function downloads(){
     return branch("Download",[
         item("Source (.zip)",async()=>{await saved();await exportProject();}),
-        item("PDF (.pdf)",()=>$("download").click(),null,!preview),
+        item("PDF (.pdf)",()=>$("download").click(),null,!state.preview),
         section(),item("Word (.docx)",()=>convert("docx","docx")),
         item("Markdown (.md)",()=>convert("markdown","md")),item("HTML (.html)",()=>convert("html","html")),
         section(),item("Current file",actions.export)]);
 }
 function renameProject(){
-    dialog({title:"Rename project",label:"Project name",initial:project.name,submit:"Rename",
+    dialog({title:"Rename project",label:"Project name",initial:state.project.name,submit:"Rename",
         description:"Updates the title in the editor and dashboard. The folder on disk keeps its name.",
         run:async displayName=>{
             const projects=await (await request("projects")).json();
@@ -958,7 +901,7 @@ function renameProject(){
             if(!entry)throw Error("The project is no longer available.");
             const meta={status:"active",tags:[],starred:false,...entry.meta,displayName};
             await request("projects/"+projectId,"PUT",JSON.stringify(meta));
-            project.name=displayName;
+            state.project.name=displayName;
             $("projectName").textContent=displayName;
             document.title=displayName+" · Texium";
         }});
@@ -967,14 +910,14 @@ function prepareSubmission(){
     dialog({title:"Prepare submission",label:"Search files",strict:true,
         description:"Download the files required by your publisher, then submit them through its website. Texium does not send files to a publisher.",
         choices:[{label:"Download project source",detail:"ZIP",value:"zip"},
-            ...(preview?[{label:"Download last compiled PDF",detail:"PDF",value:"pdf"}]:[])],
+            ...(state.preview?[{label:"Download last compiled PDF",detail:"PDF",value:"pdf"}]:[])],
         run:async value=>{
             if(value==="pdf")$("download").click();
             else{await saved();await exportProject();}
         }});
 }
 function copyProject(){
-    dialog({title:"Make a copy",label:"Project name",initial:"Copy of "+project.name,submit:"Copy project",
+    dialog({title:"Make a copy",label:"Project name",initial:"Copy of "+state.project.name,submit:"Copy project",
         description:"Copies saved source files and assets. The copy starts with a new version history.",
         run:async name=>{
             if(/[\\/]/.test(name)||name.startsWith("."))throw Error("Enter a project name without a folder path.");
@@ -1003,9 +946,9 @@ function insertKey(kind,cmd){
         initial:editor.getSelection(),submit:"Insert",empty:"Enter a key to insert it directly.",
         load:async()=>{
             const keys=new Map();
-            for(const index of project.files.keys()){
-                for(const entry of await suggestions.symbols(index)){
-                    if(entry.kind===kind)keys.set(entry.name,{label:entry.name,value:entry.name,detail:project.files[index]});
+            for(const index of state.project.files.keys()){
+                for(const entry of await state.suggestions.symbols(index)){
+                    if(entry.kind===kind)keys.set(entry.name,{label:entry.name,value:entry.name,detail:state.project.files[index]});
                 }
             }
             return [...keys.values()];
@@ -1053,13 +996,13 @@ async function refreshReviews(){
 }
 // Comment on the selection, or on the cursor line, in the review panel.
 function reviewComments(){
-    if(!project||!files.has(active))return;
+    if(!state.project||!files.has(state.active))return;
     review.add();
 }
 function attachReview(){
     review.attach({
         editor,
-        path:()=>project&&files.has(active)?project.files[active]:undefined,
+        path:()=>state.project&&files.has(state.active)?state.project.files[state.active]:undefined,
         async load(){
             const [response,prefs]=await Promise.all([request("comments"),request("projects/settings").then(r=>r.json())]);
             reviewRevision=response.headers.get("etag");
@@ -1068,14 +1011,14 @@ function attachReview(){
             return {threads,author:prefs.name||"Local author"};
         },
         async save(threads){
-            const response=await request("comments","PUT",JSON.stringify(threads),active,undefined,reviewRevision);
+            const response=await request("comments","PUT",JSON.stringify(threads),state.active,undefined,reviewRevision);
             reviewRevision=response.headers.get("etag");
             showThreads(threads);
         },
         async jump({path,line,column,quote}){
-            const index=project.files.indexOf(path);
+            const index=state.project.files.indexOf(path);
             if(index<0)throw Error("This file was moved or deleted.");
-            if(index!==active&&!await openFile(index))throw Error("Could not open this file.");
+            if(index!==state.active&&!await openFile(index))throw Error("Could not open this file.");
             const doc=editor.view.state.doc;
             const from=editor.locateReview({line,column,quote});
             if(from<0)throw Error("The quoted text has changed or was removed.");
@@ -1131,7 +1074,7 @@ function fromProject(){
             if(!res.ok)throw Error(await res.text());
             const name=path.split("/").pop();
             let target=name;
-            for(let i=1;project.assets.includes(target);i++)target=name.replace(/\.[^.]+$/,ext=>"-"+i+ext);
+            for(let i=1;state.project.assets.includes(target);i++)target=name.replace(/\.[^.]+$/,ext=>"-"+i+ext);
             await importImage(await res.blob(),target);
         }});
 }
@@ -1162,7 +1105,7 @@ function selectCase(upper){
 function lineDialog(){
     dialog({title:"Go to line",label:"Line number",initial:String(editor.getCursor().line+1),submit:"Go to line",run:number=>{
         if(!/^\d+$/.test(number)||+number<1||+number>editor.lastLine()+1)throw Error("Enter a line from 1 to "+(editor.lastLine()+1)+".");
-        return goTo(active,+number-1);
+        return goTo(state.active,+number-1);
     }});
 }
 const styles={"Normal text":"","Section":"section","Subsection":"subsection","Subsubsection":"subsubsection","Paragraph":"paragraph","Subparagraph":"subparagraph"};
@@ -1171,17 +1114,17 @@ function headerMenus(){
     const {undo,redo}=editor.historySize();
     const add=name=>item(name,()=>document.querySelector('#addSlot [title="'+name+'"]').click());
     const zoom=branch("PDF zoom",[
-        item("Zoom in",()=>resize(1.2),null,!pdf),item("Zoom out",()=>resize(1/1.2),null,!pdf),
-        item("Fit width",()=>setZoom("width"),null,!pdf),item("Fit height",()=>setZoom("height"),null,!pdf)]);
+        item("Zoom in",()=>resize(1.2),null,!state.pdf),item("Zoom out",()=>resize(1/1.2),null,!state.pdf),
+        item("Fit width",()=>setZoom("width"),null,!state.pdf),item("Fit height",()=>setZoom("height"),null,!state.pdf)]);
     return {
         File:[add("New file"),add("New folder"),add("Upload file"),item("Make a copy",copyProject),
             section(),item("Version history",actions.history),item("Word count",wordCount),
             section(),item("Share",actions.share),item("Submit",prepareSubmission),section(),downloads(),section(),item("Settings",actions.settings),
-            section(),item("Save all",actions.save,"Mod+S",busy),item("Recompile",actions.compile,"Mod+Enter",busy)],
+            section(),item("Save all",actions.save,"Mod+S",state.busy),item("Recompile",actions.compile,"Mod+Enter",state.busy)],
         Edit:[item("Undo",actions.undo,"Mod+Z",!undo),item("Redo",actions.redo,"Mod+Shift+Z",!redo),
             section(),item("Find",actions.search,"Mod+F"),item("Select all",()=>editor.command("selectAll"),"Mod+A"),
             item("Search project",actions.projectSearch,"Mod+Shift+F"),item("Go to line",lineDialog,"Mod+Shift+L"),
-            section(),item("Show suggestions",()=>{editor.focus();suggestions.show();},"Ctrl+Space"),
+            section(),item("Show suggestions",()=>{editor.focus();state.suggestions.show();},"Ctrl+Space"),
             item("Toggle comment",()=>editor.command("toggleLineComment"),"Mod+/"),
             item("Delete line",()=>editor.command("deleteLine"),"Mod+D")],
         Insert:[branch("Math",[item("Inline math",()=>editEquation(editor.view,false)),item("Display math",()=>editEquation(editor.view,true))]),
@@ -1193,8 +1136,8 @@ function headerMenus(){
         View:[...layoutMenu(),section("Editor settings"),preference("Show breadcrumbs","breadcrumbs"),preference("Show editor tabs","tabs"),
             preference("Show equation preview","equations"),section(),item("Command palette",palette,"Mod+Shift+P"),
             item("Jump to…",()=>$("quick").click(),"Mod+K"),item("Toggle files",actions.files),
-            section("PDF preview"),item("Presentation mode",present,null,!pdf||!document.fullscreenEnabled),
-            zoom,item("Show in PDF",actions.locate,"Mod+Alt+J",!pdf)],
+            section("PDF preview"),item("Presentation mode",present,null,!state.pdf||!document.fullscreenEnabled),
+            zoom,item("Show in PDF",actions.locate,"Mod+Alt+J",!state.pdf)],
         Format:[item("Bold",actions.bold,"Mod+B"),item("Italics",actions.italic,"Mod+I"),item("Underline",actions.underline),item("Monospace",()=>wrap("texttt")),
             section(),item("Bulleted list",actions.bullets),item("Numbered list",actions.numbered),
             item("Increase indentation",()=>editor.command("indentMore"),"Tab"),item("Decrease indentation",()=>editor.command("indentLess"),"Shift+Tab"),
@@ -1239,7 +1182,7 @@ function popup(anchor,options,last=false){
     if(trigger===anchor)return hidePopup(true);
     hidePopup();
     const current=anchor.classList.contains("style")?$("styleLabel").textContent:
-        anchor.id==="zoom"?(zoom?Math.round(zoom*75)+"%":fitPage?"Fit page":"Fit width"):null;
+        anchor.id==="zoom"?(state.zoom?Math.round(state.zoom*75)+"%":state.fitPage?"Fit page":"Fit width"):null;
     const header=Array.isArray(options)&&!!anchor.closest("header");
     const showEditor=anchor.parentElement===$("menus")&&["Edit","Insert","Format"].includes(anchor.textContent);
     const entries=Array.isArray(options)?options:Object.entries(options).map(([name,run])=>
@@ -1261,7 +1204,7 @@ document.addEventListener("click",event=>{
 },true);
 window.addEventListener("resize",()=>hidePopup());
 for(const anchor of $("menus").children){
-    const open=last=>{if(project&&files.has(active))popup(anchor,headerMenus()[anchor.textContent],last);};
+    const open=last=>{if(state.project&&files.has(state.active))popup(anchor,headerMenus()[anchor.textContent],last);};
     anchor.onclick=()=>open(false);
     anchor.onpointerenter=e=>{
         if(e.pointerType==="mouse"&&trigger!==anchor&&trigger?.parentElement===$("menus"))open(false);
@@ -1289,10 +1232,10 @@ Object.assign(actions,{
         item("Project settings",actions.settings),item("Version history",actions.history),item("Export a copy",actions.share),item("All projects",actions.projects)]),
     layoutMenu:node=>popup(node,layoutMenu()),
     compiler:node=>popup(node,{
-        [live?"Turn off automatic compilation":"Turn on automatic compilation"]:()=>$("live").click(),
+        [state.live?"Turn off automatic compilation":"Turn on automatic compilation"]:()=>$("live").click(),
         "Recompile from scratch":()=>invoke(recompileFresh),"Clear cached files":()=>invoke(clearCache),
         "Other logs and files":()=>invoke(outputFiles),
-        "Compiler settings":()=>panels.show("compiler"),"Compilation details":actions.logs
+        "Compiler settings":()=>state.panels.show("compiler"),"Compilation details":actions.logs
     }),
     mobileMenu:node=>{
         const groups=headerMenus();
@@ -1310,7 +1253,7 @@ for(const node of document.querySelectorAll('[data-action="style"],[data-action=
     node.setAttribute("aria-expanded","false");
 }
 document.querySelectorAll("[data-action]").forEach(node => node.onclick = () => actions[node.dataset.action](node));
-$("compile").onclick = () => running ? stopBuild() : actions.compile();
+$("compile").onclick = () => state.running ? stopBuild() : actions.compile();
 for (const bar of document.querySelectorAll(".split")) {
     bar.onpointerdown = e => {
         if (e.target !== bar) return;
@@ -1340,9 +1283,9 @@ window.addEventListener("keydown", event => {
     if (event.key === "Escape") {
         if (editor.completing) return;
         if (trigger) { trigger.focus(); hidePopup(); }
-        else if (main.classList.contains("searching")) finder.close();
-        else if (!$("report").hidden) panels.logs(false);
-        else if (comparing) $("compare").click();
+        else if (main.classList.contains("searching")) state.finder.close();
+        else if (!$("report").hidden) state.panels.logs(false);
+        else if (state.comparing) $("compare").click();
         else message("");
         return;
     }
@@ -1370,13 +1313,13 @@ window.addEventListener("keydown", event => {
     if (action) {event.preventDefault(); action();}
 },true);
 try {
-    project = await (await request("project")).json();
-    $("projectName").textContent = project.name;
-    document.title = project.name + " · Texium";
-    panels = workspace({dialogs,editor,request,project,files,goTo,apply:settingsChanged,report,clearCache,outputFiles});
-    suggestions = completion({project,editor,files,active:()=>active,automatic:()=>$("autoSuggest").checked,
+    state.project = await (await request("project")).json();
+    $("projectName").textContent = state.project.name;
+    document.title = state.project.name + " · Texium";
+    state.panels = workspace({dialogs,editor,request,project:state.project,files,goTo,apply:settingsChanged,report,clearCache,outputFiles});
+    state.suggestions = completion({project:state.project,editor,files,active:()=>state.active,automatic:()=>$("autoSuggest").checked,
         read:async index=>(await request("source","GET",undefined,index)).text()});
-    finder = search({editor,project,files,request,active:()=>active,openFile,report});
+    state.finder = search({editor,project:state.project,files,request,active:()=>state.active,openFile,report});
     tree();
     updateView();
     attachReview();
@@ -1384,11 +1327,11 @@ try {
     refreshReviews().catch(report);
     window.addEventListener("focus",()=>refreshReviews().catch(report));
     const requestedFile=new URLSearchParams(location.search).get("file");
-    const requestedIndex=project.files.indexOf(requestedFile);
+    const requestedIndex=state.project.files.indexOf(requestedFile);
     if(requestedIndex>0)await openFile(requestedIndex);
     if ($("onOpen").checked) await run(true);
     else result("Ready to compile", "pending");
 } catch (error) {
-    if (!project && error.response?.status===404) location.replace("/");
+    if (!state.project && error.response?.status===404) location.replace("/");
     else report(error);
 }
