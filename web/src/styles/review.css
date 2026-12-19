@@ -6,7 +6,7 @@
 .reviewHeader{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:2px;height:36px;padding:0 4px 0 8px;background:var(--panel);border-bottom:1px solid var(--line)}
 .reviewHeader h2{margin:0 auto 0 0;font-size:14px;font-weight:700}
 .reviewHeaderButton{width:24px;height:24px;padding:0;border-radius:12px}
-.reviewHeaderButton svg{width:16px;height:16px}
+.reviewHeaderButton svg{width:20px;height:20px}
 .reviewLayer{position:relative;flex:1}
 .reviewEntry{position:absolute;left:4px;width:calc(100% - 8px);box-sizing:border-box;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:4px;z-index:1;display:flex;flex-direction:column;gap:8px}
 .reviewEntry:hover{box-shadow:0 1px 2px #1e253029}
@@ -20,7 +20,7 @@
 .reviewActions{display:flex;align-items:center;gap:6px}
 .reviewActions button{width:24px;height:24px;padding:0;border-radius:4px;background:transparent}
 .reviewActions button:hover{background:var(--hover)}
-.reviewActions svg{width:18px;height:18px}
+.reviewActions svg{width:20px;height:20px}
 .reviewOptions{position:relative}
 .reviewMenu{position:absolute;right:0;top:26px;z-index:6;min-width:120px;padding:4px;border-radius:4px;background:var(--panel);box-shadow:0 4px 12px #1b222c33;display:flex;flex-direction:column}
 .reviewMenu button{width:100%;height:32px;justify-content:start;padding:0 12px;font-size:14px}
@@ -44,7 +44,7 @@
 .reviewFileHeader span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .reviewFileHeader small{color:var(--muted);font-weight:400;font-size:12px}
 .reviewFileHeader b{margin-left:auto;min-width:20px;padding:0 6px;border-radius:10px;background:var(--hover);font-size:12px;line-height:20px;text-align:center}
-.reviewFileHeader svg{width:16px;height:16px}
+.reviewFileHeader svg{width:20px;height:20px}
 .reviewOverviewEntries{display:flex;flex-direction:column;gap:4px;padding:4px 0 6px}
 .reviewOverviewFile{border-bottom:1px solid var(--line);padding:2px 0}
 .reviewQuoteLink{height:auto;padding:0;justify-content:start;color:#366cbf;font-size:12px;text-decoration:underline}
@@ -62,15 +62,15 @@
 .reviewResolvedTop>div{display:flex;gap:6px}
 .reviewResolvedTop button{width:24px;height:24px;padding:2px}
 .reviewResolvedTop button:hover{background:var(--hover)}
-.reviewResolvedTop svg{width:18px;height:18px}
+.reviewResolvedTop svg{width:20px;height:20px}
 .reviewQuoted{display:flex;flex-direction:column;padding:4px 8px;border-radius:4px;background:var(--hover)}
 .reviewQuoted small{color:var(--muted);font-size:12px}
 .reviewQuoted span{font-size:14px;overflow-wrap:anywhere}
 .reviewIndicator{position:absolute;left:0;width:24px;height:24px;padding:0;color:var(--muted)}
-.reviewIndicator svg{width:16px;height:16px}
+.reviewIndicator svg{width:20px;height:20px}
 .reviewTooltip{position:absolute;z-index:10;display:flex;padding:4px;gap:4px;border-radius:4px;background:var(--panel);box-shadow:0 2px 4px 0 #1e253029}
 .reviewTooltipButton{height:auto;padding:2px 8px;gap:4px;border-radius:4px;font:14px/20px "Noto Sans",system-ui,sans-serif}
-.reviewTooltipButton svg{width:16px;height:16px}
+.reviewTooltipButton svg{width:20px;height:20px}
 .reviewDelete{border:0;border-radius:8px;padding:20px;width:min(420px,92vw);box-shadow:0 12px 40px #1b222c55;background:var(--panel);color:var(--ink)}
 .reviewDelete::backdrop{background:#1b222c80}
 .reviewDelete h3{margin:0 0 8px;font-size:18px}
@@ -97,7 +97,7 @@ main.reviewing .rail [data-action=comments]::after{opacity:1}
 #reviewMode{display:flex}
 .reviewMode{position:relative}
 .reviewModeToggle{height:22px;padding:0 6px;gap:4px;border-radius:11px;font-size:12px}
-.reviewModeToggle svg{width:14px;height:14px}
+.reviewModeToggle svg{width:16px;height:16px}
 .reviewModeToggle.editing{background:var(--surface);color:var(--ink)}
 .reviewModeToggle.reviewing{background:#fcf1e3;color:#7a4304}
 .reviewModeToggle.viewing{background:#f1f4f9;color:#214475}

@@ -44,7 +44,7 @@ dialog.actionDialog,#fileDialog{padding:18px}
 #viewer .pdfbar{column-gap:3px}
 .pdfbar #live,.pdfbar #compare{font-size:0;gap:0}
 #page{height:24px}
-#zoom .msi-keyboard_arrow_down{width:16px;height:16px}
+#zoom .msi-keyboard_arrow_down{width:20px;height:20px}
 @container source (max-width:525px){.tools .toggle span{display:none}}
 @container source (max-width:360px){.tools i{display:none}.tools>button{padding-inline:3px}.tools .toggle button{padding-inline:5px}}
 @media(min-width:1101px) and (max-width:1250px){#menus button{padding-inline:6px}#title{max-width:18vw}}
@@ -92,7 +92,7 @@ dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw
 #newButton svg:first-child{transform:none}
 #projectDialog .tagChoices{display:flex;gap:6px;flex-wrap:wrap;max-height:100px;overflow:auto}
 .tagChoices button{border:1px solid var(--border);border-radius:16px;padding:0 10px;max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:30px}
-.tagChoices svg{width:14px}
+.tagChoices svg{width:20px}
 #treeBar,#outlineBar{padding-inline:5px}
 #treeBar{container:treebar / inline-size}
 #addSlot{display:flex}
@@ -115,7 +115,7 @@ dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw
 .pane .choiceField{width:182px;max-width:52%}
 .choiceTrigger{justify-content:space-between;gap:12px;width:100%;min-width:0;height:36px;padding:0 11px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--ink);font-size:14px;font-weight:500;box-shadow:0 1px 2px #15281b09}
 .choiceTrigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.choiceTrigger>svg{width:15px;height:15px;color:var(--muted)}
+.choiceTrigger>svg{width:20px;height:20px;color:var(--muted)}
 .choiceTrigger:hover:enabled{border-color:var(--subtle);background:var(--surface)}
 .choiceTrigger[aria-expanded=true]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .choiceTrigger[aria-expanded=true] svg{color:var(--accent)}
@@ -127,7 +127,7 @@ dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw
 .choiceList [aria-selected=true],#popup [aria-checked=true]{color:var(--accent-ink);font-weight:600;background:var(--accent-soft)}
 .choiceList [aria-disabled=true]{opacity:.55;cursor:default}
 .choiceList small{display:block;padding:8px 11px 4px;font-weight:600;color:var(--muted)}
-.choiceList svg,#popup svg{width:16px;height:16px}
+.choiceList svg,#popup svg{width:20px;height:20px}
 #popup [aria-checked=true] svg{margin-left:auto}
 #popup button svg:first-child{color:var(--accent-ink)}
 .mobileViews .choiceField{max-width:48vw}
@@ -138,7 +138,7 @@ dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw
 @container preview (421px <= width <= 490px){
 #viewer .pdfbar{padding-inline:5px;column-gap:2px}
 .pdfbar .right{gap:1px}
-.pdfbar :is(button:not(.primary),a){padding-inline:3px}
+.pdfbar :is(button:not(.primary),a){padding-inline:1px}
 .pdfbar i{margin-inline:1px}
 #zoom{gap:2px}
 }

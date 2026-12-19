@@ -44,7 +44,7 @@ main:not(.closed) .rail button:first-child::after{opacity:1}
 #tree,#outline{flex:1;overflow:auto;padding:2px 9px}
 #tree button,#outline button,summary{display:flex;align-items:center;justify-content:start;width:100%;height:28px;cursor:pointer;white-space:nowrap;overflow:hidden;gap:6px;padding:0 6px}
 summary::-webkit-details-marker{display:none}
-summary>svg:first-child{width:13px}
+summary>svg:first-child{width:16px;height:16px}
 details[open]>summary>svg:first-child{transform:rotate(90deg)}
 details{margin-bottom:2px}
 #tree details>details,#tree details>.fileRow{margin-left:12px}
@@ -105,7 +105,7 @@ header button:hover{background:var(--hover)}
 .logo svg{stroke:none;width:26px;height:26px}
 #title{position:absolute;left:50%;transform:translateX(-50%);max-width:24vw;overflow:hidden;font-weight:550}
 #projectName{overflow:hidden;text-overflow:ellipsis}
-:is(#title,.style,#zoom,.primary) .msi-keyboard_arrow_down{width:18px;height:18px;align-self:center}
+:is(#title,.style,#zoom,.primary) .msi-keyboard_arrow_down{width:20px;height:20px;align-self:center}
 #title .msi-keyboard_arrow_down{color:currentColor}
 [aria-expanded=true] .msi-keyboard_arrow_down{transform:rotate(180deg)}
 .split button svg{width:11px;height:13px}
@@ -130,7 +130,8 @@ aside,.rail,#tabs{background:var(--panel)}.tools{background:var(--surface)}
 aside .bar{padding-left:16px}
 aside .bar strong{font-weight:600}
 aside .bar button{width:25px}
-#tree svg,aside .bar svg{width:15px}
+#tree svg,aside .bar svg{width:20px;height:20px}
+#tree summary>svg:first-child{width:16px;height:16px}
 #tree button[data-dirty=true]::after,#tabs button[data-dirty=true]::after{content:"";background:var(--accent);width:7px;height:7px;border-radius:50%;margin-left:auto}
 #tree{flex:1.4}
 #outline button{border-left:1px solid var(--border);margin-left:6px;border-radius:0;height:30px}
@@ -138,7 +139,7 @@ aside .bar button{width:25px}
 #tabs{display:flex;background:var(--panel);overflow:auto;min-height:30px;scrollbar-width:none;border-bottom:1px solid var(--line)}
 #tabs button{border-right:1px solid var(--line);height:100%;padding:0 15px;gap:8px;border-radius:0;color:var(--muted)}
 #tabs button.active{background:var(--panel);color:var(--ink);font-weight:500}
-#tabs svg{width:15px}
+#tabs svg{width:20px;height:20px}
 .toggle{padding:3px}
 .toggle .active{background:var(--panel);box-shadow:0 1px 4px #26355224;color:var(--accent-ink);font-weight:600}
 .pdfbar{background:var(--surface);height:auto;min-height:36px;padding-block:3px;gap:5px 8px;flex-wrap:wrap}
@@ -184,7 +185,6 @@ button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
 @container preview (max-width:560px){
 #live,#compare{font-size:0;gap:0}
 .pdfbar :is(button:not(.primary),a){padding-inline:4px}
-.pdfbar svg{width:16px;height:16px}
 }
 #review.single b{display:none}
 @container preview (max-width:490px){
