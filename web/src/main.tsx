@@ -19,12 +19,12 @@ export {figures} from "./editor/media";
 import {EquationDialog} from "./editor/equation";
 export {editEquation} from "./editor/equation";
 import {InsertDialog,type InsertOptions} from "./editor/insert";
-import {Underline,List,ListOrdered,Table2,Image,Omega,AddPhoto,ReviewOutline} from "./ui/icons";
+import {Underline,List,ListOrdered,Table2,Omega,AddPhoto,ReviewOutline} from "./ui/icons";
 export {formattedGroups,listSource} from "./editor/format";
 import {Select} from "./ui/select";
 import {useImperativeHandle,useRef,useState} from "react";
 import {JumpDialog,type JumpOptions} from "./ui/jump";
-import {Layers,Braces,Zap,ScanEye,CircleHelp,Palette} from "./ui/icons";
+import {Code,Brush,PictureAsPdf,Preview,Info,Keyboard,BreadcrumbFile} from "./ui/icons";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
 import {ChevronDown, ChevronLeft, ChevronRight, X, Ellipsis, Trash2} from "./ui/icons";
@@ -117,7 +117,7 @@ return <>
 </div>
 
 <div id="tabs" aria-label="Open files"></div>
-<div id="breadcrumbs"><span id="filename">main.tex</span><span id="crumbSection"></span>
+<div id="breadcrumbs"><BreadcrumbFile className="crumbIcon"/><span id="filename">main.tex</span><span id="crumbSection"></span>
 <span className="crumbStatus"><span id="reviewMode"/><button id="cursor" data-action="locate" title="Show current line in PDF (Ctrl/⌘ + Alt + J)"></button><button id="state" data-action="save"></button></span></div>
 <div id="surface"></div>
 <div id="message" role="status" hidden>
@@ -168,8 +168,8 @@ return <>
 }
 
 const categories=[
-    ["writing","Editor",Braces],["appearance","Appearance",Palette],["compiler","Compiler",Zap],
-    ["preview","PDF preview",ScanEye],["overview","Project info",Layers],["shortcuts","Shortcuts",CircleHelp]
+    ["writing","Editor",Code],["appearance","Appearance",Brush],["compiler","Compiler",PictureAsPdf],
+    ["preview","PDF preview",Preview],["overview","Project info",Info],["shortcuts","Shortcuts",Keyboard]
 ] as const;
 const panelCheck:readonly Panel[]=categories.map(([id])=>id);void panelCheck;
 const shortcuts=[

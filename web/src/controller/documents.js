@@ -27,7 +27,8 @@ function cursor() {
     if(state.project){
         const headings=[...$("outline").querySelectorAll("button")].filter(b=>Number(b.dataset.line)<=line);
         const section=headings.at(-1)?.textContent;
-        $("crumbSection").textContent=section?"›  "+section:"";
+        // Hosted editors separate breadcrumb parts with a chevron icon.
+        $("crumbSection").replaceChildren(...(section?[icon("crumb-chevron"),document.createTextNode(section)]:[]));
     }
     $("cursor").textContent = "Ln " + (line+1) + "   Col " + (ch+1);
     const from=editor.getCursor("from"),to=editor.getCursor("to");

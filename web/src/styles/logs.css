@@ -42,3 +42,4 @@ span.logFile{text-decoration:none;color:var(--subtle)}
 .pdfStatus #duration:empty{display:none}
 #viewer:has(#report:not([hidden])) .pdfStatus{position:static;align-self:flex-start;margin:0 8px 8px;box-shadow:none;background:var(--panel);border:1px solid var(--line)}
 .logTabs #closeReport{position:sticky;right:0;background:var(--panel);box-shadow:-8px 0 8px var(--panel)}
+.logFile svg{width:16px;height:16px;margin-right:4px;vertical-align:-3px}

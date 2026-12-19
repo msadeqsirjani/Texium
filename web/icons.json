@@ -110,7 +110,12 @@
   "PictureAsPdf": "picture_as_pdf",
   "RestorePage": "restore_page",
   "Clear": "clear",
-  "CropFree": "crop_free"
+  "CropFree": "crop_free",
+  "Brush": "brush",
+  "Preview": "preview",
+  "Info": "info",
+  "Refresh": "refresh",
+  "BreadcrumbFile": "description@outline"
  },
  "sprite": {
   "bold": "format_bold",
@@ -154,7 +159,11 @@
   "book-open-text": "menu_book",
   "braces": "data_object",
   "external-link": "open_in_new",
-  "error": "error"
+  "error": "error",
+  "crumb-file": "description",
+  "crumb-chevron": "chevron_right",
+  "my-location": "my_location",
+  "expand-more": "keyboard_arrow_down"
  },
  "spriteBoth": [
   "files",

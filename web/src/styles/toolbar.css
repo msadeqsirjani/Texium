@@ -123,3 +123,6 @@ main.focusMode:not(.pdfOnly) #editor{grid-column:4;grid-row:1}
     #menuHost .editorMenu:has(~ .editorMenu){visibility:hidden}
     #menuHost .headerMenu{width:min(300px,calc(100vw - 12px))}
 }
+#breadcrumbs .crumbIcon{width:16px;height:16px;flex:none;color:var(--muted)}
+#crumbSection{display:flex;align-items:center;gap:4px}
+#crumbSection svg{width:16px;height:16px;flex:none}

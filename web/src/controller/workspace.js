@@ -1,4 +1,11 @@
 const $ = id => document.getElementById(id);
+function icon(name) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS(svg.namespaceURI, "use");
+    use.setAttribute("href", "#icon-" + name);
+    svg.append(use);
+    return svg;
+}
 function element(parent, tag, text, style) {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -142,6 +149,8 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
             const index = path ? project.files.findIndex(f => path === f || path.endsWith("/"+f.replaceAll("\\","/"))) : -1;
             if (index >= 0) {
                 const link = element(head, "button", project.files[index] + ", " + number, "logFile");
+                // Hosted editors show a "go to code location" target beside the source position.
+                link.prepend(icon("my-location"));
                 link.title = "Open " + project.files[index] + " · " + number;
                 link.onclick = () => goTo(index, number-1).catch(report);
             } else if (number) {
