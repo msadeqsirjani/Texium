@@ -3,17 +3,15 @@ import {ChevronDown,Trash2,X} from "../ui/icons";
 function Toolbar(){
     return <div className="bar pdfbar">
         <div className="group"><button className="primary" id="compile" disabled>Recompile</button><button className="primary" data-action="compiler" title="Compile options" aria-haspopup="menu" aria-expanded="false" ><ChevronDown/></button></div>
-        <button id="live" aria-pressed="false" title="Save and compile after a pause in typing" data-icon="zap">Live</button>
-        <button id="compare" aria-pressed="false" data-icon="git-compare" disabled title="Compile a change to compare with the previous PDF">Compare</button>
         <button data-action="logs" id="logsButton" data-icon="file-chart-column" title="Logs and output files"><span id="issues" hidden/></button>
         <a id="download" title="Download PDF" data-icon="download" download="main.pdf" hidden></a>
         <div className="right">
             <button id="prev" data-icon="chevron-up" title="Previous page"></button>
             <button id="next" data-icon="chevron-down" title="Next page"></button>
             <input id="page" aria-label="Page" defaultValue="1" inputMode="numeric"/><span id="pages">/ –</span>
-            <i></i><button id="minus" data-icon="minus" title="Zoom out"></button>
+            <button id="minus" data-icon="minus" title="Zoom out"></button>
             <button id="plus" data-icon="plus" title="Zoom in"></button>
-            <button id="zoom" title="PDF view options" aria-expanded="false"><span id="zoomLabel">Fit width</span><ChevronDown/></button>
+            <button id="zoom" title="PDF zoom level" aria-expanded="false"><span id="zoomLabel">Fit width</span><span className="caret"/></button>
         </div>
     </div>;
 }
@@ -49,6 +47,6 @@ export function PreviewPane(){
         <Comparison/>
         <div id="pdf"><div id="empty">Compile to preview your document.</div></div>
         <Logs/>
-        <div className="pdfStatus"><button data-action="logs" id="result" title="Open logs">Preparing PDF…</button><span id="duration"></span></div>
+        <div className="srOnly" role="status"><span id="result">Preparing PDF…</span> <span id="duration"></span></div>
     </section>;
 }

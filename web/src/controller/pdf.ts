@@ -5,7 +5,7 @@ import {$, children, main} from "./dom";
 import {goTo} from "./documents";
 import {layout} from "./layout";
 import {message, report, status} from "./notify";
-import {popup} from "./popup";
+import {item, popup, section} from "./popup";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
@@ -33,14 +33,12 @@ function pageCount() {
     const pages = state.pdf?.numPages ?? 0;
     return state.comparing ? Math.max(state.previous?.numPages ?? 0, pages) : pages;
 }
-$("closeReview").onclick = () => $("compare").click();
-$("compare").onclick = async () => {
+export async function compare() {
     if (!state.pdf || !state.previous || (state.busy && !state.comparing)) return;
     const id = ++state.reviewId;
     state.comparing = !state.comparing;
     status();
     selectVersion("diff");
-    $("compare").setAttribute("aria-pressed", String(state.comparing));
     $("review").hidden = !state.comparing;
     $("changes").disabled = true;
     $("changes").textContent = "Checking pages…";
@@ -66,7 +64,8 @@ $("compare").onclick = async () => {
     } catch (error) {
         if (state.reviewId === id) report(error);
     }
-};
+}
+$("closeReview").onclick = compare;
 
 export const viewer = $("pdf");
 let clearSpot: number | undefined;
@@ -102,18 +101,27 @@ export async function showPDF() {
     clearTimeout(clearSpot);
     clearSpot = window.setTimeout(()=>viewer.classList.remove("located"),2200);
 }
-async function showSource(event: MouseEvent) {
-    const canvas = event.target as PageCanvas;
+async function showSource(canvas: PageCanvas, clientX: number, clientY: number) {
     if (!canvas.geometry) return;
     const {page,viewport} = canvas.geometry;
     const bounds = canvas.getBoundingClientRect();
     const [x,y] = viewport.convertToPdfPoint(
-        (event.clientX-bounds.left)*viewport.width/bounds.width,
-        (event.clientY-bounds.top)*viewport.height/bounds.height);
+        (clientX-bounds.left)*viewport.width/bounds.width,
+        (clientY-bounds.top)*viewport.height/bounds.height);
     const hit = await syncLocation<{index: number; line: number}>("edit/"+page.pageNumber+"/"+(x-page.view[0]).toFixed(3)+"/"+(page.view[3]-y).toFixed(3));
     await goTo(hit.index,hit.line-1);
 }
-viewer.ondblclick = event => {if(!document.fullscreenElement)showSource(event).catch(report);};
+viewer.ondblclick = event => {
+    if (!document.fullscreenElement) showSource(event.target as PageCanvas, event.clientX, event.clientY).catch(report);
+};
+// Without a pointer position, use the text just below the top of the visible page.
+export async function showVisibleSource() {
+    checkPreview();
+    const top = viewer.getBoundingClientRect().top + 72;
+    const canvas = [...viewer.children].find(page => page.getBoundingClientRect().bottom > top) as PageCanvas;
+    const bounds = canvas.getBoundingClientRect();
+    await showSource(canvas, bounds.left + bounds.width/2, Math.max(top, bounds.top + 72));
+}
 export async function present(){
     if(!state.pdf)return;
     if(main.classList.contains("solo")||main.classList.contains("focusMode"))layout("split");
@@ -123,8 +131,13 @@ export async function present(){
 }
 viewer.tabIndex=-1;
 viewer.addEventListener("keydown",event=>{
-    if(document.fullscreenElement!==viewer)return;
     const key=event.key;
+    if(event.metaKey||event.ctrlKey){
+        const zoom={"+":()=>resize(1.2),"=":()=>resize(1.2),"-":()=>resize(1/1.2),"0":()=>setZoom("width"),"9":()=>setZoom("height")}[key];
+        if(zoom){event.preventDefault();zoom();}
+        return;
+    }
+    if(document.fullscreenElement!==viewer)return;
     if(["PageDown","ArrowRight","ArrowDown"," ","PageUp","ArrowLeft","ArrowUp","Home","End"].includes(key)){
         event.preventDefault();
         jump(key==="Home"?-pageCount():key==="End"?pageCount():["PageUp","ArrowLeft","ArrowUp"].includes(key)?-1:1);
@@ -227,11 +240,12 @@ export function setZoom(value: string) {
     state.zoom = value === "width" || state.fitPage || fitHeight ? 0 : value === "actual" ? 4/3 : Number(value)/75;
     render().catch(report);
 }
-$("zoom").onclick = () => popup($("zoom"), {
-    "Fit width":()=>setZoom("width"), "Fit page":()=>setZoom("page"),
-    ...Object.fromEntries([75,100,125,150,200].map(n=>[n+"%",()=>setZoom(String(n))])),
-    "Open PDF in new tab":()=>{if(state.preview) window.open(state.preview,"_blank","noopener");}
-});
+$("zoom").onclick = () => popup($("zoom"), [
+    item("Zoom in",()=>resize(1.2),"Mod++"), item("Zoom out",()=>resize(1/1.2),"Mod+-"),
+    item("Fit to width",()=>setZoom("width"),"Mod+0"), item("Fit to height",()=>setZoom("height"),"Mod+9"),
+    section(), item("Presentation mode",present,null,!document.fullscreenEnabled),
+    section("Zoom to"), ...[50,75,100,150,200,400].map(n=>item(n+"%",()=>setZoom(String(n))))
+]);
 let resizeTimer: number | undefined;
 new ResizeObserver(() => {
     clearTimeout(resizeTimer);

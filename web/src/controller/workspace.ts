@@ -81,10 +81,13 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         });
     }
     for (const input of inputs) input.onchange = () => changed(input.id);
-    $("live").onclick = () => {
-        $("automatic").checked = !$("automatic").checked;
-        changed("automatic");
-    };
+    const control = (id: string) => inputs.find(node => node.id === id)!;
+    const setting = (id: string) => value(control(id));
+    function set(id: string, next: string | boolean) {
+        if (setting(id) === next) return;
+        load(control(id), next);
+        changed(id);
+    }
     $("resetPrefs").onclick = () => {
         const panel = prefs.querySelector(".pane:not([hidden])")!;
         for (const input of controls(panel)) load(input, defaults[input.id]);
@@ -224,5 +227,5 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         mainChoices();
         changed("mainFile");
     }
-    return {show, logs, record, moveMain};
+    return {show, logs, record, moveMain, setting, set};
 }

@@ -71,7 +71,6 @@ export function schedule() {
 export function settingsChanged(settings: Settings, id: string) {
     state.live = settings.automatic;
     state.delay = Number(settings.delay);
-    $("live").setAttribute("aria-pressed", String(state.live));
     if (["initial","sizing","preview"].includes(id)) setZoom(settings.sizing);
     if (["engine","compiler","mainFile","compileMode","stopOnError"].includes(id)) {
         state.editNumber++;
@@ -154,9 +153,6 @@ export async function run(build: boolean) {
             state.previous = state.pdf;
             state.comparing = false;
             state.reviewId++;
-            $("compare").disabled = true;
-            $("compare").title = state.previous ? "Compare with the previous successful build" : "Compile a change to enable comparison";
-            $("compare").setAttribute("aria-pressed", "false");
             $("review").hidden = true;
             state.pdf = next;
             state.syncId = response.headers.get("x-texium-report");
