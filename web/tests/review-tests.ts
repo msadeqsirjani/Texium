@@ -5,7 +5,10 @@ import {mkdtempSync,readFileSync,writeFileSync,existsSync,rmSync} from "node:fs"
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
-import {chromium} from "playwright-core";
+import {chromium,type Browser,type Page} from "playwright-core";
+
+// The test replaces the system share sheet and records the file it would receive.
+declare global { interface Window { reviewFile?:string } }
 
 const cli=resolve(process.env.TEXIUM || "../target/debug/texium");
 const cwd=mkdtempSync(join(tmpdir(),"Academic-"));
@@ -13,8 +16,8 @@ execFileSync(cli,["init"],{cwd});
 writeFileSync(join(cwd,"notes.tex"),"Included words\n\\label{fig:old}\n% \\label{fig:ignored}");
 writeFileSync(join(cwd,"library.bib"),"@article{smith2026, title={Sample}}\n@book{brown2025, title={Book}}");
 const server=spawn(cli,["serve"],{cwd,stdio:["ignore","pipe","ignore"]});
-let browser,page;
-const errors=[];
+let browser:Browser|undefined,page!:Page;
+const errors:string[]=[];
 try {
     const [line]=await once(server.stdout,"data");
     server.stdout.resume();
@@ -23,17 +26,17 @@ try {
     page.setDefaultTimeout(10000);
     page.setDefaultNavigationTimeout(60000);
     page.on("pageerror",e=>{errors.push(e.message);console.log(e.stack);});
-    const click=sel=>page.locator(sel).click();
-    const visible=sel=>page.locator(sel).waitFor({state:"visible"});
-    const hidden=sel=>page.locator(sel).waitFor({state:"hidden"});
+    const click=(sel:string)=>page.locator(sel).click();
+    const visible=(sel:string)=>page.locator(sel).waitFor({state:"visible"});
+    const hidden=(sel:string)=>page.locator(sel).waitFor({state:"hidden"});
     const esc=()=>page.keyboard.press("Escape");
     await page.goto(line.toString().split(/\s+/)[1],{waitUntil:"domcontentloaded"});
     await visible(".projectTitle a");
     assert.equal(await page.locator("#editor").count(),0);
     const hint="#iconHint:popover-open";
-    async function hover(selector,text){
+    async function hover(selector:string,text:string){
         await page.hover(selector);await visible(hint);
-        assert((await page.textContent(hint)).includes(text));
+        assert((await page.textContent(hint))!.includes(text));
         assert(await page.locator(hint).evaluate(node=>{
             const r=node.getBoundingClientRect();return r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;
         }));
@@ -48,7 +51,7 @@ try {
     for(const selector of ["header",".cm-editor","#tabs","aside"]){
         assert.equal(await page.locator(selector).first().evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(27, 34, 44)",selector);
     }
-    const shot=async name=>{if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/"+name+".png")});};
+    const shot=async (name:string)=>{if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/"+name+".png")});};
     await shot("editor-dark");
     await hover("[data-action=comments]","Review");await shot("editor-tooltip");
     await hover("[data-action=bold]","Bold");await visible("#iconHint kbd");
@@ -64,8 +67,8 @@ try {
     await page.emulateMedia({colorScheme:"dark"});await visible("html[data-dark=true]");
     await click('[title="dark theme"]');await click("#done");
     const view=page.locator(".cm-editor").first();
-    await view.evaluate(async el=>{
-        const v=(await import("/api.js")).EditorView.findFromDOM(el);
+    await view.evaluate(async (el:HTMLElement)=>{
+        const v=(await import("/api.js")).EditorView.findFromDOM(el)!;
         v.focus();v.dispatch({selection:{anchor:0,head:10}});
     });
     const original=readFileSync(join(cwd,"main.tex"),"utf8");
@@ -89,18 +92,18 @@ try {
     await click('.reviewResolvedComment [title="Reopen"]');await visible(".reviewEntry");await visible('#commentCount:text-is("1")');
     await click('.reviewFooter button:has-text("Overview")');await click(".reviewQuoteLink");
     await click('.reviewFooter button:has-text("Current file")');
-    assert.equal(await view.evaluate(async el=>(await import("/api.js")).EditorView.findFromDOM(el).state.selection.main.to),10);
+    assert.equal(await view.evaluate(async (el:HTMLElement)=>(await import("/api.js")).EditorView.findFromDOM(el)!.state.selection.main.to),10);
     assert.equal(readFileSync(join(cwd,"main.tex"),"utf8"),original);
     await page.waitForSelector("#pdf canvas",{timeout:35000});
     await visible("#viewer:not(.building)");await click("[data-action=share]");await shot("editor-share");
-    const download=async selector=>{
+    const download=async (selector:string)=>{
         const [file]=await Promise.all([page.waitForEvent("download"),click(selector)]);
         return readFileSync(await file.path());
     };
     const clean=await download('#details button:text-is("Download project ZIP")');
     assert(!clean.includes("texium-comments.json"));
     if(await page.locator(".shareActions button").count()===2){
-        await page.evaluate(()=>{navigator.share=async({files})=>{window.reviewFile=files[0].name;};});
+        await page.evaluate(()=>{navigator.share=async data=>{window.reviewFile=data?.files?.[0].name;};});
         await click('.shareActions button:text-is("Share via device")');
         await page.waitForFunction(()=>window.reviewFile?.endsWith("review.zip"));
     }

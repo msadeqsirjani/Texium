@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,utimesSync,rmSync} from
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
-import {chromium} from "playwright-core";
+import {chromium,type Browser,type Page} from "playwright-core";
 
 const cwd=mkdtempSync(join(tmpdir(),"Texium-dashboard-"));
 const tags=["IN PROGRESS","PUBLISHED","UNDER REVIEW"].map((name,i)=>({name,color:["#e88a32","#34c967","#e6c73d"][i]}));
@@ -23,7 +23,7 @@ const checked=[0,2,3,4,5,10,14];
 for(const [i,title] of titles.entries()){
     const dir=join(cwd,"Texium Projects","Paper "+i);
     mkdirSync(join(dir,".texium"),{recursive:true});
-    const meta={status:"active",starred:false,displayName:title,tags:checked.includes(i)?[tags[2].name]:[8,13].includes(i)?[tags[1].name]:[]};
+    const meta:{status:string;starred:boolean;displayName:string;tags:string[];sharedBy?:string}={status:"active",starred:false,displayName:title,tags:checked.includes(i)?[tags[2].name]:[8,13].includes(i)?[tags[1].name]:[]};
     if(i<4)meta.sharedBy="R. Silva";
     writeFileSync(join(dir,".texium","dashboard.json"),JSON.stringify(meta));
     const source=join(dir,"main.tex");
@@ -33,25 +33,25 @@ for(const [i,title] of titles.entries()){
     if(i===9){const bib=join(dir,"refs.bib");writeFileSync(bib,"@book{sample, title={Book}}");utimesSync(bib,time,time);}
 }
 const server=spawn(resolve(process.env.TEXIUM||"../target/debug/texium"),["serve"],{cwd,stdio:["ignore","pipe","ignore"]});
-let browser;
+let browser:Browser|undefined;
 try{
     const [line]=await once(server.stdout,"data");
     server.stdout.resume();
     browser=await chromium.launch({channel:"chrome",headless:true});
     const page=await browser.newPage({viewport:{width:1728,height:1071}});
-    const errors=[];
+    const errors:string[]=[];
     page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(6500);
-    const click=s=>page.locator(s).click();
-    const visible=s=>page.locator(s).waitFor();
-    const hidden=s=>page.locator(s).waitFor({state:"hidden"});
-    const shot=async name=>{if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/dashboard-"+name+".png")});};
+    const click=(s:string)=>page.locator(s).click();
+    const visible=(s:string)=>page.locator(s).waitFor();
+    const hidden=(s:string)=>page.locator(s).waitFor({state:"hidden"});
+    const shot=async (name:string)=>{if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/dashboard-"+name+".png")});};
     await page.goto(line.toString().split(/\s+/)[1]);
     await visible("tbody tr:nth-child(16)");
     for(const i of checked)await click("tbody tr:nth-child("+(i+1)+") input");
     await page.mouse.move(600,40);
     await shot("selection");
-    assert(await page.locator("th input").evaluate(e=>e.indeterminate));
+    assert(await page.locator("th input").evaluate((e:HTMLInputElement)=>e.indeterminate));
     for(const width of [320,375,590,768,841,1024,1440]){
         await page.setViewportSize({width,height:800});
         if(width===320)await shot("mobile");
@@ -86,24 +86,24 @@ try{
     await click('[aria-label="Tag selected projects"]');
     const mixed='#projectTags [aria-label="UNDER REVIEW"]';
     await visible(mixed);
-    assert(await page.locator(mixed).evaluate(input=>input.indeterminate));
+    assert(await page.locator(mixed).evaluate((input:HTMLInputElement)=>input.indeterminate));
     await click(mixed);assert(await page.isChecked(mixed));
     await click(mixed);assert(!await page.isChecked(mixed));
-    await click(mixed);assert(await page.locator(mixed).evaluate(input=>input.indeterminate));
+    await click(mixed);assert(await page.locator(mixed).evaluate((input:HTMLInputElement)=>input.indeterminate));
     await click('#projectTags [aria-label="PUBLISHED"]');
     await page.keyboard.press("Escape");await hidden("#projectTags");
     assert.equal(await page.locator("tr.chosen .tagPill").count(),2);
     await page.setViewportSize({width:320,height:560});
     await page.locator(".libraryBody").evaluate(el=>el.scrollTop=el.scrollHeight);
     const menu=page.locator('[aria-label="Tag selected projects"]');
-    assert((await menu.boundingBox()).y>=0);
+    assert((await menu.boundingBox())!.y>=0);
     await menu.click();await visible(mixed);
     assert(await page.locator("#projectTags").evaluate(el=>{
         const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;
     }));
     await shot("tags-mobile");
     const distances=await page.locator(".tagList").evaluate(list=>Array.from(list.querySelectorAll("label")).map(row=>{
-        const dot=row.querySelector("i").getBoundingClientRect(),text=row.querySelector("span").getBoundingClientRect();
+        const dot=row.querySelector("i")!.getBoundingClientRect(),text=row.querySelector("span")!.getBoundingClientRect();
         return [text.left-dot.right,Math.abs((text.top+text.bottom-dot.top-dot.bottom)/2)];
     }));
     assert(distances.every(([gap,offset])=>gap<=10&&offset<2),JSON.stringify(distances));

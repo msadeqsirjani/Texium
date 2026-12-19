@@ -6,7 +6,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,existsSync,readFileSync,rmSync} from
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
-import {chromium} from "playwright-core";
+import {chromium,type Browser,type Page} from "playwright-core";
 
 const cli=resolve(process.env.TEXIUM || "../target/debug/texium");
 const cwd=mkdtempSync(join(tmpdir(),"Options-"));
@@ -18,8 +18,8 @@ writeFileSync(join(cwd,"notes.bib"),"@misc{a, note = {50% done}}\n");
 writeFileSync(join(cwd,"second.tex"),"\\documentclass{article}\\begin{document}Second\\end{document}\n");
 writeFileSync(join(cwd,"bad.tex"),"\\documentclass{article}\n\\begin{document}\n\\undefinedcommand Partial output\n\\end{document}\n");
 const server=spawn(cli,["serve"],{cwd,stdio:["ignore","pipe","ignore"]});
-let browser,page;
-const errors=[];
+let browser:Browser|undefined,page!:Page;
+const errors:string[]=[];
 try {
     const [line]=await once(server.stdout,"data");
     server.stdout.resume();
@@ -29,21 +29,21 @@ try {
     page.setDefaultTimeout(10000);
     page.setDefaultNavigationTimeout(60000);
     page.on("pageerror",e=>{errors.push(e.message);console.log(e.stack);});
-    const click=sel=>page.locator(sel).click();
-    const visible=sel=>page.locator(sel).waitFor({state:"visible"});
-    const hidden=sel=>page.locator(sel).waitFor({state:"hidden"});
+    const click=(sel:string)=>page.locator(sel).click();
+    const visible=(sel:string)=>page.locator(sel).waitFor({state:"visible"});
+    const hidden=(sel:string)=>page.locator(sel).waitFor({state:"hidden"});
     const esc=()=>page.keyboard.press("Escape");
-    const choice=async (label,name)=>{
+    const choice=async (label:string,name:string)=>{
         await page.getByRole("combobox",{name:label,exact:true}).click();
         await page.getByRole("option",{name,exact:true}).click();
         await hidden(".choiceList");
     };
-    const menu=async (anchor,text)=>{await click(anchor);await page.locator("#popup").getByText(text,{exact:true}).click();};
-    const settings=async panel=>{await click("[data-action=settings]");await click("[data-panel="+panel+"]");await visible("#"+panel);};
+    const menu=async (anchor:string,text:string)=>{await click(anchor);await page.locator("#popup").getByText(text,{exact:true}).click();};
+    const settings=async (panel:string)=>{await click("[data-action=settings]");await click("[data-panel="+panel+"]");await visible("#"+panel);};
     const saved=()=>page.locator('#prefStatus:text-is("Saved in this project")').waitFor();
     const done=async()=>{await saved();await click("#done");await hidden("#preferences");};
-    const open=async name=>{await click('#tree button[title="'+name+'"]');await visible('#filename:text-is("'+name+'")');};
-    const result=text=>visible('#result:text-is("'+text+'")');
+    const open=async (name:string)=>{await click('#tree button[title="'+name+'"]');await visible('#filename:text-is("'+name+'")');};
+    const result=(text:string)=>visible('#result:text-is("'+text+'")');
 
     await page.goto(line.toString().split(/\s+/)[1],{waitUntil:"domcontentloaded"});
     await visible(".projectTitle a");
@@ -83,7 +83,7 @@ try {
     await visible("#surface .cm-fat-cursor");
     await page.reload({waitUntil:"domcontentloaded"});
     await page.waitForSelector("#pdf canvas",{timeout:35000});
-    assert.deepEqual(await page.evaluate(()=>["spelling","keymap","fontFamily"].map(id=>document.getElementById(id).value)),["en-GB","vim","lucida"]);
+    assert.deepEqual(await page.evaluate(()=>["spelling","keymap","fontFamily"].map(id=>(document.getElementById(id) as HTMLSelectElement).value)),["en-GB","vim","lucida"]);
     await settings("writing");
     await choice("Keybindings","None");await choice("Spell check","Off");
     await click("[data-panel=appearance]");await choice("Font family","Monaco / Menlo / Consolas");
@@ -101,7 +101,7 @@ try {
     await result("Build failed");
     await open("bad.tex");
     await visible(".cm-gutter-lint .cm-lint-marker-error");
-    assert.equal(await page.locator(".cm-lintPoint-error").first().evaluate(el=>el.closest(".cm-line").textContent),"\\undefinedcommand Partial output");
+    assert.equal(await page.locator(".cm-lintPoint-error").first().evaluate(el=>el.closest(".cm-line")!.textContent),"\\undefinedcommand Partial output");
     await settings("compiler");
     await click("#stopOnError");
     await done();
@@ -120,12 +120,12 @@ try {
     await click("#compile");
     await result("PDF up to date");
     assert.equal(await page.locator(".cm-lint-marker-error").count(),0);
-    const savedMain=async name=>{
+    const savedMain=async (name:string)=>{
         for(let i=0;i<50&&JSON.parse(readFileSync(join(cwd,".texium/editor.json"),"utf8")).mainFile!==name;i++)await page.waitForTimeout(100);
         assert.equal(JSON.parse(readFileSync(join(cwd,".texium/editor.json"),"utf8")).mainFile,name);
-        assert.equal(await page.locator("#mainFile").evaluate(el=>el.value),name);
+        assert.equal(await page.locator("#mainFile").evaluate((el:HTMLSelectElement)=>el.value),name);
     };
-    const more=async(item,label)=>{
+    const more=async(item:string,label:string)=>{
         await page.locator('#tree [title="Actions for '+item+'"]').click();
         await page.locator("#popup").getByText(label,{exact:true}).click();
         await visible("#fileDialog");
@@ -161,11 +161,11 @@ try {
     console.log("Output files, clear cache and fresh recompile passed");
 
     const view=page.locator("#surface .cm-editor");
-    const edit=(from,to,insert)=>view.evaluate(async (el,[from,to,insert])=>{
-        const {EditorView}=await import("/api.js");EditorView.findFromDOM(el).dispatch({changes:{from,to,insert}});
-    },[from,to,insert]);
-    const text=()=>view.evaluate(async el=>(await import("/api.js")).EditorView.findFromDOM(el).state.doc.toString());
-    const mode=async name=>{await click(".reviewModeToggle");
+    const edit=(from:number,to:number,insert:string)=>view.evaluate(async (el:HTMLElement,{from,to,insert})=>{
+        const {EditorView}=await import("/api.js");EditorView.findFromDOM(el)!.dispatch({changes:{from,to,insert}});
+    },{from,to,insert});
+    const text=()=>view.evaluate(async (el:HTMLElement)=>(await import("/api.js")).EditorView.findFromDOM(el)!.state.doc.toString());
+    const mode=async (name:string)=>{await click(".reviewModeToggle");
         // The menu must be on top at its own centre, not clipped by the breadcrumb row.
         assert(await page.locator(".reviewModeMenu").evaluate(el=>{const r=el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),"mode menu is hidden");
@@ -183,7 +183,7 @@ try {
     await hidden(".cm-trackInsert");assert.equal(await text(),"Tracked  text\n");
     for(let i=0;i<40&&!existsSync(join(cwd,".texium/changes.json"));i++)await page.waitForTimeout(100);
     await page.waitForTimeout(1200);
-    const stored=JSON.parse(readFileSync(join(cwd,".texium/changes.json"),"utf8"));
+    const stored:{path:string;kind:string;text:string}[]=JSON.parse(readFileSync(join(cwd,".texium/changes.json"),"utf8"));
     assert.deepEqual(stored.map(c=>[c.path,c.kind,c.text]),[["extra.tex","delete","Extra"]]);
     await view.click();await page.keyboard.press("ControlOrMeta+s");await visible('#state:text-is("Saved")');
     await page.reload({waitUntil:"domcontentloaded"});await page.waitForSelector("#pdf canvas",{timeout:40000});
@@ -205,7 +205,7 @@ try {
     await click("[data-action=history]");await visible("#history");
     await page.locator('.revisionChange:has-text("extra.tex")').first().waitFor();
     await page.locator('.revisionChange:has-text("unclosed.tex")').first().waitFor();
-    assert.match(await page.locator(".revisionChange").first().textContent(),/unclosed\.tex/);
+    assert.match(await page.locator(".revisionChange").first().innerText(),/unclosed\.tex/);
     await page.locator('.revisionPick:has-text("extra.tex")').first().click();
     await visible('.historyFileInfo strong:text-is("extra.tex")');
     await visible('.historyFileList button[title="extra.tex"] .historyBadge');

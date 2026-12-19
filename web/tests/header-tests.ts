@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,writeFileSync,existsSync,rmSync} from "node:fs"
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
-import {chromium} from "playwright-core";
+import {chromium,type Browser,type Page} from "playwright-core";
 
 const cli=resolve(process.env.TEXIUM || "../target/debug/texium");
 const cwd=mkdtempSync(join(tmpdir(),"Academic-"));
@@ -13,8 +13,8 @@ execFileSync(cli,["init"],{cwd});
 writeFileSync(join(cwd,"notes.tex"),"Included words\n\\label{fig:old}\n% \\label{fig:ignored}");
 writeFileSync(join(cwd,"library.bib"),"@article{smith2026, title={Sample}}\n@book{brown2025, title={Book}}");
 const server=spawn(cli,["serve"],{cwd,stdio:["ignore","pipe","ignore"]});
-let browser,page;
-const errors=[];
+let browser:Browser|undefined,page!:Page;
+const errors:string[]=[];
 try {
     const [line]=await once(server.stdout,"data");
     server.stdout.resume();
@@ -23,9 +23,9 @@ try {
     page.setDefaultTimeout(10000);
     page.setDefaultNavigationTimeout(60000);
     page.on("pageerror",e=>{errors.push(e.message);console.log(e.stack);});
-    const click=sel=>page.locator(sel).click();
-    const visible=sel=>page.locator(sel).waitFor({state:"visible"});
-    const hidden=sel=>page.locator(sel).waitFor({state:"hidden"});
+    const click=(sel:string)=>page.locator(sel).click();
+    const visible=(sel:string)=>page.locator(sel).waitFor({state:"visible"});
+    const hidden=(sel:string)=>page.locator(sel).waitFor({state:"hidden"});
     const esc=()=>page.keyboard.press("Escape");
     await page.goto(line.toString().split(/\s+/)[1],{waitUntil:"domcontentloaded"});
     await visible(".projectTitle a");
@@ -34,26 +34,26 @@ try {
     await page.waitForSelector("#pdf canvas",{timeout:35000});
     await visible("#compile:enabled");
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("[id]")].map(e=>e.id).filter((id,i,a)=>a.indexOf(id)!==i)),[]);
-    const header=name=>page.locator('#menus button:text-is("'+name+'")');
-    const row=(label,level=0)=>page.locator('#popup'+(level||"")+' > button[data-label="'+label+'"]');
-    const menu=async (name,...labels)=>{
+    const header=(name:string)=>page.locator('#menus button:text-is("'+name+'")');
+    const row=(label:string,level=0)=>page.locator('#popup'+(level||"")+' > button[data-label="'+label+'"]');
+    const menu=async (name:string,...labels:string[])=>{
         await header(name).click();
         for(const [i,label] of labels.entries())await row(label,i).click();
     };
-    const screenshot=async name=>{
+    const screenshot=async (name:string)=>{
         if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/menu-"+name+".png")});
     };
     const editor=page.locator("#surface .cm-editor");
-    const text=()=>editor.evaluate(async el=>(await import("/api.js")).EditorView.findFromDOM(el).state.doc.toString());
-    const select=async value=>editor.evaluate(async (el,value)=>{
-        const view=(await import("/api.js")).EditorView.findFromDOM(el);
+    const text=()=>editor.evaluate(async (el:HTMLElement)=>(await import("/api.js")).EditorView.findFromDOM(el)!.state.doc.toString());
+    const select=async (value:string)=>editor.evaluate(async (el:HTMLElement,value)=>{
+        const view=(await import("/api.js")).EditorView.findFromDOM(el)!;
         view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value},selection:{anchor:0,head:value.length}});
     },value);
     const original=await text();
     for(const width of [841,960,1100,1152,1440]){
         await page.setViewportSize({width,height:820});
         const name=await page.locator("#title").boundingBox(),help=await header("Help").boundingBox();
-        assert(help&&name.x>=help.x+help.width-1,"title overlaps Help at "+width);
+        assert(help&&name&&name.x>=help.x+help.width-1,"title overlaps Help at "+width);
     }
     for(const [name,group,first] of [["File","Download","Source (.zip)"],["Insert","Math","Inline math"],["Insert","Figure","From computer"],["View","PDF zoom","Zoom in"]]){
         await header(name).click();
@@ -157,7 +157,7 @@ try {
     await visible('#projectName:text-is("Another paper")');
     const recent=()=>page.evaluate(async()=>{
         const res=await fetch("/api/projects",{headers:{Authorization:"Bearer "+sessionStorage.getItem("session")}});
-        return (await res.json()).find(project=>project.id==="root").recent;
+        return ((await res.json()) as {id:string;recent:number}[]).find(project=>project.id==="root")!.recent;
     });
     const opened=await recent();
     await menu("Insert","Figure","From another project");await visible('#commandResults button:has-text("local.png")');

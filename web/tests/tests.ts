@@ -5,7 +5,7 @@ import {mkdtempSync,readFileSync,writeFileSync,existsSync,rmSync} from "node:fs"
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
-import {chromium} from "playwright-core";
+import {chromium,type Browser,type Page} from "playwright-core";
 
 const cli=resolve(process.env.TEXIUM || "../target/debug/texium");
 const cwd=mkdtempSync(join(tmpdir(),"Academic-"));
@@ -13,8 +13,8 @@ execFileSync(cli,["init"],{cwd});
 writeFileSync(join(cwd,"notes.tex"),"\\label{fig:old}\n% \\label{fig:ignored}");
 writeFileSync(join(cwd,"library.bib"),"@article{smith2026, title={Sample}}\n@book{brown2025, title={Book}}");
 const server=spawn(cli,["serve"],{cwd,stdio:["ignore","pipe","ignore"]});
-let browser,page;
-const errors=[];
+let browser:Browser|undefined,page!:Page;
+const errors:string[]=[];
 try {
     const [line]=await once(server.stdout,"data");
     server.stdout.resume();
@@ -25,16 +25,16 @@ try {
     await page.addInitScript(()=>{if(!localStorage.getItem("texium.view.root"))localStorage.setItem("texium.view.root",JSON.stringify({tabs:true}));});
     page.setDefaultNavigationTimeout(60000);
     page.on("pageerror",e=>{errors.push(e.message);console.log(e.stack);});
-    const click=sel=>page.locator(sel).click();
-    const visible=sel=>page.locator(sel).waitFor({state:"visible"});
-    const hidden=sel=>page.locator(sel).waitFor({state:"hidden"});
+    const click=(sel:string)=>page.locator(sel).click();
+    const visible=(sel:string)=>page.locator(sel).waitFor({state:"visible"});
+    const hidden=(sel:string)=>page.locator(sel).waitFor({state:"hidden"});
     const esc=()=>page.keyboard.press("Escape");
-    const choice=async (label,name)=>{
+    const choice=async (label:string,name:string)=>{
         await page.getByRole("combobox",{name:label,exact:true}).click();
         await page.getByRole("option",{name,exact:true}).click();
         await hidden(".choiceList");
     };
-    const menu=async (anchor,text)=>{await click(anchor);await page.locator("#popup").getByText(text,{exact:true}).click();};
+    const menu=async (anchor:string,text:string)=>{await click(anchor);await page.locator("#popup").getByText(text,{exact:true}).click();};
     await page.goto(line.toString().split(/\s+/)[1],{waitUntil:"domcontentloaded"});
     await visible(".projectTitle a");
     assert.equal(await page.locator("#editor").count(),0);
@@ -109,7 +109,7 @@ try {
         const all=page.locator('th [aria-label="Select all"]');
         const before=await all.boundingBox();
         await all.click();
-        assert.equal((await all.boundingBox()).y,before.y);
+        assert.equal((await all.boundingBox())!.y,before!.y);
         assert(await page.locator("#projects").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
         await click('.bulk [title="Clear selection"]');
     }
@@ -190,11 +190,11 @@ try {
             assert(icon && Math.abs(box.y+box.height/2-icon.y-icon.height/2)<1,selector+" alignment");
         }
         await page.waitForFunction(()=>{
-            const pdf=document.getElementById("pdf");
-            return Math.abs(pdf.clientWidth-32-pdf.querySelector("canvas").getBoundingClientRect().width)<2;
+            const pdf=document.getElementById("pdf")!;
+            return Math.abs(pdf.clientWidth-32-pdf.querySelector("canvas")!.getBoundingClientRect().width)<2;
         });
         if(width===1440 && process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/editor.png")});
-        if(width===1152)assert((await page.locator(".pdfbar").boundingBox()).height<48,"unnecessary toolbar wrapping");
+        if(width===1152)assert((await page.locator(".pdfbar").boundingBox())!.height<48,"unnecessary toolbar wrapping");
         if(width===1152 && process.env.SCREENSHOT) await page.screenshot({path:process.env.SCREENSHOT,clip:{x:0,y:0,width,height:175}});
     }
     assert(await page.evaluate(()=>{
@@ -204,7 +204,7 @@ try {
         document.body.append(sample);
         const expected=getComputedStyle(sample).backgroundColor;
         sample.remove();
-        return ["#compile","#code"].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundColor===expected);
+        return ["#compile","#code"].every(selector=>getComputedStyle(document.querySelector(selector)!).backgroundColor===expected);
     }));
     console.log("Responsive toolbar, PDF sizing, palette and chevrons passed");
     for(const width of [375,1440]){
@@ -287,7 +287,7 @@ try {
     assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Welcome"));
     console.log("Menus, export, settings changes, reset, replace, undo and redo passed");
     const history=()=>click("[data-action=history]");
-    const versionAction=async label=>{
+    const versionAction=async (label:string)=>{
         await click('#history .revision[data-selected=true] [title="More actions"]');
         await click('#history .versionActions button:text-is("'+label+'")');
     };
@@ -344,9 +344,9 @@ try {
     await page.setViewportSize({width:1024,height:800});
     await menu("#addFile","New folder");await esc();await hidden("#fileDialog");
     await page.setViewportSize({width:1440,height:800});
-    const add=name=>click('#addSlot [title="'+name+'"]');
-    const more=(file,name)=>menu('[title="Actions for '+file+'"]',name);
-    const submit=async path=>{
+    const add=(name:string)=>click('#addSlot [title="'+name+'"]');
+    const more=(file:string,name:string)=>menu('[title="Actions for '+file+'"]',name);
+    const submit=async (path?:string)=>{
         if(path)await page.fill("#filePath",path);
         await click("#fileSubmit");await hidden("#fileDialog");
     };
@@ -358,14 +358,14 @@ try {
     await more("parts","New file");await submit("parts/note.tex");
     await visible('#filename:text-is("parts/note.tex")');
     const sourceEditor=page.locator("#surface .cm-editor");
-    const getText=()=>sourceEditor.evaluate(async el=>{
+    const getText=()=>sourceEditor.evaluate(async (el:HTMLElement)=>{
         const {EditorView}=await import("/api.js");
-        return EditorView.findFromDOM(el).state.doc.toString();
+        return EditorView.findFromDOM(el)!.state.doc.toString();
     });
-    async function selectText(text,cursor){
-        await sourceEditor.evaluate(async (el,{text,cursor})=>{
+    async function selectText(text:string,cursor?:number){
+        await sourceEditor.evaluate(async (el:HTMLElement,{text,cursor})=>{
             const {EditorView}=await import("/api.js");
-            const view=EditorView.findFromDOM(el);
+            const view=EditorView.findFromDOM(el)!;
             view.dispatch({changes:{from:0,to:view.state.doc.length,insert:text},
                 selection:{anchor:cursor??0,head:cursor??text.length}});
         },{text,cursor});
@@ -396,7 +396,7 @@ try {
     await visible("#equationForm textarea:focus");
     await click('#equationForm [title="Fraction"]');
     assert.equal(await page.inputValue("#equationForm textarea"),"\\frac{x+1}{b}");
-    assert.equal(await page.locator("#equationForm textarea").evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),"x+1");
+    assert.equal(await page.locator("#equationForm textarea").evaluate((el:HTMLTextAreaElement)=>el.value.slice(el.selectionStart,el.selectionEnd)),"x+1");
     await page.fill("#equationForm textarea","\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}");
     await click('#equationForm button:text-is("Display")');
     await visible(".mathPreview math mfrac");
@@ -569,12 +569,12 @@ try {
     await selectText(valid);
     await click("#compile");await visible('#result:text-is("PDF up to date")');
     console.log("Error dismissal and successful retry passed");
-    const input=async text=>{
+    const input=async (text:string)=>{
         await selectText("",0);await page.locator(".cm-content").focus();
         await page.keyboard.type(text);
     };
     const value=getText;
-    const hint=async name=>{
+    const hint=async (name:string)=>{
         await visible('.cm-tooltip-autocomplete li[aria-selected=true] .cm-completionLabel:text-is("'+name+'")');
     };
     await input("\\sec");
