@@ -105,6 +105,17 @@ whose quote was removed appears only in **Overview**.
 Comments and replies are stored in `.texium/comments.json`. They use your
 dashboard profile name.
 
+The mode switcher at the right of the breadcrumb row chooses how edits apply.
+**Editing** changes the document directly. **Reviewing** records your edits
+as suggestions: added text is highlighted and deleted text stays visible,
+struck through. Each suggestion appears in the Review panel beside its line.
+Select the check mark to accept it or the cross to reject it, which removes
+the added text or restores the deleted text. **Viewing** makes the editor
+read-only. Texium remembers the mode for each project in this browser.
+Suggestions are stored in `.texium/changes.json` with the text they cover,
+so they survive reloads. If the file changes outside the editor and a
+suggestion's text can no longer be found, Texium drops that suggestion.
+
 **Share → Download review ZIP** includes all discussions, including resolved
 threads. **Share via device** uses the system share sheet where supported.
 Import the ZIP through **New project → Upload project ZIP**. This creates an
@@ -136,7 +147,8 @@ remains visible after a failed or cancelled build. During compilation, click
 The next compile forces a fresh LaTeX pass. Use the page and zoom controls to
 navigate, or download the PDF. Share saves a copy of the PDF or current source.
 
-To find a source line in the PDF, click the **Ln / Col** readout under the
+To find a source line in the PDF, click the **Ln / Col** readout in the
+breadcrumb row above the
 editor, choose **View → Show in PDF**, or press Ctrl+Alt+J (⌘+Option+J on
 macOS). A green marker briefly highlights the corresponding location.
 Double-click text in the PDF to open the nearest source line, including
@@ -228,24 +240,24 @@ Select the logs button beside **Recompile** to replace the preview with the
 logs pane. A red badge counts errors and an orange badge counts warnings. A
 failed build opens the pane and the next successful build closes it again.
 Use **All logs**, **Errors**, **Warnings** and **Info** to filter entries,
-**Raw logs** to read the full log, and the list to choose one of the last ten
-builds in this tab. Download the log (up to 2 MiB) with the download button.
+and **Raw logs** to read the full log of the latest build. Download the log (up to 2 MiB) with the download button.
 When LaTeX reports a project file and line number, select the file link on
 the entry to jump there. The chip in the lower corner of the preview shows
 the build status. Select it to open the logs.
 
 Open **File → Version history** or click the clock in the header to review
-the active file. Select a different file in the file tree on the left, or
-in the file menu on a small screen. History is kept for each file
-separately. Each changed save, including a Live save, keeps the previous
+the project history. The list on the right shows the saves of every file,
+newest first. The file tree on the left marks the file that the selected
+version edited. Select another file to see it as it was at that moment, or
+use the file menu on a small screen. Each changed save, including a Live save, keeps the previous
 source in `.texium/history`. The last 30 versions per project-relative path
 survive server restarts. Renaming a source leaves its history at the old path.
 History stays on disk after deletion and is visible again if you reuse the path.
 
-Each entry on the right is the file as a save left it. The document shows
+Each entry on the right is a file as a save left it. The document shows
 that version in full. Text the save added is highlighted in green and text
 it removed is struck through in red. Use the arrows at the bottom to move
-between changes. **Oldest kept version** is the file before the oldest
+between changes. **Oldest kept version** is a file before its oldest
 recorded save. Use the ⋮ menu on an entry to label, download or restore that
 version, and **Labels** to list labelled versions. Labels follow the same
 30-version retention limit. Save unsaved edits before choosing **Restore
