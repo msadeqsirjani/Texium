@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef,useState} from "react";
-import {FileText,Inbox,List,MessageSquare,MessagesSquare,X} from "../ui/icons";
+import {CommentMark,FileText,Inbox,ListRows,Pencil,QuestionAnswer,X} from "../ui/icons";
 import type {Tracked} from "../editor/track";
 import {ChangeEntry} from "./changes";
 import {Entry,NewComment} from "./entry";
@@ -29,10 +29,10 @@ export function Panel({mini,path,located,changed,draftTop,all,height}:{mini:bool
     if(mini)return <div className="reviewLayer" ref={layer}>
         {changed.map(({change,top})=><button key={change.id} className="reviewIndicator change" data-top={top}
             title={(change.kind==="insert"?"Added: ":"Deleted: ")+change.text.slice(0,80)} onClick={()=>session.setOpen(true)}>
-            <MessageSquare/></button>)}
+            <Pencil/></button>)}
         {located.map(({thread,top})=><button key={key(thread)} className="reviewIndicator" data-top={top}
             title={thread.messages[0].author+": "+thread.messages[0].text} onClick={()=>{state.focused=key(thread);session.setOpen(true);}}>
-            <MessageSquare/></button>)}
+            <CommentMark/></button>)}
     </div>;
     const resolved=state.threads.filter(t=>t.resolved);
     const byFile=new Map<string,Thread[]>();
@@ -52,9 +52,9 @@ export function Panel({mini,path,located,changed,draftTop,all,height}:{mini:bool
             {changed.map(({change,top})=><ChangeEntry key={change.id} change={change} top={top} view={session.host!.editor.view}
                 done={()=>{session.persistLater();session.render();}}/>)}
             {state.loaded&&!located.length&&!changed.length&&draftTop===undefined&&<div className="reviewEmpty">
-                <div className="reviewEmptyIcon"><MessagesSquare/></div>
-                <p><strong>No comments yet</strong></p>
-                <p>Select text and choose Add comment to start a discussion.</p>
+                <div className="reviewEmptyIcon"><QuestionAnswer/></div>
+                <p><strong>No comments or suggestions</strong></p>
+                <p>No one has commented or left any suggestions yet.</p>
             </div>}
         </div>:<div className="reviewOverview">
             {!byFile.size&&state.loaded&&<p className="reviewOverviewEmpty">No open comments in this project.</p>}
@@ -62,7 +62,7 @@ export function Panel({mini,path,located,changed,draftTop,all,height}:{mini:bool
         </div>}
         <div className="reviewFooter" role="tablist">
             <button role="tab" aria-selected={tab==="file"} className={tab==="file"?"active":""} onClick={()=>setTab("file")}><FileText/>Current file</button>
-            <button role="tab" aria-selected={tab==="overview"} className={tab==="overview"?"active":""} onClick={()=>setTab("overview")}><List/>Overview</button>
+            <button role="tab" aria-selected={tab==="overview"} className={tab==="overview"?"active":""} onClick={()=>setTab("overview")}><ListRows/>Overview</button>
         </div>
         {removing&&<DeleteThread thread={removing} close={()=>setRemoving(undefined)}/>}
     </div>;

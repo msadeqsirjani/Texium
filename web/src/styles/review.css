@@ -92,6 +92,9 @@ main.reviewing .rail [data-action=comments]::after{opacity:1}
 :root[data-dark=true] #surface .cm-trackDelete{color:hsl(140,60%,65%)}
 .reviewChangeBody{display:flex;gap:6px;align-items:baseline;font-size:14px;color:var(--muted);overflow-wrap:anywhere}
 .reviewChangeBody ins{text-decoration:none;color:var(--ink);background:hsla(140,70%,40%,.18)}
+.reviewChangeBody svg{width:16px;height:16px;flex:none;align-self:center}
+.changeAdded{color:var(--accent)}
+.changeDeleted{color:var(--danger)}
 .reviewChangeBody del{color:var(--ink)}
 .reviewIndicator.change{color:hsl(140,70%,35%)}
 #reviewMode{display:flex}

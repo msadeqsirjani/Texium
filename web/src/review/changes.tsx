@@ -1,4 +1,4 @@
-import {Check,X} from "../ui/icons";
+import {ChangeAdded,ChangeDeleted,Check,X} from "../ui/icons";
 import {accept,reject,type Tracked} from "../editor/track";
 import type {EditorView} from "@codemirror/view";
 
@@ -17,12 +17,13 @@ export function ChangeEntry({change,top,view,done}:{change:Tracked;top?:number;v
         <div className="reviewEntryHeader">
             <div><div className="reviewUser"><span className="reviewUserBadge"/>{change.author}</div><div className="reviewTime">{stamp(change.time)}</div></div>
             <div className="reviewActions">
-                <button title="Accept" onClick={()=>{accept(view,change);done();}}><Check/></button>
-                <button title="Reject" onClick={()=>{reject(view,change);done();}}><X/></button>
+                <button title="Accept change" onClick={()=>{accept(view,change);done();}}><Check/></button>
+                <button title="Reject change" onClick={()=>{reject(view,change);done();}}><X/></button>
             </div>
         </div>
         <div className="reviewChangeBody">
-            <span>{added?"Added":"Deleted"}</span>
+            {added?<ChangeAdded className="changeAdded"/>:<ChangeDeleted className="changeDeleted"/>}
+            <span>{added?"Added":"Deleted"}:</span>
             {added?<ins>{preview(change.text)}</ins>:<del>{preview(change.text)}</del>}
         </div>
     </article>;

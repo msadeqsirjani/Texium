@@ -110,8 +110,8 @@ function tooltip(){
         const button=document.createElement("button");
         button.type="button";button.className="reviewTooltipButton";
         const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-        svg.setAttribute("viewBox","0 -960 960 960");svg.setAttribute("class","msi msi-add_comment");
-        for(const d of iconPaths.add_comment){const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",d);svg.append(path);}
+        svg.setAttribute("viewBox","0 -960 960 960");svg.setAttribute("class","msi msi-chat");
+        for(const d of iconPaths.chat){const path=document.createElementNS(svg.namespaceURI,"path");path.setAttribute("d",d);svg.append(path);}
         const label=document.createElement("span");label.textContent="Add comment";
         button.append(svg,label);
         button.onmousedown=event=>event.preventDefault();
