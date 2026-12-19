@@ -34,7 +34,7 @@ fn run_document_tool(
         )
     })?;
     session.tree.lock().map_err(error)?.check(headers)?;
-    let main = super::compile_settings(session)?.main;
+    let main = super::compile::compile_settings(session)?.main;
     let source = super::read_source(session.root.join(&main)).map_err(error)?;
     let (program, mime) = match format {
         "count" => ("texcount", "text/plain"),
