@@ -120,13 +120,56 @@ with `--install` to test a fresh network installation.
 
 ### Local editor
 
+- [x] Open a React project dashboard with search, sorting, stars, tags, bulk archive, trash and restore.
+- [x] Keep selection controls visible while scrolling and support mixed tag assignments, search, keyboard navigation and cancellation.
+- [x] List recent local projects and create blank documents, research articles and reports.
+- [x] Round-trip a multi-file project through ZIP export and import. Check invalid archives and project isolation.
+
+- [x] Manage project sources, folders and uploaded assets in the React sidebar.
+- [x] Protect unsaved tabs on close and retain undo history when reopened.
+- [x] Toggle inline formatting, render nested single-line styles and insert list environments.
+- [x] Generate tables and figures from the editor. Exercise compilation with local TeX.
+- [x] Edit Texium-generated tables and figures in Visual Editor. Preview local images and first-page PDF figures, handle missing files and undo changes.
+- [x] Navigate the six editor menus and nested commands by pointer, keyboard and touch. Test document exports, TeXcount, layout changes, project copy, display name changes and figure imports.
+- [x] Exercise dialogs, toolbar alignment, and file operations with the browser suite in `web/tests.mjs`.
+
 - [x] Start a private loopback session with `texium serve`. Require the session key for project APIs and reject foreign origins and unexpected hosts.
 - [x] Load and atomically save main.tex. Reject stale revisions, unsupported engines and oversized input. Exercise the HTTP API with `python3 tests/web.py --texium target/release/texium`.
 - [x] Build locally through texium-core, preview and download the PDF, and retain the last successful preview on failure. Verified editing, compilation and failure handling in headless Chrome on macOS.
-- [x] Edit included sources and bibliography files using CodeMirror, browse the outline and navigate PDF.js previews.
+- [x] Edit included sources and bibliography files using CodeMirror 6, browse the outline and navigate PDF.js previews.
+- [x] Fold sections and environments, match brackets and offer optional bracket pairing.
+- [x] Preview inline and display math locally, edit formulas in Visual Editor and undo equation changes.
+- [x] Suggest LaTeX commands, environments, citation keys, labels and project paths. Include unsaved changes from other tabs.
 - [x] Jump to project files, sections, labels and bibliography keys. Open a compiler error at its reported source line.
+- [x] Retain source versions locally, compare lines and restore a version as an undoable edit.
 - [x] Offer optional live compilation and compare the two most recent successful PDFs by page.
-- [ ] Add cancellation and recovery for interrupted builds.
+- [x] Save editor and compiler preferences per project, search across open and indexed files, and filter build logs and diagnostics.
+- [x] Add cancellation and recovery for interrupted editor builds.
+- [x] Navigate between source lines and PDF positions in the local web editor with SyncTeX, including files loaded with `\input`.
+- [x] Select a top-level main document, compile in draft mode or past errors, and list, download or clear build output. Reject output paths outside `.texium/build/<engine>` and clearing during a build.
+- [x] Mark compiler errors in the editor gutter. Check environments, braces and math delimiters while typing, with an off switch for macro-heavy sources.
+- [x] Offer browser spell checking, Vim and Emacs keybindings and editor font choices. Persist them per project.
+- [x] Move files and folders by drag and drop. Upload files dropped from the system into a folder.
+
+On 2026-12-19, macOS passed `python3 tests/web.py --texium target/release/texium`
+(including the compile options session), `node editor-options-tests.mjs` in
+`web/` with `TEXIUM=../target/release/texium`, the four earlier browser suites,
+and the Rust format, Clippy and test checks. The code check reported nothing
+for the six test fixtures and flagged 17 of the first 300 TeX Live 2025
+latex documentation sources,
+which rely on custom verbatim environments or macros that open environments.
+
+On 2026-12-19, the editor and dashboard were aligned with the current hosted
+LaTeX editor design: colour tokens, the default source theme, settings lists,
+rail and file tree sizes, the logs pane and the dashboard sidebar. macOS
+passed the five browser suites in `web/` and `python3 tests/web.py` with the
+release binary.
+The same day, comments moved to a review panel docked beside the source with
+line-aligned threads, replies, edits, resolution, an overview and resolved
+threads. Version history now shows each saved version with its additions and
+deletions highlighted. All five browser suites passed again.
+Icons now come from Material Symbols Rounded (filled, weight 400), generated
+by `web/material.mjs` from `web/icons.json`. All five browser suites passed.
 
 ### Web services and deployment
 
@@ -143,7 +186,8 @@ with `--install` to test a fresh network installation.
 
 - [ ] Evaluate Yrs/Yjs using simultaneous edits, dropped connections and offline changes. Require convergence after reconnect and restart.
 - [ ] Add project invitations, sharing links and role checks. Verify revocation for live sessions and cached artifacts.
-- [ ] Persist version history and named revisions. Restore an older version without losing subsequent history.
+- [x] Persist per-file version history and named revisions. Restore an older version without losing subsequent history.
+- [x] Store local review discussions with quotes, replies, resolution and deletion. Round-trip discussions through a separate review ZIP.
 - [ ] Anchor comments and discussions to source ranges. Test document edits, deletion and resolution across clients.
 - [ ] Track proposed edits with author attribution, acceptance and rejection. Verify stable positions during concurrent edits.
 - [ ] Integrate Git and GitHub import, pull and push with scoped credentials. Surface merge conflicts without discarding unsaved work.

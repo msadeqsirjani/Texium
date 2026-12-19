@@ -6,10 +6,24 @@ checksums, `tempfile` for staged writes, `tar` and `xz2` for TeX Live archives,
 and `anyhow` for package diagnostics. Remote access invokes the host's `curl`.
 The XZ reader uses `lzma-sys`. Include the linked liblzma build in release
 dependency reviews.
-The local editor uses Axum and Tokio (MIT) for HTTP and asynchronous
+The local editor uses the Rust `zip` crate with Deflate support for project archives.
+It uses Axum and Tokio (MIT) for HTTP and asynchronous
 execution. It uses getrandom (MIT OR Apache-2.0) for session keys and
-reuses sha2 and tempfile for revision checks and staged writes. The CLI embeds CodeMirror 5.65.18, PDF.js 4.10.38 and
-selected Lucide 0.468.0 icons. Their licenses are in `crates/texium/src/web/vendor/`. Include the server dependencies in CLI inventories.
+reuses sha2 and tempfile for revision checks and staged writes. The CLI embeds PDF.js 4.10.38 and
+selected Material Symbols Rounded icons (Apache-2.0) from `@material-symbols/svg-400`. Their licenses
+are in `crates/texium/src/web/vendor/`. `web/material.mjs` extracts the icons listed in `web/icons.json`.
+The dashboard also embeds React, React DOM, Scheduler, jsdiff
+and CodeMirror 6 with the stex stream parser and Lezer highlighting.
+The editor bundles the CodeMirror lint and search packages and the Replit
+Vim and Emacs keymaps (`@replit/codemirror-vim`, `@replit/codemirror-emacs`), all MIT.
+KaTeX (MIT) generates MathML locally for equation previews.
+The project dashboard embeds the Latin subset of Noto Sans from
+`@fontsource-variable/noto-sans` under the SIL Open Font License.
+Texium invokes the host's TeXcount for word counts, Pandoc for document
+conversion and latexpand for multi-file conversions. The editor menu
+grouping follows the [Overleaf toolbar menu definitions](https://github.com/overleaf/overleaf/blob/main/services/web/frontend/js/features/ide-react/components/toolbar/menu-bar.tsx).
+See `web/package-lock.json` for the resolved versions and
+`crates/texium/src/web/dashboard.js.LEGAL.txt` for the bundled notices and licenses. Include the server dependencies in CLI inventories.
 The locked transitive graph includes `unicode-ident`, which also declares
 Unicode-3.0. Cargo publishing is disabled while Texium's project license
 is being decided. The project cache contains local copies of TeX inputs
