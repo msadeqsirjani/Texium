@@ -3,9 +3,9 @@
   "AddComment": "add_comment",
   "AddPhoto": "add_photo_alternate",
   "Archive": "inventory_2",
-  "ArrowDown": "arrow_downward",
+  "ArrowDown": "arrow_downward_alt",
   "ArrowLeft": "arrow_back",
-  "ArrowUp": "arrow_upward",
+  "ArrowUp": "arrow_upward_alt",
   "ArrowUpRight": "north_east",
   "BibOutline": "book_5@outline",
   "Bold": "format_bold",
@@ -105,7 +105,12 @@
   "X": "close",
   "Zap": "bolt",
   "ZoomIn": "zoom_in",
-  "ZoomOut": "zoom_out"
+  "ZoomOut": "zoom_out",
+  "FileCopy": "file_copy",
+  "PictureAsPdf": "picture_as_pdf",
+  "RestorePage": "restore_page",
+  "Clear": "clear",
+  "CropFree": "crop_free"
  },
  "sprite": {
   "bold": "format_bold",
@@ -158,5 +163,15 @@
   "error",
   "circle-help",
   "settings"
- ]
+ ],
+ "phosphor": {
+  "PhFolder": "folder",
+  "PhTrash": "trash",
+  "PhTagSimple": "tag-simple",
+  "PhPlus": "plus",
+  "PhDotsThreeVertical": "dots-three-vertical",
+  "PhQuestion": "question",
+  "PhUser": "user",
+  "PhBookBookmark": "book-bookmark"
+ }
 }

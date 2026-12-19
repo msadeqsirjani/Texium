@@ -7,6 +7,7 @@ const names = ["@fontsource-variable/noto-sans","react","react-dom","scheduler",
     "@lezer/common","@lezer/highlight","@lezer/lr","@marijn/find-cluster-break",
     "style-mod","crelt","w3c-keyname"];
 const symbols = "Material Symbols Rounded\n" + readFileSync("../crates/texium/src/web/vendor/material-symbols-LICENSE", "utf8").trim();
-const text = [symbols, ...names.map(name => name + "\n" + readFileSync("node_modules/" + name + "/LICENSE", "utf8").trim())].join("\n\n");
+const phosphor = "Phosphor Icons\n" + readFileSync("../crates/texium/src/web/vendor/phosphor-LICENSE", "utf8").trim();
+const text = [symbols, phosphor, ...names.map(name => name + "\n" + readFileSync("node_modules/" + name + "/LICENSE", "utf8").trim())].join("\n\n");
 writeFileSync("../crates/texium/src/web/dist/dashboard.js.LEGAL.txt",
     "Third-party software bundled in the Texium web editor.\n\n" + text + "\n");

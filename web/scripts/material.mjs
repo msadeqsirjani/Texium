@@ -37,6 +37,15 @@ for (const [component, value] of Object.entries(map.components)) {
     used[value] = d;
     lines.push(`export const ${component} = icon(${JSON.stringify(name)}, ${JSON.stringify(d)});`);
 }
+// The project dashboard uses Phosphor icons (MIT) at regular weight, as hosted editors do.
+const phosphor = JSON.parse(readFileSync("scripts/phosphor.json", "utf8"));
+lines.push("const ph = (name: string, d: string[]): LucideIcon => props =>",
+    '    <svg viewBox="0 0 256 256" aria-hidden="true" focusable="false" {...props}',
+    '        className={"phi phi-" + name + (props.className ? " " + props.className : "")}>',
+    "        {d.map((value, i) => <path key={i} d={value}/>)}",
+    "    </svg>;");
+for (const [component, name] of Object.entries(map.phosphor ?? {}))
+    lines.push(`export const ${component} = ph(${JSON.stringify(name)}, ${JSON.stringify(phosphor[name])});`);
 lines.push(`export const iconPaths: Record<string, string[]> = ${JSON.stringify(used)};`);
 writeFileSync("src/ui/icons.tsx", lines.join("\n") + "\n");
 
