@@ -1,7 +1,7 @@
 import {getDocument} from "../../vendor/pdf.min.mjs";
 import {$, dialog, dirty, editor, files, request, state} from "./context.js";
-import {render, setZoom} from "./editor.js";
 import {message, report, result, status} from "./notify.js";
+import {render, setZoom} from "./pdf.js";
 
 // Show compiler errors that name a project file beside the matching source lines.
 let buildIssues = new Map();

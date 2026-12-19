@@ -1,5 +1,5 @@
 import {$, dirty, files, state} from "./context.js";
-import {goTo} from "./editor.js";
+import {goTo} from "./documents.js";
 
 export function message(text, error = false) {
     $("messageBody").textContent = text;
