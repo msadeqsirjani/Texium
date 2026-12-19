@@ -1,0 +1,125 @@
+/* Source tabs and responsive formatting controls */
+#tabs{flex:none;height:33px}
+.fileTab{display:flex;align-items:center;flex:none;border-right:1px solid var(--line);padding-right:5px;gap:2px}
+#tabs .fileTab button{border:0;gap:6px;padding-inline:7px;max-width:235px}
+#tabs .fileTab button[data-index]{overflow:hidden;text-overflow:ellipsis;display:block;white-space:nowrap}
+#tabs button[data-index] svg{vertical-align:middle;margin-right:5px}
+#tabs button[data-dirty=true]::after{display:inline-block;margin-left:6px;vertical-align:middle}
+.fileTab.active{box-shadow:inset 0 -2px var(--accent);background:var(--accent-soft)}
+#tabs .active button[data-index]{font-weight:600;background:transparent;color:var(--accent-ink)}
+#tabs .fileTab .closeTab{width:22px;height:22px;padding:0;border-radius:5px}
+#tabs .closeTab svg{width:13px}
+#tabs .fileTab:only-child .closeTab{display:none}
+#tabs .closeTab:hover{background:var(--line);color:var(--ink)}
+.tools>button[aria-pressed=true]{background:var(--accent-line);color:var(--accent-ink)}
+@container source (max-width:700px){.tools .mediaTool{display:none}}
+@container source (max-width:640px){.tools .listTool{display:none}}
+@container source (max-width:565px){.tools .extraStyle{display:none}}
+@container source (max-width:300px){.tools [data-action=undo],.tools [data-action=redo]{display:none}}
+@container source (max-width:235px){.tools [data-action=bold],.tools [data-action=italic]{display:none}}
+.visual .cm-content{padding:12px 4px}
+.visual .cm-editor .tex-strong{font-weight:700}
+.visual .cm-editor .tex-italic{font-style:italic}
+.visual .cm-editor .tex-underline{text-decoration:underline;text-underline-offset:3px}
+.visual .cm-editor .tex-mono{font-family:Menlo,Consolas,monospace;background:var(--surface);font-size:.92em}
+.visual .cm-editor :is(.tex-h1,.tex-h2,.tex-h3){font-weight:700;line-height:1.5}
+.visual .cm-editor .tex-h1{font-size:1.5em}
+.visual .cm-editor .tex-h2{font-size:1.3em}
+.visual .cm-editor .tex-h3{font-size:1.14em}
+#insertForm .dimensions{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#insertForm .dimensions label{margin-top:0}
+#insertForm .gridCheck{display:flex;justify-content:start;gap:8px}
+#insertForm .gridCheck input{width:16px;height:16px;padding:0}
+#insertForm .tableSample{display:grid;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:var(--line);gap:1px;min-width:0}
+#insertForm .tableSample[data-lines=false]{background:var(--panel)}
+#insertForm .tableSample input{font-size:14px;font-family:inherit;border:0;border-radius:0;min-width:0;width:100%;padding:9px;text-align:center;background:var(--panel);color:var(--ink)}
+#insertForm .tableSample input[data-head=true]{background:var(--accent-soft);font-weight:600}
+#insertForm .tableSample input:focus{outline:2px solid var(--accent);outline-offset:-2px}
+#surface .tex-table{display:block;width:100%;height:auto;background:transparent;padding:12px;color:var(--ink);font:inherit;white-space:normal;overflow:auto;text-align:center;overflow-wrap:anywhere}
+#surface .tex-table:hover,#surface .tex-table:focus-visible{background:var(--accent-soft)}
+#surface .tex-table>span{display:grid;width:fit-content;min-width:55%;margin:0 auto 6px}
+#surface .tex-table>span>span{padding:5px 14px;min-height:1.8em}
+#surface .tex-table>[data-lines=true]{background:var(--border);gap:1px;padding:1px}
+#surface .tex-table>[data-lines=true]>span{background:var(--panel)}
+#insertForm button[type=submit]{background:var(--accent);color:white}
+#insertForm button[type=submit]:hover{background:var(--accent-ink)}
+
+.visual .tex-marker{display:inline-block;text-align:right;min-width:1.5em;color:var(--accent-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.visual .cm-content .tex-list-boundary,.visual .cm-content .tex-list-boundary *{color:var(--subtle);font:12px Menlo,Consolas,monospace}
+
+/* Local MathML rendering and equation editing */
+#surface .tex-equation{display:inline-block;vertical-align:middle;font:1.06em Georgia,serif;line-height:1.4;color:var(--ink);background:transparent;border-radius:5px;max-width:100%;height:auto;padding:2px 4px;margin:0 1px;overflow-x:auto}
+#surface .tex-equation[data-display=true]{display:block;width:100%;text-align:center;padding:12px 8px}
+#surface .tex-equation:is(:hover,:focus-visible){background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-line)}
+#surface .tex-equation.unrendered{font:14px/1.6 Menlo,Consolas,monospace;white-space:pre-wrap;text-align:left}
+#equationForm .toggle{width:fit-content;border-radius:20px}
+#equationForm .toggle button{border-radius:18px;padding-inline:15px;height:31px}
+#equationForm [aria-pressed=true],#equationForm [type=submit]{color:white;background:var(--accent)}
+#equationForm [type=submit]:hover{background:var(--accent-ink)}
+.mathTools{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;margin:16px 0}
+.mathTools button{border:1px solid var(--line);border-radius:6px;font:19px Georgia,serif;height:38px;color:var(--accent-ink);background:var(--surface)}
+.mathTools button:hover{background:var(--accent-soft);border-color:var(--accent-line)}
+#equationForm textarea{font:15px/1.6 Menlo,Consolas,monospace;padding:10px;border-radius:6px;border:1px solid var(--border);color:var(--ink);resize:vertical;min-height:72px}
+.mathPreview{background:var(--surface);border-radius:7px;min-height:88px;padding:20px 12px;display:grid;align-items:center;text-align:center;overflow:auto;font:21px Georgia,serif}
+.mathPreview:empty::before{content:"Equation preview";color:var(--subtle);font:14px system-ui}
+@media(max-width:420px){.mathTools{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+#surface .tex-figure{display:block;width:100%;height:auto;padding:12px;background:transparent;white-space:normal;overflow-wrap:anywhere;text-align:center;font:inherit;color:var(--ink)}
+#surface .tex-figure:is(:hover,:focus-visible){background:var(--accent-soft)}
+#surface .tex-figure>span,.figurePreview{display:flex;align-items:center;justify-content:center;min-height:52px;margin-bottom:8px;font:14px system-ui;color:var(--subtle);overflow-wrap:anywhere}
+#surface .tex-figure canvas,.figurePreview canvas{object-fit:contain;max-width:100%;max-height:360px;box-shadow:0 0 0 1px var(--line)}
+.figurePreview{background:var(--surface);border-radius:6px;padding:12px;height:160px}
+.figurePreview canvas{max-height:136px;width:auto!important}
+
+/* Header menus and their flyouts share the same row rhythm. */
+header button[aria-expanded=true]{background:var(--accent-soft);color:var(--accent-ink)}
+#menuHost .editorMenu{position:fixed;z-index:45;width:max-content;min-width:min(212px,calc(100vw - 12px));max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);overflow:auto;background:var(--panel);color:var(--ink);padding:5px;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #142c2124,0 1px 3px #142c2112}
+#menuHost .headerMenu{min-width:min(254px,calc(100vw - 12px))}
+#menuHost .editorMenu button{display:flex;justify-content:flex-start;align-items:center;text-align:left;width:100%;height:auto;min-height:34px;font:inherit;font-size:14px;font-weight:400;gap:10px;padding:6px 10px;border-radius:5px;background:var(--panel);color:var(--ink);white-space:normal}
+#menuHost .editorMenu button:is(:hover,:focus-visible,[aria-expanded=true]):enabled{background:var(--accent-soft);color:var(--accent-ink)}
+#menuHost .editorMenu button:is(:hover,[aria-expanded=true]){outline:none}
+#menuHost .editorMenu button:disabled{opacity:.45;cursor:default}
+#menuHost .editorMenu button svg,#menuHost .menuSpace{width:17px;height:17px;flex:none;margin:0;color:inherit}
+#menuHost .editorMenu button .menuArrow,#menuHost kbd{margin-left:auto}
+#menuHost kbd{font:inherit;font-size:13px;color:var(--muted);padding:0 0 0 22px;background:none;border:0}
+#menuHost .menuHeading{margin:5px -5px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600}
+#menuHost .menuHeading:not(:empty){padding:10px 15px 1px}
+#menuHost .menuHeading:first-child{margin-top:0;border:0}
+#menuHost .editorMenu .menuBack{display:none}
+#menuHost .menuBack svg{transform:rotate(180deg)}
+@media(max-width:1100px) and (min-width:841px){
+    #menus button:nth-child(n){display:flex;padding-inline:5px;font-size:13px}
+    header #title{max-width:calc(100vw - 716px)}
+}
+@media(max-width:840px){
+    #menuHost .editorMenu .menuBack{display:flex;font-weight:600;border-bottom:1px solid var(--line)}
+    #menuHost .editorMenu{max-height:calc(100dvh - 54px)}
+}
+main.pdfOnly{display:flex}
+main.pdfOnly>:not(#viewer){display:none}
+main.pdfOnly #viewer{flex:1}
+#pdf:fullscreen{background:#303632;overflow:auto;padding:0;scroll-snap-type:y mandatory}
+#pdf:fullscreen canvas{height:100vh!important;width:auto!important;max-width:100vw;object-fit:contain;scroll-snap-align:start}
+#editor #tabs[hidden],#breadcrumbs[hidden]{display:none}
+#breadcrumbs{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);min-height:28px;padding:0 4px 0 12px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+#filename{color:var(--ink);overflow:hidden;text-overflow:ellipsis;min-width:0}
+#crumbSection{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.crumbStatus{display:flex;align-items:center;gap:2px;margin-left:auto;flex:none}
+.crumbStatus button{height:22px;padding:0 6px;font-size:12px;color:var(--muted)}
+#commandDialog form{min-width:0}
+#commandResults{max-height:min(315px,40dvh);overflow:auto}
+#commandResults button,#commandDialog dl div{display:flex;align-items:center;text-align:left;width:100%;gap:12px;min-height:38px;height:auto;padding:7px 10px;overflow-wrap:anywhere}
+#commandResults button[aria-selected=true],#commandResults button:hover{background:var(--accent-soft);color:var(--accent-ink)}
+#commandResults small,#commandDialog dd{margin-left:auto;flex:none;color:var(--muted)}
+#commandResults b{font:21px Georgia,serif;width:24px;text-align:center}
+#commandDialog dl div+div{border-top:1px solid var(--line)}
+#commandDialog dd{font-weight:600;font-variant-numeric:tabular-nums}
+#commandDialog [type=submit]{background:var(--accent);color:white}
+main.focusMode:not(.pdfOnly){--side:0px!important;grid-template-columns:0 0 0 minmax(0,1fr) 0 0;grid-template-rows:1fr}
+main.focusMode:not(.pdfOnly)>:not(#editor){display:none}
+main.focusMode:not(.pdfOnly) #editor{grid-column:4;grid-row:1}
+#surface .cm-tooltip .mathPreview{min-height:0;padding:10px 18px;max-width:min(480px,75vw)}
+@media(max-width:840px){
+    #menuHost .editorMenu:has(~ .editorMenu){visibility:hidden}
+    #menuHost .headerMenu{width:min(300px,calc(100vw - 12px))}
+}

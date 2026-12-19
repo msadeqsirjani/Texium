@@ -1,5 +1,11 @@
 import "./styles/editor.css";
-import "./styles/workspace.css";
+import "./styles/panels.css";
+import "./styles/dialogs.css";
+import "./styles/toolbar.css";
+import "./styles/dashboard.css";
+import "./styles/logs.css";
+import "./styles/history.css";
+import "./styles/review.css";
 import "./ui/tooltips";
 import {dialogs,type Panel,type Overview} from "./ui/panels";
 export {review} from "./review/review";
