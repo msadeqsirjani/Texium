@@ -112,7 +112,7 @@ return <>
 
 <div id="tabs" aria-label="Open files"></div>
 <div id="breadcrumbs"><span id="filename">main.tex</span><span id="crumbSection"></span>
-<span className="crumbStatus"><button id="cursor" data-action="locate" title="Show current line in PDF (Ctrl/⌘ + Alt + J)"></button><button id="state" data-action="save"></button></span></div>
+<span className="crumbStatus"><span id="reviewMode"/><button id="cursor" data-action="locate" title="Show current line in PDF (Ctrl/⌘ + Alt + J)"></button><button id="state" data-action="save"></button></span></div>
 <div id="surface"></div>
 <div id="message" role="status" hidden>
 <button id="closeMessage" title="Dismiss error"><X/></button><div id="messageBody"/>

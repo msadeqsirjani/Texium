@@ -1,8 +1,8 @@
 import {review} from "../review/review";
-import {$, editor, files, main, mobile, request, state} from "./context.js";
+import {$, editor, files, main, mobile, projectId, request, state} from "./context.js";
 import {goTo, openFile} from "./documents.js";
 
-let openThreads=[],reviewVersion=0,reviewRevision,treeClosed=false;
+let openThreads=[],reviewVersion=0,reviewRevision,changesRevision,treeClosed=false;
 export function markReviews(){
     review.refresh();
 }
@@ -53,6 +53,18 @@ export function attachReview(){
             editor.view.dispatch({selection:{anchor:from,head:from+quote.length},scrollIntoView:true});
             requestAnimationFrame(()=>editor.focus());
         },
+        tracked:{
+            async load(){
+                const response=await request("changes");
+                changesRevision=response.headers.get("etag");
+                return response.json();
+            },
+            async save(list){
+                const response=await request("changes","PUT",JSON.stringify(list),state.active,undefined,changesRevision);
+                changesRevision=response.headers.get("etag");
+            }
+        },
+        modeKey:"texium.mode."+projectId,
         // The review tab replaces the left panel, as other rail tabs do.
         opened(open){
             main.classList.toggle("reviewing",open);

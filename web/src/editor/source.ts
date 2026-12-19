@@ -11,6 +11,7 @@ import {linter,lintGutter,forceLinting,type Diagnostic} from "@codemirror/lint";
 import {vim} from "@replit/codemirror-vim";
 import {emacs} from "@replit/codemirror-emacs";
 import {checkLatex} from "./lint";
+import {trackChanges,tracking} from "./track";
 
 type Position={line:number;ch:number};
 type Options={numbers:boolean;wrapLines:boolean;activeLine:boolean;indent:string;folding:boolean;pairBrackets:boolean;
@@ -114,7 +115,22 @@ export class SourceEditor{
     }
     readonly view:EditorView;
     private current?:SourceBuffer;
+    get buffer(){return this.current;}
     private options=new Compartment();
+    private trackingConf=new Compartment();
+    private readOnlyConf=new Compartment();
+    private trackingValue={enabled:false,author:"Local author"};
+    private viewing=false;
+    private modeEffects(){
+        return [this.trackingConf.reconfigure(tracking.of(this.trackingValue)),
+            this.readOnlyConf.reconfigure(this.viewing?[EditorState.readOnly.of(true),EditorView.editable.of(false)]:[])];
+    }
+    // Editing, reviewing (tracked changes) or viewing (read-only), as in hosted editors.
+    setMode(mode:"editing"|"reviewing"|"viewing",author:string){
+        this.trackingValue={enabled:mode==="reviewing",author};
+        this.viewing=mode==="viewing";
+        if(this.current)this.view.dispatch({effects:this.modeEffects()});
+    }
     private visual=new Compartment();
     private settings:Extension=[];
     private visualMode=false;
@@ -146,7 +162,7 @@ export class SourceEditor{
     }
     createBuffer(text:string){
         const buffer=new SourceBuffer(EditorState.create({doc:text,extensions:[
-            lintGutter(),reviewField,latex,EditorState.languageData.of(()=>[{commentTokens:{line:"%"}}]),syntaxHighlighting(colors),history(),drawSelection(),bracketMatching(),
+            lintGutter(),reviewField,trackChanges,latex,this.trackingConf.of([]),this.readOnlyConf.of([]),EditorState.languageData.of(()=>[{commentTokens:{line:"%"}}]),syntaxHighlighting(colors),history(),drawSelection(),bracketMatching(),
             this.options.of(this.settings),this.visual.of(this.mode()),
             EditorView.contentAttributes.of({"aria-label":"LaTeX source"}),
             linter(view=>this.diagnose(view),{delay:400,
@@ -192,7 +208,7 @@ export class SourceEditor{
         if(buffer===this.current)return;
         this.current=buffer;
         buffer.state=buffer.state.update({effects:[
-            this.options.reconfigure(this.settings),this.visual.reconfigure(this.mode())
+            this.options.reconfigure(this.settings),this.visual.reconfigure(this.mode()),...this.modeEffects()
         ]}).state;
         this.view.setState(buffer.state);
         this.view.dispatch({effects:EditorView.scrollIntoView(buffer.state.selection.main.head,{y:"nearest"})});

@@ -31,6 +31,9 @@ fn validate(data: &[u8]) -> Result<(), Failure> {
             || !change["time"]
                 .as_u64()
                 .is_some_and(|t| t < 8640000000000000)
+            || change
+                .get("context")
+                .is_some_and(|c| c.as_str().is_none_or(|s| s.len() > 1024))
         {
             return Err(invalid());
         }

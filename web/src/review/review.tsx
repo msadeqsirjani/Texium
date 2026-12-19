@@ -3,6 +3,9 @@ import {createRoot,type Root} from "react-dom/client";
 import {createPortal} from "react-dom";
 import {Check,ChevronDown,ChevronRight,EllipsisVertical,FileText,Inbox,List,MessageSquare,MessagesSquare,RotateCcw,Trash2,X} from "../ui/icons";
 import type {SourceEditor} from "../editor/source";
+import {restore,setTracked,store,trackedChanges,type Stored,type Tracked} from "../editor/track";
+import {ChangeEntry} from "./changes";
+import {ModeSwitcher,type Mode} from "./mode";
 import {iconPaths} from "../ui/icons";
 
 type Message={author:string;text:string;time:number};
@@ -15,6 +18,8 @@ type Host={
     save:(threads:Thread[])=>Promise<void>;
     jump:(thread:Thread)=>Promise<void>;
     opened:(open:boolean)=>void;
+    tracked?:{load:()=>Promise<Stored[]>;save:(list:Stored[])=>Promise<void>};
+    modeKey?:string;
 };
 
 const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -29,7 +34,9 @@ const GAP=8;
 
 let host:Host|undefined,root:Root|undefined,panel:HTMLDivElement|undefined,tip:HTMLDivElement|undefined;
 const state={open:false,threads:[] as Thread[],author:"Local author",loaded:false,draft:undefined as Draft|undefined,
-    focused:undefined as string|undefined,error:"",revision:0};
+    focused:undefined as string|undefined,error:"",revision:0,
+    stored:[] as Stored[],storedLoaded:false,initialized:new WeakSet<object>(),mode:"editing" as Mode};
+let modeRoot:Root|undefined,saveTimer=0;
 
 export const review={
     attach(next:Host){
@@ -44,6 +51,17 @@ export const review={
         next.editor.on("cursorActivity",()=>requestAnimationFrame(tooltip));
         next.editor.view.contentDOM.addEventListener("pointerup",()=>setTimeout(tooltip));
         next.editor.view.contentDOM.addEventListener("blur",()=>setTimeout(tooltip,150));
+        next.editor.on("changes",persistLater);
+        if(next.modeKey){
+            const saved=localStorage.getItem(next.modeKey);
+            if(saved==="reviewing"||saved==="viewing")state.mode=saved;
+            next.editor.setMode(state.mode,state.author);
+        }
+        const switcher=document.getElementById("reviewMode");
+        if(switcher)modeRoot=createRoot(switcher);
+        if(next.tracked)next.tracked.load().then(list=>{state.stored=list;state.storedLoaded=true;render();},
+            error=>{state.error=error instanceof Error?error.message:String(error);render();});
+        if(!state.loaded)void load();
         document.addEventListener("keydown",event=>{
             if(event.key!=="Escape"||!state.draft||event.defaultPrevented||document.querySelector("dialog[open]:modal,#popup"))return;
             state.draft=undefined;render();
@@ -76,11 +94,33 @@ export const review={
     }
 };
 
+function setMode(mode:Mode){
+    state.mode=mode;
+    host?.editor.setMode(mode,state.author);
+    if(host?.modeKey)localStorage.setItem(host.modeKey,mode);
+    render();
+}
+// Write the tracked changes of the open file after edits settle.
+function persistLater(){
+    clearTimeout(saveTimer);
+    saveTimer=window.setTimeout(persist,800);
+}
+async function persist(){
+    const path=host?.path();
+    const buffer=host?.editor.buffer;
+    if(!host?.tracked||!path||!buffer||!state.initialized.has(buffer))return;
+    const next=[...state.stored.filter(item=>item.path!==path),...store(host.editor.view.state,path)];
+    if(JSON.stringify(next)===JSON.stringify(state.stored))return;
+    try{await host.tracked.save(next);state.stored=next;state.error="";}
+    catch(error){state.error=error instanceof Error?error.message:String(error);}
+    render();
+}
 async function load(){
     if(!host)return;
     try{
         const {threads,author}=await host.load();
         Object.assign(state,{threads,author,loaded:true,error:""});
+        host.editor.setMode(state.mode,author);
     }catch(error){state.error=error instanceof Error?error.message:String(error);}
     render();
 }
@@ -133,6 +173,12 @@ function render(){
     if(!host||!root||!panel)return;
     const path=host.path();
     const editor=host.editor;
+    modeRoot?.render(<ModeSwitcher mode={state.mode} change={setMode}/>);
+    const buffer=editor.buffer;
+    if(path&&buffer&&state.storedLoaded&&!state.initialized.has(buffer)){
+        state.initialized.add(buffer);
+        editor.view.dispatch({effects:setTracked.of(restore(editor.view.state.doc,state.stored.filter(item=>item.path===path)))});
+    }
     const open=state.threads.filter(t=>!t.resolved);
     const here=path?open.filter(t=>t.path===path):[];
     const marks:{line:number;column?:number;quote:string;active:boolean}[]=here.map(t=>({line:t.line,column:t.column,quote:t.quote,active:state.focused===key(t)}));
@@ -140,7 +186,8 @@ function render(){
     // Dispatch marks only when they change, so editor updates cannot loop back here.
     const signature=path+JSON.stringify(marks);
     if(signature!==lastMarks){lastMarks=signature;editor.markReviews(marks);}
-    const mini=!state.open&&here.length>0;
+    const changes=path?trackedChanges(editor.view.state):[];
+    const mini=!state.open&&(here.length>0||changes.length>0);
     panel.hidden=!state.open&&!mini;
     panel.classList.toggle("mini",mini);
     if(panel.hidden){root.render(null);return;}
@@ -152,11 +199,13 @@ function render(){
     }).filter(item=>item.top>=0).sort((a,b)=>a.top-b.top);
     const draft=state.draft&&state.draft.path===path?
         view.lineBlockAt(Math.min(state.draft.from,view.state.doc.length)).top+pad:undefined;
-    root.render(<Panel mini={mini} path={path} located={located} draftTop={draft} all={open}
+    const changed=changes.map(change=>({change,top:view.lineBlockAt(Math.min(change.from,view.state.doc.length)).top+pad}));
+    root.render(<Panel mini={mini} path={path} located={located} changed={changed} draftTop={draft} all={open}
         height={view.contentDOM.offsetHeight} revision={++state.revision}/>);
 }
 
-function Panel({mini,path,located,draftTop,all,height}:{mini:boolean;path?:string;located:{thread:Thread;top:number}[];
+function Panel({mini,path,located,changed,draftTop,all,height}:{mini:boolean;path?:string;located:{thread:Thread;top:number}[];
+    changed:{change:Tracked;top:number}[];
     draftTop?:number;all:Thread[];height:number;revision:number}){
     const [tab,setTab]=useState<"file"|"overview">("file");
     const [resolvedOpen,setResolvedOpen]=useState(false);
@@ -176,6 +225,9 @@ function Panel({mini,path,located,draftTop,all,height}:{mini:boolean;path?:strin
         if(layer.current)layer.current.style.minHeight=Math.max(height-offset-(mini?0:60),bottom+(mini?0:8))+"px";
     });
     if(mini)return <div className="reviewLayer" ref={layer}>
+        {changed.map(({change,top})=><button key={change.id} className="reviewIndicator change" data-top={top}
+            title={(change.kind==="insert"?"Added: ":"Deleted: ")+change.text.slice(0,80)} onClick={()=>review.setOpen(true)}>
+            <MessageSquare/></button>)}
         {located.map(({thread,top})=><button key={key(thread)} className="reviewIndicator" data-top={top}
             title={thread.messages[0].author+": "+thread.messages[0].text} onClick={()=>{state.focused=key(thread);review.setOpen(true);}}>
             <MessageSquare/></button>)}
@@ -195,7 +247,9 @@ function Panel({mini,path,located,draftTop,all,height}:{mini:boolean;path?:strin
         {tab==="file"?<div className="reviewLayer" ref={layer}>
             {draftTop!==undefined&&state.draft&&<NewComment top={draftTop}/>}
             {located.map(({thread,top})=><Entry key={key(thread)} thread={thread} top={top} remove={setRemoving}/>)}
-            {state.loaded&&!located.length&&draftTop===undefined&&<div className="reviewEmpty">
+            {changed.map(({change,top})=><ChangeEntry key={change.id} change={change} top={top} view={host!.editor.view}
+                done={()=>{persistLater();render();}}/>)}
+            {state.loaded&&!located.length&&!changed.length&&draftTop===undefined&&<div className="reviewEmpty">
                 <div className="reviewEmptyIcon"><MessagesSquare/></div>
                 <p><strong>No comments yet</strong></p>
                 <p>Select text and choose Add comment to start a discussion.</p>
