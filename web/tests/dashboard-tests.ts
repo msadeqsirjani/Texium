@@ -127,7 +127,8 @@ try{
     await hidden('.tagRow button span:text-is("Analysis")');
     await click('.views button:text-is("Shared with you")');assert.equal(await page.locator("tbody tr").count(),4);
     await click('.views button:text-is("Your projects")');assert.equal(await page.locator("tbody tr").count(),12);
-    await click("tbody tr:first-child [title='Rename project']");await page.fill("#newProjectName","New title");
+    await click("tbody tr:first-child input[type=checkbox]");
+    await click('.bulk [aria-label="More"][aria-haspopup]');await click('.bulk [role=menuitem]:has-text("Rename")');await page.fill("#newProjectName","New title");
     await click("#newProject button[type=submit]");await visible('.projectTitle a:text-is("New title")');
     const [pdf]=await Promise.all([page.waitForEvent("download",{timeout:30000}),click('tbody tr:first-child [title="Compile and download PDF"]')]);
     assert.equal(readFileSync(await pdf.path()).subarray(0,4).toString(),"%PDF");

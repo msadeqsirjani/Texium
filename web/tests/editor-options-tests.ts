@@ -51,6 +51,11 @@ try {
     await page.waitForSelector("#pdf canvas",{timeout:35000});
     await result("PDF up to date");
 
+    await open("extra.tex");
+    await click('[data-action=locateSource]');await visible('#filename[title="main.tex"]');await hidden("#message");
+    await click('[data-action=locate]');await visible("#pdf.located");
+    console.log("Source and PDF arrows passed");
+
     await open("unclosed.tex");
     await visible(".cm-gutter-lint .cm-lint-marker-error");
     await visible(".cm-lintRange-error");
@@ -181,7 +186,7 @@ try {
     assert.equal(await text(),"Tracked  text\n");
     await click(".rail [data-action=comments]");
     assert.equal(await page.locator(".reviewChange").count(),2);
-    await page.locator('.reviewChange:has(ins) [title="Accept"]').click();
+    await page.locator('.reviewChange:has(ins) [title="Accept change"]').click();
     await hidden(".cm-trackInsert");assert.equal(await text(),"Tracked  text\n");
     for(let i=0;i<40&&!existsSync(join(cwd,".texium/changes.json"));i++)await page.waitForTimeout(100);
     await page.waitForTimeout(1200);
@@ -192,7 +197,7 @@ try {
     await open("extra.tex");
     await visible('.cm-trackDelete:text-is("Extra")');await visible(".reviewModeToggle.reviewing");
     await click(".rail [data-action=comments]");
-    await page.locator('.reviewChange [title="Reject"]').click();
+    await page.locator('.reviewChange [title="Reject change"]').click();
     await hidden(".cm-trackDelete");assert.equal(await text(),"Tracked Extra text\n");
     await mode("Viewing");
     assert.equal(await page.locator("#surface .cm-content").getAttribute("contenteditable"),"false");

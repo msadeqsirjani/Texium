@@ -103,7 +103,8 @@ try {
     const paper='tr:has(a:text-is("Conference paper")) ';
     await click(paper+'[title="Star"]');
     await visible(paper+'[title="Unstar"]');
-    await click(paper+'[title="Add tag"]');
+    const newTag=async()=>{await click('.bulk [aria-haspopup]:has(.msi-label)');await click('.bulk button:has-text("New tag")');};
+    await click(paper+"input[type=checkbox]");await newTag();
     await page.fill("#newProjectName","Research");
     await click("#newProject button[type=submit]");
     await hidden("#projectDialog");
@@ -121,7 +122,7 @@ try {
         await click('.bulk [title="Clear selection"]');
     }
     await click('th [aria-label="Select all"]');
-    await click(paper+'[title="Add tag"]');
+    await newTag();
     await click(".tagChoices button");assert.equal(await page.inputValue("#newProjectName"),"Research");
     await esc();await hidden("#projectDialog");
     assert.equal(await page.locator("tbody input:checked").count(),3);
