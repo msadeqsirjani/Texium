@@ -2,8 +2,9 @@ import {formattedGroups} from "../editor/format";
 import {renderFiles} from "../files/files";
 import {$, dirty, editor, files, icon, key, main, projectId, request, state} from "./context.js";
 import {schedule} from "./build.js";
-import {markReviews, popup} from "./editor.js";
+import {popup} from "./editor.js";
 import {button, message, report, result, status} from "./notify.js";
+import {markReviews} from "./reviews.js";
 
 function outline() {
     $("outline").replaceChildren();

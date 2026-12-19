@@ -1,120 +1,21 @@
 import {completion} from "../editor/completion";
 import {dialogs} from "../ui/panels";
 import {editEquation} from "../editor/equation";
-import {figures} from "../editor/media";
-import {formattedGroups, listSource} from "../editor/format";
-import {getDocument} from "../../vendor/pdf.min.mjs";
 import {renderMenu} from "../ui/menus";
 import {review} from "../review/review";
 import {showHistory} from "../history/history";
 import {search} from "./search.js";
 import {workspace} from "./workspace.js";
-import {$, dialog, dirty, editor, files, key, main, mobile, projectId, request, state} from "./context.js";
+import {$, dialog, dirty, editor, files, main, projectId, request, state} from "./context.js";
 import {clearCache, outputFiles, recompileFresh, run, settingsChanged, stopBuild} from "./build.js";
-import {changeFile, goTo, openFile, tree} from "./documents.js";
+import {goTo, openFile, tree} from "./documents.js";
+import {fromComputer, fromProject, fromUrl} from "./figures.js";
+import {applyStyle, formatList, insertBlock, insertComment, insertKey, insertLink, insertSymbol, lineDialog, selectCase, wrap} from "./formatting.js";
+import {historyData} from "./history.js";
 import {message, report, result} from "./notify.js";
 import {present, resize, setZoom, showPDF, viewer} from "./pdf.js";
-
-figures.assets=()=>state.project.assets;
-figures.draw=async (file,canvas)=>{
-    const index=state.project.assets.indexOf(file);
-    if(index<0)throw Error("Missing figure");
-    const blob=await (await request("figure/"+index)).blob();
-    const canvasContext=canvas.getContext("2d");
-    if(blob.type==="application/pdf"){
-        const task=getDocument({data:await blob.arrayBuffer(),isEvalSupported:false});
-        try{
-            const page=await (await task.promise).getPage(1);
-            const {width,height}=page.getViewport({scale:1});
-            const viewport=page.getViewport({scale:1000/Math.max(width,height)});
-            canvas.width=Math.ceil(viewport.width);
-            canvas.height=Math.ceil(viewport.height);
-            await page.render({canvasContext,viewport}).promise;
-        }finally{await task.destroy();}
-    }else{
-        const bitmap=await createImageBitmap(blob);
-        try{
-            const scale=Math.min(1,1000/Math.max(bitmap.width,bitmap.height));
-            canvas.width=Math.max(1,Math.round(bitmap.width*scale));
-            canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-            canvasContext.drawImage(bitmap,0,0,canvas.width,canvas.height);
-        }finally{bitmap.close();}
-    }
-};
-
-
-
-
-
-function setMode(visual) {
-    editor.setVisual(visual);
-    $("visual").setAttribute("aria-pressed",String(visual));
-    $("code").setAttribute("aria-pressed",String(!visual));
-    $("code").classList.toggle("active",!visual);
-    $("visual").classList.toggle("active",visual);
-    $("surface").classList.toggle("visual",visual);
-    editor.refresh();
-}
-$("code").onclick = () => setMode(false);
-$("visual").onclick = () => setMode(true);
-function applyStyle(command) {
-    const start = editor.getCursor("from");
-    const end = editor.getCursor("to");
-    if (start.line !== end.line) return report(Error("Choose one line to format as a heading."));
-    const row = editor.getLine(start.line);
-    const heading = row.match(/^(\s*)\\(?:section|subsection|subsubsection|paragraph|subparagraph)(\*?)\{((?:[^{}]|\{[^{}]*\})*)\}(.*)$/);
-    const selected = !heading && editor.somethingSelected();
-    const text = heading ? heading[3] : selected ? editor.getSelection() : row.trimStart();
-    const indent = selected ? "" : heading?.[1] ?? row.match(/^\s*/)[0];
-    const prefix = command ? "\\"+command+(heading?.[2] || "")+"{" : "";
-    const content = command ? text || "Heading" : text;
-    const offset = (selected ? start.ch : 0) + indent.length + prefix.length;
-    editor.replaceRange(indent+prefix+content+(command ? "}" : "")+(heading?.[4] || ""),
-        {line:start.line,ch:selected ? start.ch : 0}, {line:start.line,ch:selected ? end.ch : row.length});
-    editor.setSelection({line:start.line,ch:offset},{line:start.line,ch:offset+content.length});
-    editor.focus();
-}
-function replaceSelected(source,start=0,length=source.length){
-    editor.replaceSelected(source,start,length);
-    editor.focus();
-}
-function wrap(command) {
-    const from=editor.getCursor("from"),to=editor.getCursor("to");
-    const row=editor.getLine(from.line);
-    if(from.line===to.line){
-        const group=formattedGroups(row).find(g=>g.command===command &&
-            ((from.ch===g.from && to.ch===g.to)||(from.ch===g.start&&to.ch===g.to+1)||
-             (from.ch===to.ch&&from.ch>=g.from&&from.ch<=g.to)));
-        if(group){
-            editor.setSelection({line:from.line,ch:group.start},{line:from.line,ch:group.to+1});
-            replaceSelected(row.slice(group.from,group.to));
-            return;
-        }
-    }
-    const text=editor.getSelection() || (command==="ensuremath"?"x":"text");
-    const prefix="\\"+command+"{";
-    replaceSelected(prefix+text+"}",prefix.length,text.length);
-}
-function formatList(kind){
-    const from=editor.getCursor("from"),to=editor.getCursor("to");
-    const last=to.line>from.line&&to.ch===0?to.line-1:to.line;
-    editor.setSelection({line:from.line,ch:0},{line:last,ch:editor.getLine(last).length});
-    const source=editor.getSelection();
-    const list=listSource(source,kind);
-    if(source)replaceSelected(list);
-    else replaceSelected(list,list.indexOf("\\item ")+6,0);
-}
-function insertBlock(type,preferred){
-    const index=state.active,version=state.editNumber;
-    dialogs.current.insert({type,assets:preferred?[preferred,...state.project.assets.filter(p=>p!==preferred)]:state.project.assets,insert:source=>{
-        if(index!==state.active || version!==state.editNumber)throw Error("The editor changed. Reopen this dialog to insert.");
-        const start=editor.getCursor("from"),end=editor.getCursor("to");
-        const prefix=start.ch?"\n":"";
-        const suffix=end.ch<editor.getLine(end.line).length?"\n":"";
-        const value=prefix+source+suffix;
-        replaceSelected(value,value.length,0);
-    }});
-}
+import {convert, copyProject, exportProject, prepareSubmission, projects, renameProject, saved, wordCount} from "./project.js";
+import {attachReview, refreshReviews, reviewComments} from "./reviews.js";
 
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) $("quick").querySelector("kbd").textContent = "Ctrl K";
 $("quick").onclick = () => {
@@ -125,48 +26,7 @@ $("quick").onclick = () => {
     });
 };
 
-function requireSaved() {
-    if (state.busy) throw Error("Wait for the current operation to finish.");
-    if (dirty()) throw Error("Save your open files first.");
-}
-function projects() {
-    try {requireSaved();location.assign("/");} catch(error){report(error);}
-}
-async function exportProject() {
-    requireSaved();
-    const blob=await (await request("archive")).blob();
-    const link=document.createElement("a");
-    link.download=state.project.name+".zip";
-    link.href=URL.createObjectURL(blob);
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-}
-function historyData() {
-    const index = state.active, file = files.get(index);
-    if (!file) return;
-    const {undo,redo} = editor.historySize();
-    const current = file.doc.getValue();
-    return {
-        project:state.project.name,paths:state.project.files,
-        select:async next=>{
-            if(!await openFile(next))throw Error("Unable to open this file.");
-            return historyData();
-        },
-        labels:async ()=>(await request("history/labels","GET",undefined,index)).json(),
-        label:async (id,name)=>{await request("history/"+id+"/label","PUT",name,index);},
-        path:state.project.files[index],current,live:state.live,dirty:!file.doc.isClean(file.generation),
-        undo:undo ? actions.undo : undefined,redo:redo ? actions.redo : undefined,
-        list:async ()=>(await request("history","GET",undefined,index)).json(),
-        read:async id=>(await request(id ? "history/"+id : "source","GET",undefined,index)).text(),
-        restore:text=>{
-            if (state.busy || files.get(state.active)!==file || !file.doc.isClean(file.generation) || file.doc.getValue()!==current)
-                throw Error("The editor changed or is busy. Reopen history and try again.");
-            editor.replaceRange(text,{line:0,ch:0},{line:editor.lastLine(),ch:Infinity});
-            editor.setCursor(0,0);
-        }
-    };
-}
-const actions = {
+export const actions = {
     projects,
     files: () => {
         if (review.isOpen) { review.setOpen(false); main.classList.remove("closed"); return; }
@@ -247,23 +107,6 @@ function layoutMenu(){
         item("Open PDF in new tab",()=>window.open(state.preview,"_blank","noopener"),null,!state.preview),
         {...toggle("Focus mode",main.classList.contains("focusMode"),focusMode),shortcut:"Mod+Shift+M"}];
 }
-async function saved(){
-    if(dirty()&&!state.busy)await run(false);
-    requireSaved();
-}
-function download(blob,name){
-    const link=document.createElement("a");
-    link.href=URL.createObjectURL(blob);
-    link.download=name;
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),2000);
-}
-async function convert(format,suffix){
-    await saved();
-    const res=await request("document/"+format);
-    download(await res.blob(),state.project.name+"."+suffix);
-    if(res.headers.has("x-texium-warning"))message("Pandoc reported warnings. Check the downloaded document for missing content.",true);
-}
 function downloads(){
     return branch("Download",[
         item("Source (.zip)",async()=>{await saved();await exportProject();}),
@@ -271,222 +114,6 @@ function downloads(){
         section(),item("Word (.docx)",()=>convert("docx","docx")),
         item("Markdown (.md)",()=>convert("markdown","md")),item("HTML (.html)",()=>convert("html","html")),
         section(),item("Current file",actions.export)]);
-}
-function renameProject(){
-    dialog({title:"Rename project",label:"Project name",initial:state.project.name,submit:"Rename",
-        description:"Updates the title in the editor and dashboard. The folder on disk keeps its name.",
-        run:async displayName=>{
-            const projects=await (await request("projects")).json();
-            const entry=projects.find(item=>item.id===projectId);
-            if(!entry)throw Error("The project is no longer available.");
-            const meta={status:"active",tags:[],starred:false,...entry.meta,displayName};
-            await request("projects/"+projectId,"PUT",JSON.stringify(meta));
-            state.project.name=displayName;
-            $("projectName").textContent=displayName;
-            document.title=displayName+" · Texium";
-        }});
-}
-function prepareSubmission(){
-    dialog({title:"Prepare submission",label:"Search files",strict:true,
-        description:"Download the files required by your publisher, then submit them through its website. Texium does not send files to a publisher.",
-        choices:[{label:"Download project source",detail:"ZIP",value:"zip"},
-            ...(state.preview?[{label:"Download last compiled PDF",detail:"PDF",value:"pdf"}]:[])],
-        run:async value=>{
-            if(value==="pdf")$("download").click();
-            else{await saved();await exportProject();}
-        }});
-}
-function copyProject(){
-    dialog({title:"Make a copy",label:"Project name",initial:"Copy of "+state.project.name,submit:"Copy project",
-        description:"Copies saved source files and assets. The copy starts with a new version history.",
-        run:async name=>{
-            if(/[\\/]/.test(name)||name.startsWith("."))throw Error("Enter a project name without a folder path.");
-            await saved();
-            const archive=await (await request("archive")).blob();
-            const response=await fetch("/api/projects/import/"+encodeURIComponent(name),{method:"POST",headers:{Authorization:"Bearer "+key},body:archive});
-            if(!response.ok)throw Error(await response.text());
-            location.assign("/?project="+encodeURIComponent((await response.json()).id));
-        }});
-}
-function wordCount(){
-    dialog({title:"Word count",stats:true,description:"TeXcount reads the main document and its included files.",load:async()=>{
-        await saved();
-        const res=await request("document/count");
-        const out=(await res.text()).trim();
-        const values=out.split("|");
-        if(values.length!==7||values.some(v=>!/^\d+$/.test(v)))throw Error(out||"TeXcount returned no totals.");
-        const rows=["Words in text","Words in headers","Words in captions","Headers","Figures and tables","Inline equations","Displayed equations"]
-            .map((label,i)=>({label,value:values[i]}));
-        if(res.headers.has("x-texium-warning"))rows.push({label:"TeXcount reported warnings",value:"Check included files"});
-        return rows;
-    }});
-}
-function insertKey(kind,cmd){
-    dialog({title:kind==="Citation"?"Insert citation":"Insert cross-reference",label:"Search or enter a key",
-        initial:editor.getSelection(),submit:"Insert",empty:"Enter a key to insert it directly.",
-        load:async()=>{
-            const keys=new Map();
-            for(const index of state.project.files.keys()){
-                for(const entry of await state.suggestions.symbols(index)){
-                    if(entry.kind===kind)keys.set(entry.name,{label:entry.name,value:entry.name,detail:state.project.files[index]});
-                }
-            }
-            return [...keys.values()];
-        },run:key=>{
-            if(/[{}\\%\n]/.test(key))throw Error("Enter a LaTeX key without braces.");
-            const text="\\"+cmd+"{"+key+"}";
-            replaceSelected(text,text.length,0);
-        }});
-}
-function insertSymbol(){
-    const symbols="α alpha,β beta,γ gamma,δ delta,ε epsilon,ζ zeta,η eta,θ theta,ι iota,κ kappa,λ lambda,μ mu,ν nu,ξ xi,π pi,ρ rho,σ sigma,τ tau,υ upsilon,φ phi,χ chi,ψ psi,ω omega,Γ Gamma,Δ Delta,Θ Theta,Λ Lambda,Ξ Xi,Π Pi,Σ Sigma,Φ Phi,Ψ Psi,Ω Omega,± pm,× times,÷ div,· cdot,≤ leq,≥ geq,≠ neq,≈ approx,≡ equiv,∞ infty,∑ sum,∏ prod,∫ int,∂ partial,∇ nabla,∈ in,∉ notin,∪ cup,∩ cap,⊂ subset,⊆ subseteq,∅ emptyset,∀ forall,∃ exists,→ rightarrow,← leftarrow,↔ leftrightarrow,⇒ Rightarrow,⇔ Leftrightarrow,° circ";
-    dialog({title:"Insert symbol",label:"Search symbols",strict:true,submit:"Insert",
-        choices:symbols.split(",").map(pair=>{const [symbol,name]=pair.split(" ");return {symbol,label:"\\"+name,value:name};}),
-        run:name=>{
-            const text="\\ensuremath{\\"+name+"}";
-            replaceSelected(text,text.length,0);
-        }});
-}
-function insertLink(){
-    const label=editor.getSelection();
-    dialog({title:"Insert link",label:"URL",initial:"https://",description:"Include \\usepackage{hyperref} in your preamble.",submit:"Insert link",run:url=>{
-        if(!/^(https?:\/\/|mailto:)\S+$/i.test(url)||/[{}\\]/.test(url))throw Error("Enter a web or email address.");
-        const text=label?"\\href{"+url+"}{"+label+"}":"\\url{"+url+"}";
-        replaceSelected(text,text.length,0);
-    }});
-}
-let openThreads=[],reviewVersion=0,reviewRevision,treeClosed=false;
-export function markReviews(){
-    review.refresh();
-}
-function showThreads(threads){
-    ++reviewVersion;
-    openThreads=threads.filter(t=>!t.resolved);
-    const badge=$("commentCount");
-    badge.hidden=!openThreads.length;
-    badge.textContent=String(openThreads.length);
-    badge.parentElement.title=openThreads.length?"Review · "+openThreads.length+" open comment"+(openThreads.length===1?"":"s"):"Review";
-    review.threads(threads);
-}
-async function refreshReviews(){
-    const version=reviewVersion;
-    const response=await request("comments");
-    const threads=await response.json();
-    if(version===reviewVersion){reviewRevision=response.headers.get("etag");showThreads(threads);}
-}
-// Comment on the selection, or on the cursor line, in the review panel.
-function reviewComments(){
-    if(!state.project||!files.has(state.active))return;
-    review.add();
-}
-function attachReview(){
-    review.attach({
-        editor,
-        path:()=>state.project&&files.has(state.active)?state.project.files[state.active]:undefined,
-        async load(){
-            const [response,prefs]=await Promise.all([request("comments"),request("projects/settings").then(r=>r.json())]);
-            reviewRevision=response.headers.get("etag");
-            const threads=await response.json();
-            showThreads(threads);
-            return {threads,author:prefs.name||"Local author"};
-        },
-        async save(threads){
-            const response=await request("comments","PUT",JSON.stringify(threads),state.active,undefined,reviewRevision);
-            reviewRevision=response.headers.get("etag");
-            showThreads(threads);
-        },
-        async jump({path,line,column,quote}){
-            const index=state.project.files.indexOf(path);
-            if(index<0)throw Error("This file was moved or deleted.");
-            if(index!==state.active&&!await openFile(index))throw Error("Could not open this file.");
-            const doc=editor.view.state.doc;
-            const from=editor.locateReview({line,column,quote});
-            if(from<0)throw Error("The quoted text has changed or was removed.");
-            await goTo(index,doc.lineAt(from).number-1);
-            editor.view.dispatch({selection:{anchor:from,head:from+quote.length},scrollIntoView:true});
-            requestAnimationFrame(()=>editor.focus());
-        },
-        // The review tab replaces the left panel, as other rail tabs do.
-        opened(open){
-            main.classList.toggle("reviewing",open);
-            if(open){treeClosed=main.classList.contains("closed");main.classList.add("closed");}
-            else if(!treeClosed&&!mobile.matches)main.classList.remove("closed");
-            editor.refresh();
-        }
-    });
-}
-function insertComment(){
-    dialog({title:"Insert comment",label:"LaTeX comment",description:"Adds a % comment above the selected line in the source.",submit:"Insert comment",run:note=>{
-        const line=editor.getCursor("from").line;
-        const point={line,ch:0};
-        editor.replaceRange("% "+note+"\n",point,point);editor.focus();
-    }});
-}
-async function importImage(file,name){
-    if(!file||!/\.(png|jpe?g|pdf)$/i.test(name)||/[\\{}%#$^~&/]/.test(name))throw Error("Choose a PNG, JPEG or PDF with a simple file name.");
-    if(file.size>2097152)throw Error("Choose an image up to 2 MiB.");
-    await changeFile("upload","",name,file);
-    insertBlock("figure",name);
-}
-function fromComputer(){
-    dialog({title:"Insert figure from computer",label:"Image file",accept:".png,.jpg,.jpeg,.pdf",submit:"Upload",
-        run:(_,file)=>importImage(file,file.name)});
-}
-function fromProject(){
-    const sources=[];
-    dialog({title:"Insert figure from another project",label:"Search project images",strict:true,submit:"Copy file",
-        empty:"No PNG, JPEG or PDF files found in other active projects.",
-        load:async()=>{
-            for(const other of await (await request("projects")).json()){
-                if(other.id===projectId||(other.meta.status??"active")!=="active")continue;
-                const headers={Authorization:"Bearer "+key,"X-Texium-Project":other.id};
-                const res=await fetch("/api/figures",{headers});
-                if(!res.ok)continue;
-                const info=await res.json();
-                info.assets.forEach((path,index)=>{
-                    if(/\.(png|jpe?g|pdf)$/i.test(path))sources.push({path,index,headers:{...headers,"X-Texium-Tree":info.generation},project:other.name});
-                });
-            }
-            return sources.map((s,i)=>({label:s.path,detail:s.project,value:String(i)}));
-        },run:async value=>{
-            const {path,index,headers}=sources[Number(value)];
-            const res=await fetch("/api/figure/"+index,{headers});
-            if(!res.ok)throw Error(await res.text());
-            const name=path.split("/").pop();
-            let target=name;
-            for(let i=1;state.project.assets.includes(target);i++)target=name.replace(/\.[^.]+$/,ext=>"-"+i+ext);
-            await importImage(await res.blob(),target);
-        }});
-}
-function fromUrl(){
-    dialog({title:"Insert figure from URL",label:"Public HTTPS image URL",submit:"Import",
-        description:"Downloads a copy into the project. The site must allow browser access to the file.",
-        run:async text=>{
-            const url=new URL(text);
-            if(url.protocol!=="https:"||url.username||url.password)throw Error("Use a public HTTPS link.");
-            const worker=new Worker("/image-import.js");
-            try{
-                const blob=await new Promise((resolve,reject)=>{
-                    worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
-                    worker.onerror=()=>reject(Error("Image import failed."));
-                    worker.postMessage(url.href);
-                });
-                const ext={"image/png":"png","image/jpeg":"jpg","application/pdf":"pdf"}[blob.type];
-                const name=decodeURIComponent(url.pathname.split("/").pop()).replace(/\.[^.]*$/,"").replace(/[^\w.-]/g,"-");
-                await importImage(blob,(name||"figure")+"."+ext);
-            }finally{worker.terminate();}
-        }});
-}
-function selectCase(upper){
-    if(!editor.somethingSelected())return;
-    const text=editor.getSelection();
-    replaceSelected(upper?text.toUpperCase():text.toLowerCase());
-}
-function lineDialog(){
-    dialog({title:"Go to line",label:"Line number",initial:String(editor.getCursor().line+1),submit:"Go to line",run:number=>{
-        if(!/^\d+$/.test(number)||+number<1||+number>editor.lastLine()+1)throw Error("Enter a line from 1 to "+(editor.lastLine()+1)+".");
-        return goTo(state.active,+number-1);
-    }});
 }
 const styles={"Normal text":"","Section":"section","Subsection":"subsection","Subsubsection":"subsubsection","Paragraph":"paragraph","Subparagraph":"subparagraph"};
 const paragraphItems=()=>Object.entries(styles).map(([label,cmd])=>toggle(label,$("styleLabel").textContent===label,()=>applyStyle(cmd),true));
