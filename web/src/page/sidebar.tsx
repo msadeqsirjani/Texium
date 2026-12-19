@@ -1,15 +1,13 @@
 import {useState} from "react";
-import {ChevronRight,MessageSquare,ReviewOutline} from "../ui/icons";
+import {ChevronRight,CloseOutline,MessageSquare,ReviewOutline} from "../ui/icons";
 
 function Rail(){
     return <nav className="rail">
         <button data-action="files" data-icon="files" title="File tree"></button>
-        <button data-action="projectSearch" data-icon="search" title="Search project"></button>
-        <button data-action="outline" data-icon="list-tree" title="File outline"></button>
-        <button data-action="comments" title="Review" aria-label="Review"><MessageSquare className="fillIcon"/><ReviewOutline className="lineIcon"/><span id="commentCount" hidden/></button>
-        <button data-action="logs" data-icon="error" title="Logs and output files"></button>
-        <button data-action="help" data-icon="circle-help" title="Keyboard shortcuts"></button>
-        <button data-action="settings" data-icon="settings" title="Editor settings"></button>
+        <button data-action="projectSearch" data-icon="search" title="Project search"></button>
+        <button data-action="comments" title="Review panel" aria-label="Review panel"><MessageSquare className="fillIcon"/><ReviewOutline className="lineIcon"/><span id="commentCount" hidden/></button>
+        <button data-action="help" data-icon="circle-help" title="Help"></button>
+        <button data-action="settings" data-icon="settings" title="Settings"></button>
     </nav>;
 }
 
@@ -37,9 +35,8 @@ export function Sidebar(){
             <div className="bar" id="treeBar">
                 <button className="disclosure" id="toggleTree" aria-controls="tree" aria-expanded={tree}
                     onClick={()=>setTree(!tree)}><ChevronRight/>File tree</button>
-                <button data-action="save" id="save" data-icon="save" title="Save all files"></button>
                 <div id="addSlot"/>
-                <button data-action="files" data-icon="x" title="Close sidebar"></button></div>
+                <button data-action="files" title="Close"><CloseOutline/></button></div>
             <div id="tree" hidden={!tree}/>
             <div id="outlineBar" className="bar"><button className="disclosure" id="toggleOutline" aria-controls="outline" aria-expanded={outline}
                     onClick={()=>setOutline(!outline)}><ChevronRight/>File outline</button></div>

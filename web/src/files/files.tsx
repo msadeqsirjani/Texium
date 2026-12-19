@@ -1,7 +1,7 @@
 import {useState, useRef, useLayoutEffect} from "react";
 import {createPortal, flushSync} from "react-dom";
 import {createRoot, type Root} from "react-dom/client";
-import {BibOutline, ChevronRight, Ellipsis, FileOutline, Folder, ImageOutline, TableOutline, Plus, FilePlus, FolderPlus, Upload} from "../ui/icons";
+import {BibOutline, CodeOutline, EllipsisVertical, FileOutline, FilePlus, FolderClosed, FolderOpened, FolderPlus, ImageOutline, TableOutline, Upload} from "../ui/icons";
 import {Modal} from "../ui/dialog";
 
 type Project = {files:string[]; folders:string[]; assets:string[]};
@@ -17,6 +17,13 @@ type Props = {
     change:Change;
     report?:(error:unknown)=>void;
 };
+// Icons follow Overleaf's file tree, which picks them by extension.
+function fileIcon(path:string){
+    if(/\.(png|pdf|jpe?g|gif)$/i.test(path))return ImageOutline;
+    if(/\.(csv|xlsx?)$/i.test(path))return TableOutline;
+    if(/\.(py|r)$/i.test(path))return CodeOutline;
+    return /\.bib$/i.test(path)?BibOutline:FileOutline;
+}
 const dragType="application/x-texium-path";
 
 function FileDialog({operation,change,dismiss}:{operation:Operation;change:Props["change"];dismiss:()=>void}) {
@@ -79,6 +86,8 @@ function FileDialog({operation,change,dismiss}:{operation:Operation;change:Props
 function FileTree({project,open,popup,change,report}:Props) {
     const [operation,setOperation]=useState<Operation|null>(null);
     const [target,setTarget]=useState<string|null>(null);
+    // A folder or asset can be selected without opening it. Only the selected item shows its menu button.
+    const [picked,setPicked]=useState<string|null>(null);
     // Move a dragged project item into a folder, or upload files dropped from the system.
     async function drop(event:React.DragEvent,folder:string){
         event.preventDefault();
@@ -129,8 +138,14 @@ function FileTree({project,open,popup,change,report}:Props) {
         return <button className="fileMore" title={"Actions for "+item} onClick={e=>{
             e.preventDefault();
             popup(e.currentTarget,options(item,folder));
-        }}><Ellipsis/></button>;
+        }}><EllipsisVertical/></button>;
     }
+    const context=(item:string,folder=false)=>(event:React.MouseEvent<HTMLElement>)=>{
+        event.preventDefault();
+        event.stopPropagation();
+        setPicked(item);
+        popup(event.currentTarget,options(item,folder));
+    };
     const children = new Map<string,string[]>();
     const indexes = new Map(project.files.map((path,i)=>[path,i]));
     const folders = new Set(project.folders);
@@ -143,14 +158,18 @@ function FileTree({project,open,popup,change,report}:Props) {
         return children.get(parent)?.map(item=>{
             const name=item.slice(item.lastIndexOf("/")+1);
             if(folders.has(item)) return <details key={item} open {...dropZone(item)} className={target===item?"dropTarget":undefined}>
-                <summary title={item} {...draggable(item)}><ChevronRight/><Folder/><span>{name}</span>{more(item,true)}</summary>
-                {rows(item)}
+                <summary title={item} className={picked===item?"picked":undefined} {...draggable(item)}
+                    onClick={()=>setPicked(item)} onContextMenu={context(item,true)}>
+                    <FolderClosed className="folderClosed"/><FolderOpened className="folderOpened"/><span>{name}</span>{more(item,true)}</summary>
+                <div className="folderList">{rows(item)}</div>
             </details>;
             const index=indexes.get(item);
-            // File-type icons follow the hosted editor: images, tables, bibliographies, then documents.
-            const Icon=/\.(png|pdf|jpe?g|gif|svg|eps)$/i.test(item)?ImageOutline:/\.csv$/i.test(item)?TableOutline:item.endsWith(".bib")?BibOutline:FileOutline;
-            return <div className="fileRow" key={item} {...(index===0?{}:draggable(item))}>
-                <button data-index={index} title={item} onClick={e=>index===undefined?popup(e.currentTarget,options(item)):open(index)}>
+            const Icon=fileIcon(item);
+            return <div className={"fileRow"+(picked===item?" picked":"")} key={item} {...(index===0?{}:{...draggable(item),onContextMenu:context(item)})}>
+                <button data-index={index} title={item} onClick={()=>{
+                    setPicked(index===undefined?item:null);
+                    if(index!==undefined)open(index);
+                }}>
                     <Icon/><span>{name}</span>
                 </button>
                 {index!==0 && more(item)}
@@ -162,9 +181,8 @@ function FileTree({project,open,popup,change,report}:Props) {
             <button title="New file" onClick={start("create","")}><FilePlus/></button>
             <button title="New folder" onClick={start("folder","")}><FolderPlus/></button>
             <button title="Upload file" onClick={start("upload","")}><Upload/></button>
-            <button id="addFile" title="Add files or folders" aria-haspopup="menu" onClick={e=>popup(e.currentTarget,add(""))}><Plus/></button>
         </>,document.getElementById("addSlot")!)}
-        <div className={"fileDrop"+(target===""?" dropTarget":"")} {...dropZone("")}>{rows("")}</div>
+        <div className={"fileDrop"+(target===""?" dropTarget":"")+(picked!==null?" hasPicked":"")} {...dropZone("")}>{rows("")}</div>
         {operation && createPortal(<FileDialog operation={operation} change={change} dismiss={()=>setOperation(null)}/>,document.body)}
     </>;
 }
