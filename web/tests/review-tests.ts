@@ -36,7 +36,8 @@ try {
     const hint="#iconHint:popover-open";
     async function hover(selector:string,text:string){
         await page.hover(selector);await visible(hint);
-        assert((await page.textContent(hint))!.includes(text));
+        const shown=(await page.textContent(hint))!;
+        assert(shown.includes(text),shown);
         assert(await page.locator(hint).evaluate(node=>{
             const r=node.getBoundingClientRect();return r.x>=0&&r.y>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;
         }));
@@ -53,12 +54,12 @@ try {
     }
     const shot=async (name:string)=>{if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/"+name+".png")});};
     await shot("editor-dark");
-    await hover("[data-action=comments]","Review");await shot("editor-tooltip");
+    await hover("[data-action=comments]","Review panel");await shot("editor-tooltip");
     await hover("[data-action=bold]","Bold");await visible("#iconHint kbd");
-    await hover(".rail [data-action=settings]","Editor settings");
+    await hover(".rail [data-action=settings]","Settings");
     await page.mouse.move(250,250);await hidden(hint);
     await page.keyboard.press("Tab");await page.focus("[data-action=history]");
-    await visible(hint);assert.equal(await page.textContent(hint),"Version history");
+    await visible(hint);assert.equal(await page.textContent(hint),"History");
     await esc();await hidden(hint);
     await click("[data-action=settings]");
     await hover("#done","Close settings");await esc();await hidden(hint);await visible("#preferences");

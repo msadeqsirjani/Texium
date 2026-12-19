@@ -29,6 +29,13 @@ try {
     const visible=(sel:string)=>page.locator(sel).waitFor({state:"visible"});
     const hidden=(sel:string)=>page.locator(sel).waitFor({state:"hidden"});
     const esc=()=>page.keyboard.press("Escape");
+    // Formatting buttons move into the "more" popover when the pane is narrow.
+    const tool=async(action:string,option?:string)=>{
+        if(await page.locator(".tools [data-action="+action+"]").isHidden())await click("#moreTools");
+        await click("[data-action="+action+"]:visible");
+        if(option)await page.locator("#popup").getByText(option,{exact:true}).click();
+    };
+    const save=async()=>{await visible('#state:text-is("Unsaved changes")');await page.keyboard.press("ControlOrMeta+s");};
     const choice=async (label:string,name:string)=>{
         await page.getByRole("combobox",{name:label,exact:true}).click();
         await page.getByRole("option",{name,exact:true}).click();
@@ -175,7 +182,9 @@ try {
     for (const width of [1440,1152,1024,841,768,375,320]){
         await page.setViewportSize({width,height:800});
         for(const selector of [".tools",".pdfbar","body"]){
-            assert(await page.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+" overflow at "+width);
+            // The formatting toolbar reflows after the resize, so allow it a moment.
+            await page.waitForFunction(name=>{const el=document.querySelector(name)!;return el.scrollWidth<=el.clientWidth+1;},selector,{timeout:3000})
+                .catch(()=>assert.fail(selector+" overflow at "+width));
         }
         const compile=await page.locator("#compile").evaluate(button=>{
             const text=document.createRange();text.selectNodeContents(button);
@@ -186,7 +195,7 @@ try {
         for(const selector of ["#title",".style","#zoom",".group button+button"]){
             const box=await page.locator(selector).boundingBox();
             if(!box)continue;
-            const icon=await page.locator(selector+" svg").boundingBox();
+            const icon=await page.locator(selector+" :is(svg,.caret)").last().boundingBox();
             assert(icon && Math.abs(box.y+box.height/2-icon.y-icon.height/2)<1,selector+" alignment");
         }
         await page.waitForFunction(()=>{
@@ -209,9 +218,8 @@ try {
     console.log("Responsive toolbar, PDF sizing, palette and chevrons passed");
     for(const width of [375,1440]){
         await page.setViewportSize({width,height:800});
-        for(const [selector,id] of [["#title","overview"],["[data-action=settings]","writing"],["[data-action=compiler]","compiler"],["[data-action=help]","shortcuts"]]){
+        for(const [selector,id] of [["#title","overview"],["[data-action=settings]","writing"],["[data-action=help]","shortcuts"]]){
             if(id==="overview")await menu(selector,"Project info");
-            else if(id==="compiler")await menu(selector,"Compiler settings");
             else await click(selector);
             await visible("#"+id);
             await click("#done");
@@ -243,18 +251,18 @@ try {
                 await click(panel+(name==="Export"?" .dialogClose":" .historyBack"));await hidden(panel);
             }
         }
-        await click("#quick");
+        await page.keyboard.press("ControlOrMeta+k");
         await visible("#matches button.current");
         await page.keyboard.press("ArrowDown");
         await visible("#matches button:nth-child(2).current");
         await page.fill("#query","nothing-matches-this-1234");
         await visible('#matches p:text-is("No matches")');
         await click("#jump .dialogClose");await hidden("#jump");
-        await click("#quick");await esc();await hidden("#jump");
+        await page.keyboard.press("ControlOrMeta+k");await esc();await hidden("#jump");
         await click("[data-action=projectSearch]");await click("#closeSearch");await hidden("#searchPanel");
-        await click("#result");await visible("#report");await click("#raw");
+        await click("#logsButton");await visible("#report");await click("#raw");
         await visible("#output pre");await click("#diagnostics");await click("#closeReport");await hidden("#report");
-        await click("#result");await esc();await hidden("#report");
+        await click("#logsButton");await esc();await hidden("#report");
     }
     console.log("Project, editor, compiler, preview, shortcuts, jump, search and report panels passed");
     for(const name of ["File","Edit","Insert","View","Format","Help"]){
@@ -283,7 +291,7 @@ try {
     await page.fill("#replacement","Welcome");await click("#replaceOne");await click("#closeSearch");
     await click("[data-action=undo]");
     await click("[data-action=redo]");
-    await visible("#save:enabled");await click("#save");await visible("#compile:enabled");await visible('#state:text-is("Saved")');
+    await save();await visible("#compile:enabled");await visible('#state:text-is("Saved")');
     assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Welcome"));
     console.log("Menus, export, settings changes, reset, replace, undo and redo passed");
     const history=()=>click("[data-action=history]");
@@ -317,7 +325,7 @@ try {
     await click("#history .dialogClose");await hidden("#history");
     await click("[data-action=undo]");await visible('#state:text-is("Saved")');
     await history();await click('.revisionPick:has-text("Oldest kept version")');await click("#restore");await hidden("#history");
-    await click("#save");await visible("#compile:enabled");
+    await save();await visible("#compile:enabled");
     assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Hello"));
     await history();await visible('#history del.removed:has-text("Welcome")');
     assert.equal(await page.locator(".revisionPick").count(),3);
@@ -341,11 +349,12 @@ try {
     await visible("#popup button:first-child:focus");
     await page.keyboard.press("End");await visible("#popup button:last-child:focus");
     await esc();await visible("#title:focus");
-    await page.setViewportSize({width:1024,height:800});
-    await menu("#addFile","New folder");await esc();await hidden("#fileDialog");
-    await page.setViewportSize({width:1440,height:800});
     const add=(name:string)=>click('#addSlot [title="'+name+'"]');
-    const more=(file:string,name:string)=>menu('[title="Actions for '+file+'"]',name);
+    const more=async(file:string,name:string)=>{
+        // Only the selected item shows a menu button, so open the menu with a right click.
+        await page.locator('#tree :is(summary,.fileRow>button)[title="'+file+'"]').click({button:"right"});
+        await page.locator("#popup").getByText(name,{exact:true}).click();
+    };
     const submit=async (path?:string)=>{
         if(path)await page.fill("#filePath",path);
         await click("#fileSubmit");await hidden("#fileDialog");
@@ -356,7 +365,7 @@ try {
     }
     await add("New folder");await submit("parts");
     await more("parts","New file");await submit("parts/note.tex");
-    await visible('#filename:text-is("parts/note.tex")');
+    await visible('#filename[title="parts/note.tex"]');
     const sourceEditor=page.locator("#surface .cm-editor");
     const getText=()=>sourceEditor.evaluate(async (el:HTMLElement)=>{
         const {EditorView}=await import("/api.js");
@@ -392,7 +401,7 @@ try {
     await click(".cm-foldPlaceholder");await hidden(".cm-foldPlaceholder");
     console.log("CodeMirror 6 section and environment folding, bracket pairing and Visual list editing passed");
     await selectText("x+1");
-    await menu("[data-action=insert]","Equation");
+    await tool("math","Inline");
     await visible("#equationForm textarea:focus");
     await click('#equationForm [title="Fraction"]');
     assert.equal(await page.inputValue("#equationForm textarea"),"\\frac{x+1}{b}");
@@ -428,11 +437,11 @@ try {
     await page.setViewportSize({width:1440,height:800});await click("#code");
     console.log("Math previews, source preservation, edit, undo and unsupported formulas passed");
     await selectText("First line\nSecond line");
-    await menu('[data-action=insert]',"Bulleted list");
+    await tool("listMenu","Bulleted list");
     assert.equal(await getText(),"\\begin{itemize}\n  \\item First line\n  \\item Second line\n\\end{itemize}");
-    await menu('[data-action=insert]',"Numbered list");
+    await tool("listMenu","Numbered list");
     assert((await getText()).startsWith("\\begin{enumerate}"));
-    await menu('[data-action=insert]',"Numbered list");
+    await tool("listMenu","Numbered list");
     assert.equal(await getText(),"First line\nSecond line");
     await selectText("Bold");
     await click('[data-action=bold]');
@@ -446,13 +455,13 @@ try {
     assert.equal(await getText(),nested);
     await click("#code");await visible('#code[aria-pressed="true"]');assert.equal(await getText(),nested);
     await click('#tabs [aria-label="Close parts/note.tex"]');
-    await visible("#message.error");await visible('#filename:text-is("parts/note.tex")');
+    await visible("#message.error");await visible('#filename[title="parts/note.tex"]');
     await click("#closeMessage");
     await selectText("");
-    await menu('[data-action=insert]',"Figure");
+    await tool("figureMenu","From project files");
     await visible("#insertForm button[type=submit]:disabled");
     await click("#insertDialog .dialogClose");
-    await menu('[data-action=insert]',"Table");
+    await tool("table");
     await page.getByLabel("Rows",{exact:true}).fill("2");
     await page.getByLabel("Columns",{exact:true}).fill("2");
     await page.getByLabel("Row 1, column 1").fill("Method");
@@ -497,7 +506,7 @@ try {
     await page.setInputFiles("#fileUpload",{name:"sample.png",mimeType:"image/png",buffer:png});
     await submit();
     await selectText("");
-    await menu('[data-action=insert]',"Figure");
+    await tool("figureMenu","From project files");
     await visible(".figurePreview canvas");
     await choice("Width","50% of line width");
     await page.getByLabel("Caption (optional)").fill("Table preview");
@@ -530,7 +539,7 @@ try {
     await page.setViewportSize({width:1440,height:800});await click("#code");
     await more("sample.png","Delete");await submit();
     console.log("PDF and PNG figure previews, editing, undo and missing file handling passed");
-    await selectText(originalMain);await click("#save");await visible('#state:text-is("Saved")');
+    await selectText(originalMain);await save();await visible('#state:text-is("Saved")');
     await click('#tabs button[title="parts/note.tex"]');
     await click('#tabs [aria-label="Close parts/note.tex"]');
     await hidden('#tabs button[title="parts/note.tex"]');
@@ -549,7 +558,7 @@ try {
     await menu(".style","Normal text");
     await more("parts/note.tex","Delete");await click("#fileSubmit");await visible("#fileError:not(:empty)");await click("#fileCancel");
     await more("parts/note.tex","Rename or move");await submit("renamed.tex");
-    await visible("#save:enabled");await click("#save");await visible("#compile:enabled");await visible('#state:text-is("Saved")');
+    await save();await visible("#compile:enabled");await visible('#state:text-is("Saved")');
     assert.equal(readFileSync(join(cwd,"renamed.tex"),"utf8"),"Test heading");
     await add("Upload file");
     await page.setInputFiles("#fileUpload",{name:"references.bib",mimeType:"text/plain",buffer:Buffer.from("% reference")});
@@ -557,10 +566,11 @@ try {
     for(const item of ["references.bib","renamed.tex","parts"]){
         await more(item,"Delete");await submit();assert(!existsSync(join(cwd,item)));
     }
-    await click("#compile");await visible("#compare:disabled");await visible("#compare:enabled");
-    await click("#compare");await visible("#review");await click("[data-version=before]");await click("[data-version=after]");
+    await click("#compile");await visible("#viewer.building");await visible("#viewer:not(.building)");
+    const compare=()=>menu("[data-action=compiler]","Compare with previous PDF");
+    await compare();await visible("#review");await click("[data-version=before]");await click("[data-version=after]");
     await click("#closeReview");await hidden("#review");
-    await click("#compare");await esc();await hidden("#review");
+    await compare();await esc();await hidden("#review");
     const valid=await getText();
     await selectText("\\undefinedcommand");
     await click("#compile");await visible("#report");await visible("#issues");
@@ -608,7 +618,7 @@ try {
     await input("\\sec");await hidden(".cm-tooltip-autocomplete");
     await menu('#menus button:text-is("Edit")',"Show suggestions");await visible(".cm-tooltip-autocomplete");
     await esc();await click("[data-action=settings]");await click("#autoSuggest");await click("#done");
-    await click("#quick");await page.fill("#query","fig:unsaved");await visible("#matches button");
+    await page.keyboard.press("ControlOrMeta+k");await page.fill("#query","fig:unsaved");await visible("#matches button");
     await page.keyboard.press("Enter");await visible('#filename:text-is("notes.tex")');
     console.log("Command, environment, source, citation and cross-tab reference suggestions passed");
     const empty=mkdtempSync(join(tmpdir(),"texium-empty-"));

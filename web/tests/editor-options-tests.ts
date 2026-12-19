@@ -42,7 +42,7 @@ try {
     const settings=async (panel:string)=>{await click("[data-action=settings]");await click("[data-panel="+panel+"]");await visible("#"+panel);};
     const saved=()=>page.locator('#prefStatus:text-is("Saved in this project")').waitFor();
     const done=async()=>{await saved();await click("#done");await hidden("#preferences");};
-    const open=async (name:string)=>{await click('#tree button[title="'+name+'"]');await visible('#filename:text-is("'+name+'")');};
+    const open=async (name:string)=>{await click('#tree button[title="'+name+'"]');await visible('#filename[title="'+name+'"]');};
     const result=(text:string)=>visible('#result:text-is("'+text+'")');
 
     await page.goto(line.toString().split(/\s+/)[1],{waitUntil:"domcontentloaded"});
@@ -126,6 +126,7 @@ try {
         assert.equal(await page.locator("#mainFile").evaluate((el:HTMLSelectElement)=>el.value),name);
     };
     const more=async(item:string,label:string)=>{
+        await page.locator('#tree :is(summary,.fileRow>button)[title="'+item+'"]').click();
         await page.locator('#tree [title="Actions for '+item+'"]').click();
         await page.locator("#popup").getByText(label,{exact:true}).click();
         await visible("#fileDialog");
@@ -138,22 +139,23 @@ try {
     await savedMain("main.tex");
     console.log("Main document, compiler annotations, partial PDF and draft mode passed");
 
-    await menu("[data-action=compiler]","Other logs and files");
+    if(await page.locator("#report").isHidden())await click("#logsButton");await click("#outputFiles");
     await visible('#commandDialog [role=option]:has-text("main.log")');
     const downloading=page.waitForEvent("download");
     await page.locator('#commandDialog [role=option]:has-text("main.log")').click();
     const download=await downloading;
     assert.equal(download.suggestedFilename(),"main.log");
     assert.match(readFileSync(await download.path(),"utf8"),/This is pdfTeX/);
-    await menu("[data-action=compiler]","Clear cached files");
+    await click("#clearCache");
     await result("Cached files cleared");
     assert(!existsSync(join(cwd,".texium/build/pdflatex")));
-    await menu("[data-action=compiler]","Other logs and files");
+    if(await page.locator("#report").isHidden())await click("#logsButton");await click("#outputFiles");
     await visible('#messageBody:has-text("Compile to create logs")');
     await menu("[data-action=compiler]","Recompile from scratch");
     await result("PDF up to date");
     assert(existsSync(join(cwd,".texium/build/pdflatex/main.pdf")));
-    await click("#logsButton");await visible("#report");await hidden("#pdf");
+    if(await page.locator("#report").isHidden())await click("#logsButton");
+    await visible("#report");await hidden("#pdf");
     await visible('.logActions button:has-text("Other logs and files")');
     await click("#clearCache");
     await result("Cached files cleared");
