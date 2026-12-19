@@ -108,6 +108,18 @@ def verify(url, source):
     assert {e["path"] for e in timeline} == {"main.tex", "parts/notes.bib"}
     assert [e["id"] for e in timeline if e["file"] == 1] == ids
     request("GET", "/api/history/project", 403, auth=False)
+    changes_tag, body = request("GET", "/api/changes", 200)
+    assert json.loads(body) == []
+    tracked = [{"id": "c1", "path": "main.tex", "kind": "insert", "at": 3, "text": "new",
+                "author": "Alex", "time": 1}, {"id": "c2", "path": "main.tex", "kind": "delete",
+                "at": 9, "text": "old", "author": "Alex", "time": 2}]
+    request("PUT", "/api/changes", 403, json.dumps(tracked), auth=False)
+    request("PUT", "/api/changes", 412, json.dumps(tracked), **{"If-Match": '"stale"'})
+    for bad in ([{**tracked[0], "kind": "move"}], [{**tracked[0], "text": ""}], {"id": 1}):
+        request("PUT", "/api/changes", 400, json.dumps(bad), **{"If-Match": changes_tag})
+    saved_tag, _ = request("PUT", "/api/changes", 200, json.dumps(tracked), **{"If-Match": changes_tag})
+    assert json.loads(request("GET", "/api/changes", 200)[1]) == tracked
+    request("PUT", "/api/changes", 200, "[]", **{"If-Match": saved_tag})
     assert request("GET", f"/api/history/{ids[0]}", 200, **other)[1] == b"% note 29"
     request("GET", f"/api/history/{bib_history[0]}", 404, **other)
     current = {"If-Match": new}

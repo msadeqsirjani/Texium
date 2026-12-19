@@ -1,6 +1,7 @@
 //! Single-user editor for a trusted local project. Never expose a directory route.
 mod assets;
 mod auth;
+mod changes;
 mod comments;
 mod compile;
 mod documents;
@@ -73,6 +74,7 @@ pub fn serve() -> io::Result<()> {
             )
             .route("/api/document/{format}", get(tools::document))
             .route("/api/comments", get(comments::list).put(comments::save))
+            .route("/api/changes", get(changes::list).put(changes::save))
             .route("/api/review", get(projects::review))
             .route("/api/archive", get(projects::export))
             .route("/api/project", get(documents::project))
