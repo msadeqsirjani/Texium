@@ -110,6 +110,36 @@ pub(super) async fn list(
     .map_err(error)?
 }
 
+/// Every saved version of every indexed source, newest first, as one project timeline.
+pub(super) async fn project(
+    Extension(session): Extension<Arc<Session>>,
+    headers: HeaderMap,
+) -> Result<String, Failure> {
+    let files = {
+        let tree = session.tree.lock().map_err(error)?;
+        tree.check(&headers)?;
+        tree.files.clone()
+    };
+    tokio::task::spawn_blocking(move || {
+        let mut entries = Vec::new();
+        for (index, path) in files.iter().enumerate() {
+            if let Some(dir) = directory(&session.root, path, false).map_err(error)? {
+                for id in versions(&dir).map_err(error)? {
+                    entries.push((id, index, path.clone()));
+                }
+            }
+        }
+        entries.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let list: Vec<_> = entries
+            .into_iter()
+            .map(|(id, index, path)| serde_json::json!({"id": id, "file": index, "path": path}))
+            .collect();
+        Ok(serde_json::Value::from(list).to_string())
+    })
+    .await
+    .map_err(error)?
+}
+
 pub(super) async fn snapshot(
     Extension(session): Extension<Arc<Session>>,
     Path(id): Path<u64>,

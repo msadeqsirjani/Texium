@@ -78,6 +78,7 @@ pub fn serve() -> io::Result<()> {
             .route("/api/project", get(documents::project))
             .route("/{asset}", get(assets::asset))
             .route("/api/history", get(history::list))
+            .route("/api/history/project", get(history::project))
             .route("/api/history/{id}", get(history::snapshot))
             .route("/api/history/labels", get(history::labels))
             .route(

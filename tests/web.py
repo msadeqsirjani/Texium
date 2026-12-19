@@ -103,6 +103,11 @@ def verify(url, source):
                       **other, **{"If-Match": tag})[0]
     ids = json.loads(request("GET", "/api/history", 200, **other)[1])
     assert len(ids) == 30 and ids == sorted(ids, reverse=True)
+    timeline = json.loads(request("GET", "/api/history/project", 200)[1])
+    assert [e["id"] for e in timeline] == sorted((e["id"] for e in timeline), reverse=True)
+    assert {e["path"] for e in timeline} == {"main.tex", "parts/notes.bib"}
+    assert [e["id"] for e in timeline if e["file"] == 1] == ids
+    request("GET", "/api/history/project", 403, auth=False)
     assert request("GET", f"/api/history/{ids[0]}", 200, **other)[1] == b"% note 29"
     request("GET", f"/api/history/{bib_history[0]}", 404, **other)
     current = {"If-Match": new}
