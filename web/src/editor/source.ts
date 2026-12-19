@@ -14,7 +14,7 @@ import {checkLatex} from "./lint";
 import {trackChanges,tracking} from "./track";
 
 type Position={line:number;ch:number};
-type Options={numbers:boolean;wrapLines:boolean;activeLine:boolean;indent:string;folding:boolean;pairBrackets:boolean;
+export type EditorOptions={numbers:boolean;wrapLines:boolean;activeLine:boolean;indent:string;folding:boolean;pairBrackets:boolean;
     keymap?:string;spelling?:string;codeCheck?:boolean;fontFamily?:string};
 const relint=StateEffect.define<null>();
 export type BuildIssue={line:number;message:string;severity:"error"|"warning"};
@@ -179,7 +179,7 @@ export class SourceEditor{
         ]}));
         return buffer;
     }
-    configure(settings:Options){
+    configure(settings:EditorOptions){
         const width=Number(settings.indent);
         const spelling=settings.spelling&&settings.spelling!=="off"?settings.spelling:"";
         this.codeCheck=settings.codeCheck!==false;

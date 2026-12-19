@@ -1,22 +1,23 @@
-import {$, editor, main, projectId, state} from "./context.js";
-import {item, section, toggle} from "./popup.js";
+import {editor, projectId, state} from "./context";
+import {$, main} from "./dom";
+import {item, section, toggle} from "./popup";
 
 const menuPreferences={breadcrumbs:true,tabs:false,equations:true};
 const viewKey="texium.view."+projectId;
-try{Object.assign(menuPreferences,JSON.parse(localStorage.getItem(viewKey)));}catch{}
+try{Object.assign(menuPreferences,JSON.parse(localStorage.getItem(viewKey)!));}catch{}
 export function updateView(){
     $("breadcrumbs").hidden=!menuPreferences.breadcrumbs;
     $("tabs").hidden=!menuPreferences.tabs;
     editor.previewMath(menuPreferences.equations);
 }
-export function preference(label,key){
+export function preference(label:string,key:keyof typeof menuPreferences){
     return toggle(label,menuPreferences[key],()=>{
         menuPreferences[key]=!menuPreferences[key];
         updateView();
         localStorage.setItem(viewKey,JSON.stringify(menuPreferences));
     });
 }
-export function layout(mode){
+export function layout(mode:"split"|"editor"|"pdf"){
     main.classList.remove("focusMode");
     main.classList.toggle("solo",mode==="editor");
     main.classList.toggle("pdfOnly",mode==="pdf");
@@ -36,7 +37,7 @@ export function layoutMenu(){
         item("Open PDF in new tab",()=>window.open(state.preview,"_blank","noopener"),null,!state.preview),
         {...toggle("Focus mode",main.classList.contains("focusMode"),focusMode),shortcut:"Mod+Shift+M"}];
 }
-for (const bar of document.querySelectorAll(".split")) {
+for (const bar of document.querySelectorAll<HTMLElement>(".split")) {
     bar.onpointerdown = e => {
         if (e.target !== bar) return;
         bar.setPointerCapture(e.pointerId);

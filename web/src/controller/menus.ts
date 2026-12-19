@@ -1,15 +1,19 @@
 import {editEquation} from "../editor/equation";
-import {$, dialog, editor, files, state} from "./context.js";
-import {actions} from "./actions.js";
-import {fromComputer, fromProject, fromUrl} from "./figures.js";
-import {applyStyle, insertComment, insertKey, insertLink, insertSymbol, lineDialog, selectCase, wrap} from "./formatting.js";
-import {layoutMenu, preference} from "./layout.js";
-import {present, resize, setZoom} from "./pdf.js";
-import {branch, invoke, item, popup, section, toggle, trigger} from "./popup.js";
-import {convert, copyProject, exportProject, prepareSubmission, saved, wordCount} from "./project.js";
-import {reviewComments} from "./reviews.js";
+import type {MenuItem} from "../ui/menus";
+import {dialog, editor, files, state} from "./context";
+import type {Choice} from "../ui/commands";
+import {$, children} from "./dom";
+import {actions} from "./actions";
+import {fromComputer, fromProject, fromUrl} from "./figures";
+import {applyStyle, insertComment, insertKey, insertLink, insertSymbol, lineDialog, selectCase, wrap} from "./formatting";
+import {layoutMenu, preference} from "./layout";
+import {present, resize, setZoom} from "./pdf";
+import {branch, invoke, item, popup, section, toggle, trigger, type Run} from "./popup";
+import {convert, copyProject, exportProject, prepareSubmission, saved, wordCount} from "./project";
+import {reviewComments} from "./reviews";
 
-export const menuNames=["File","Edit","Insert","View","Format","Help"];
+export const menuNames=["File","Edit","Insert","View","Format","Help"] as const;
+type MenuName=typeof menuNames[number];
 export function downloads(){
     return branch("Download",[
         item("Source (.zip)",async()=>{await saved();await exportProject();}),
@@ -20,9 +24,9 @@ export function downloads(){
 }
 const styles={"Normal text":"","Section":"section","Subsection":"subsection","Subsubsection":"subsubsection","Paragraph":"paragraph","Subparagraph":"subparagraph"};
 export const paragraphItems=()=>Object.entries(styles).map(([label,cmd])=>toggle(label,$("styleLabel").textContent===label,()=>applyStyle(cmd),true));
-export function headerMenus(){
+export function headerMenus():Record<MenuName,MenuItem[]>{
     const {undo,redo}=editor.historySize();
-    const add=name=>item(name,()=>document.querySelector('#addSlot [title="'+name+'"]').click());
+    const add=(name:string)=>item(name,()=>document.querySelector<HTMLElement>('#addSlot [title="'+name+'"]')!.click());
     const zoom=branch("PDF zoom",[
         item("Zoom in",()=>resize(1.2),null,!state.pdf),item("Zoom out",()=>resize(1/1.2),null,!state.pdf),
         item("Fit width",()=>setZoom("width"),null,!state.pdf),item("Fit height",()=>setZoom("height"),null,!state.pdf)]);
@@ -58,20 +62,20 @@ export function headerMenus(){
     };
 }
 export function palette(){
-    const commands=[];
-    function collect(group,items){
+    const commands:(Choice&{run:Run})[]=[];
+    function collect(group:string,items:MenuItem[]){
         for(const entry of items){
             if(entry.children)collect(group+" › "+entry.label,entry.children);
             else if(entry.run&&!entry.disabled&&entry.run!==palette)commands.push({label:entry.label,detail:group,run:entry.run,value:String(commands.length)});
         }
     }
     for(const [label,entries] of Object.entries(headerMenus()))collect(label,entries);
-    let chosen;
+    let chosen:Run|undefined;
     dialog({title:"Command palette",label:"Find a command",strict:true,choices:commands,
-        run:value=>{chosen=commands[Number(value)];},done:()=>{if(chosen)requestAnimationFrame(()=>invoke(chosen.run));}});
+        run:value=>{chosen=commands[Number(value)].run;},done:()=>{const run=chosen;if(run)requestAnimationFrame(()=>invoke(run));}});
 }
-for(const anchor of $("menus").children){
-    const open=last=>{if(state.project&&files.has(state.active))popup(anchor,headerMenus()[anchor.textContent],last);};
+for(const anchor of children($("menus"))){
+    const open=(last:boolean)=>{if(state.project&&files.has(state.active))popup(anchor,headerMenus()[anchor.textContent as MenuName],last);};
     anchor.onclick=()=>open(false);
     anchor.onpointerenter=e=>{
         if(e.pointerType==="mouse"&&trigger!==anchor&&trigger?.parentElement===$("menus"))open(false);
@@ -80,7 +84,7 @@ for(const anchor of $("menus").children){
         if(!["ArrowLeft","ArrowRight","ArrowDown","ArrowUp"].includes(e.key))return;
         e.preventDefault();e.stopPropagation();
         if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
-            const anchors=[...$("menus").children];
+            const anchors=children($("menus"));
             anchors[(anchors.indexOf(anchor)+(e.key==="ArrowLeft"?-1:1)+anchors.length)%anchors.length].focus();
         }else open(e.key==="ArrowUp");
     };

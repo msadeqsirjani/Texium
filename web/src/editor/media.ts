@@ -51,7 +51,7 @@ export function readTable(doc:Text,from:number){
 export type FigureData={file:string;size:string;caption:string};
 export const figures={
     assets:():string[]=>[],
-    draw:async (_file:string,_canvas:HTMLCanvasElement)=>{throw Error("Project not ready");}
+    draw:async (_file:string,_canvas:HTMLCanvasElement):Promise<void>=>{throw Error("Project not ready");}
 };
 export function imageFile(path:string){
     return /\.(png|jpe?g|pdf)$/i.test(path)&&!/[\\{}%#$^~&]/.test(path);

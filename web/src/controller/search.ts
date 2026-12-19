@@ -1,10 +1,18 @@
-export function search({editor, project, files, request, active, openFile, report}) {
-    const $ = id => document.getElementById(id);
+import type {SourceEditor} from "../editor/source";
+import {$, main} from "./dom";
+import type {Files, Project, Request} from "./types";
+
+type Match = {index: number; line: number; text: string; ch: number; size: number; node: HTMLElement};
+type Options = {
+    editor: SourceEditor; project: Project; files: Files; request: Request; active: () => number;
+    openFile: (index: number) => Promise<true | undefined>; report: (error: unknown) => void;
+};
+
+export function search({editor, project, files, request, active, openFile, report}: Options) {
     const panel = $("searchPanel");
-    const main = document.querySelector("main");
-    let all = false, selection = -1, serial = 0, timer;
-    let matches = [];
-    const pressed = id => $(id).getAttribute("aria-pressed") === "true";
+    let all = false, selection = -1, serial = 0, timer: number | undefined;
+    let matches: Match[] = [];
+    const pressed = (id: string) => $(id).getAttribute("aria-pressed") === "true";
     function expression() {
         const term = $("term").value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const boundary = "[\\p{L}\\p{N}_]";
@@ -25,7 +33,7 @@ export function search({editor, project, files, request, active, openFile, repor
         if (innerWidth <= 840) main.classList.add("closed");
         editor.focus();
     }
-    async function select(index, focus = false) {
+    async function select(index: number, focus = false) {
         const turn = serial;
         selection = (index + matches.length) % matches.length;
         const hit = matches[selection];
@@ -41,13 +49,13 @@ export function search({editor, project, files, request, active, openFile, repor
         hit.node.scrollIntoView({block:"nearest"});
         if (focus) editor.focus();
     }
-    function add(index, line, text, match) {
+    function add(index: number, line: number, text: string, match: RegExpExecArray) {
         const ch = match.index, size = match[0].length;
         const n = matches.length;
         const node = document.createElement("button");
         node.title = project.files[index]+" · "+(line+1);
         const number = document.createElement("small");
-        number.textContent = line+1;
+        number.textContent = String(line+1);
         const context = document.createElement("span");
         const mark = document.createElement("mark");
         mark.textContent = match[0];
@@ -57,12 +65,12 @@ export function search({editor, project, files, request, active, openFile, repor
         $("results").append(node);
         matches.push({index,line,text,ch,size,node});
     }
-    async function scan(turn, selectFirst) {
+    async function scan(turn: number, selectFirst: boolean) {
         const regex = expression();
         const indices = all ? project.files.keys() : [active()];
         let skipped = 0;
         for (const index of indices) {
-            let text;
+            let text: string;
             try {
                 text = files.get(index)?.doc.getValue() ?? await (await request("source","GET",undefined,index)).text();
             } catch { skipped++; continue; }
@@ -97,9 +105,9 @@ export function search({editor, project, files, request, active, openFile, repor
         controls();
         $("results").replaceChildren();
         $("hits").textContent = $("term").value ? "Searching…" : "Enter a search term";
-        if ($("term").value) timer = setTimeout(()=>scan(turn,selectFirst).catch(report),130);
+        if ($("term").value) timer = window.setTimeout(()=>scan(turn,selectFirst).catch(report),130);
     }
-    function show(projectScope) {
+    function show(projectScope: boolean) {
         all = projectScope;
         main.classList.remove("closed");
         main.classList.add("searching");

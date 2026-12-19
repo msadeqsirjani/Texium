@@ -1,6 +1,6 @@
 // Write the notices and licenses of every bundled package next to the build output.
 import {readFileSync, writeFileSync} from "node:fs";
-const names = ["@fontsource-variable/noto-sans","react","react-dom","scheduler","diff","katex",
+const names = ["@fontsource-variable/noto-sans","react","react-dom","scheduler","diff","katex","pdfjs-dist",
     "@codemirror/autocomplete","@codemirror/commands","@codemirror/language","@codemirror/lint","@codemirror/search",
     "@replit/codemirror-vim","@replit/codemirror-emacs",
     "@codemirror/legacy-modes","@codemirror/state","@codemirror/view",

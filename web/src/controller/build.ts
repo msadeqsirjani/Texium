@@ -1,11 +1,14 @@
-import {getDocument} from "../../vendor/pdf.min.mjs";
-import {$, dialog, dirty, editor, files, request, state} from "./context.js";
-import {message, report, result, status} from "./notify.js";
-import {render, setZoom} from "./pdf.js";
+import {getDocument} from "pdfjs-dist";
+import {dialog, dirty, editor, files, request, state} from "./context";
+import {$} from "./dom";
+import type {BuildIssue, SourceBuffer} from "../editor/source";
+import {message, report, result, status} from "./notify";
+import {render, setZoom} from "./pdf";
+import {responseOf, textOf, type BuildData, type Settings} from "./types";
 
 // Show compiler errors that name a project file beside the matching source lines.
-let buildIssues = new Map();
-function annotate(log) {
+let buildIssues = new Map<string, BuildIssue[]>();
+function annotate(log?: string) {
     buildIssues = new Map();
     for (const line of (log || "").split(/\r?\n/)) {
         const match = line.match(/^(.+?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
@@ -14,12 +17,12 @@ function annotate(log) {
         const file = state.project.files.find(name => path === name || path.endsWith("/" + name));
         if (!file) continue;
         if (!buildIssues.has(file)) buildIssues.set(file, []);
-        buildIssues.get(file).push({line: Number(match[2]), message: match[3], severity: "error"});
+        buildIssues.get(file)!.push({line: Number(match[2]), message: match[3], severity: "error"});
     }
     editor.refreshDiagnostics();
 }
 // Code check reads LaTeX documents only. Bibliographies, classes and packages use other rules.
-editor.checkable = buffer => {
+editor.checkable = (buffer: SourceBuffer) => {
     for (const [index, file] of files) if (file.doc === buffer) return state.project.files[index].endsWith(".tex");
     return false;
 };
@@ -39,19 +42,21 @@ export async function recompileFresh() {
     await clearCache();
     await run(true);
 }
+type OutputFile = {engine: string; name: string; size: number};
 export async function outputFiles() {
-    const {files: list} = await (await request("output")).json();
+    const {files: list}: {files: OutputFile[]} = await (await request("output")).json();
     if (!list.length) throw Error("Compile to create logs and output files.");
-    const size = bytes => bytes < 1024 ? bytes + " B" : bytes < 1048576 ? Math.ceil(bytes / 1024) + " KB" : (bytes / 1048576).toFixed(1) + " MB";
-    let chosen;
+    const size = (bytes: number) => bytes < 1024 ? bytes + " B" : bytes < 1048576 ? Math.ceil(bytes / 1024) + " KB" : (bytes / 1048576).toFixed(1) + " MB";
+    let chosen: OutputFile | undefined;
     dialog({title: "Other logs and files", label: "Search output files", strict: true,
         choices: list.map((file, i) => ({label: file.name, detail: file.engine + " · " + size(file.size), value: String(i)})),
         run: value => { chosen = list[Number(value)]; },
         done: () => {
             if (!chosen) return;
-            request("output/" + chosen.engine + "/" + encodeURIComponent(chosen.name)).then(r => r.blob()).then(blob => {
+            const {engine, name} = chosen;
+            request("output/" + engine + "/" + encodeURIComponent(name)).then(r => r.blob()).then(blob => {
                 const a = document.createElement("a");
-                a.download = chosen.name;
+                a.download = name;
                 a.href = URL.createObjectURL(blob);
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -61,9 +66,9 @@ export async function outputFiles() {
 
 export function schedule() {
     clearTimeout(state.liveTimer);
-    if (state.live && !state.busy) state.liveTimer = setTimeout(() => run(true), state.delay);
+    if (state.live && !state.busy) state.liveTimer = window.setTimeout(() => run(true), state.delay);
 }
-export function settingsChanged(settings, id) {
+export function settingsChanged(settings: Settings, id: string) {
     state.live = settings.automatic;
     state.delay = Number(settings.delay);
     $("live").setAttribute("aria-pressed", String(state.live));
@@ -77,7 +82,7 @@ export function settingsChanged(settings, id) {
     if (!state.live) clearTimeout(state.liveTimer);
 }
 
-async function buildData(response) {
+async function buildData(response?: Response): Promise<BuildData | null> {
     const id = response?.headers.get("x-texium-report");
     if (!id) return null;
     try {
@@ -99,7 +104,7 @@ export async function stopBuild() {
                 await request("build/"+job.id, "DELETE");
                 return;
             } catch (error) {
-                if (error.response?.status !== 404 || attempt >= 4) throw error;
+                if (responseOf(error)?.status !== 404 || attempt >= 4) throw error;
                 await new Promise(resolve => setTimeout(resolve, 80));
             }
         }
@@ -110,7 +115,7 @@ export async function stopBuild() {
         report(error);
     }
 }
-export async function run(build) {
+export async function run(build: boolean) {
     if (state.busy || !files.has(0)) return;
     clearTimeout(state.liveTimer);
     const started = performance.now();
@@ -169,13 +174,13 @@ export async function run(build) {
             message(partial ? "LaTeX reported errors. The PDF may be incomplete." : "Compilation succeeded.", !!partial);
         }
     } catch (error) {
-        if (error.response?.headers.get("x-texium-cancelled")) {
+        if (responseOf(error)?.headers.get("x-texium-cancelled")) {
             result("Build cancelled", "pending");
             return;
         }
         if (submitted) {
-            const data = await buildData(error.response);
-            state.panels.record(data, 0, 0, error.message);
+            const data = await buildData(responseOf(error));
+            state.panels.record(data, 0, 0, textOf(error));
             annotate(data?.log);
         }
         result(submitted ? "Build failed" : "Save failed", "error");

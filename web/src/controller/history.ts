@@ -1,10 +1,10 @@
-import {editor, files, request, state} from "./context.js";
-import {openFile} from "./documents.js";
+import {editor, files, request, state} from "./context";
+import type {HistoryData} from "../history/history";
+import {openFile} from "./documents";
 
 // Project history for the history screen: every file's saved versions in one timeline.
-export function historyData() {
-    if (!files.has(state.active)) return;
-    const open = index => files.has(index) ? files.get(index) : undefined;
+export function historyData(): HistoryData {
+    const open = (index: number) => files.get(index);
     return {
         project:state.project.name,paths:state.project.files,active:state.active,
         current:index => open(index)?.doc.getValue(),
@@ -17,7 +17,7 @@ export function historyData() {
         restore:async (index,text)=>{
             if (state.busy) throw Error("Wait for the current operation to finish.");
             if (index !== state.active && !await openFile(index)) throw Error("Unable to open this file.");
-            const file = files.get(index);
+            const file = files.get(index)!;
             if (!file.doc.isClean(file.generation)) throw Error("Save your edits before restoring a version.");
             editor.replaceRange(text,{line:0,ch:0},{line:editor.lastLine(),ch:Infinity});
             editor.setCursor(0,0);

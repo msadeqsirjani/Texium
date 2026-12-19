@@ -1,12 +1,21 @@
-const $ = id => document.getElementById(id);
-function icon(name) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    const use = document.createElementNS(svg.namespaceURI, "use");
-    use.setAttribute("href", "#icon-" + name);
-    svg.append(use);
-    return svg;
-}
-function element(parent, tag, text, style) {
+import type {SourceEditor} from "../editor/source";
+import type {dialogs as panels, Panel} from "../ui/panels";
+import {$, all, icon, main} from "./dom";
+import type {BuildData, Files, Project, Request, Settings} from "./types";
+
+type Control = HTMLInputElement | HTMLSelectElement;
+type Level = "error" | "warning" | "info";
+type Build = Partial<BuildData> & {log: string; issues: string[]; pages: number; bytes: number; title: string};
+type Options = {
+    dialogs: typeof panels; editor: SourceEditor; request: Request; project: Project; files: Files;
+    goTo: (index: number, line: number) => Promise<void>;
+    apply: (settings: Settings, id: string) => void;
+    report: (error: unknown) => void;
+    clearCache: () => Promise<void>;
+    outputFiles: () => Promise<void>;
+};
+
+function element<K extends keyof HTMLElementTagNameMap>(parent: Element, tag: K, text: string, style?: string) {
     const node = document.createElement(tag);
     node.textContent = text;
     if (style) node.className = style;
@@ -14,8 +23,7 @@ function element(parent, tag, text, style) {
     return node;
 }
 
-export function workspace({dialogs,editor, request, project, files, goTo, apply, report, clearCache, outputFiles}) {
-    const main = document.querySelector("main");
+export function workspace({dialogs,editor, request, project, files, goTo, apply, report, clearCache, outputFiles}: Options) {
     const prefs = $("preferences");
     // Offer top-level sources as main documents. Keep a saved choice even if it disappeared.
     function mainChoices() {
@@ -28,26 +36,28 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         select.dispatchEvent(new Event("refresh"));
     }
     mainChoices();
-    const inputs = [...prefs.querySelectorAll("input,select")];
-    const value = node => node.type === "checkbox" ? node.checked : node.value;
+    const controls = (pane: Element) => [...pane.querySelectorAll<Control>("input,select")];
+    const inputs = controls(prefs);
+    const checkbox = (node: Control): node is HTMLInputElement => node.type === "checkbox";
+    const value = (node: Control) => checkbox(node) ? node.checked : node.value;
     const defaults = Object.fromEntries(inputs.map(node => [node.id, value(node)]));
-    function load(node, setting) {
-        if (node.type === "checkbox") node.checked = setting === true;
+    function load(node: Control, setting: string | boolean) {
+        if (checkbox(node)) node.checked = setting === true;
         else {
-            node.value = setting;
-            if (!node.value) node.value = defaults[node.id];
+            node.value = String(setting);
+            if (!node.value) node.value = String(defaults[node.id]);
             if (node.tagName==="SELECT") node.dispatchEvent(new Event("refresh"));
         }
     }
     for (const node of inputs) load(node, project.preferences?.[node.id] ?? defaults[node.id]);
     $("engine").options[0].textContent = "Default · " + (project.engine || "Unknown");
-    function update(id) {
-        const settings = Object.fromEntries(inputs.map(node => [node.id, value(node)]));
+    function update(id: string) {
+        const settings = Object.fromEntries(inputs.map(node => [node.id, value(node)])) as unknown as Settings;
         const spacing = Number(settings.leading);
         $("delay").disabled = !settings.automatic;
         for (const node of [$("sample"), editor.view.dom]) {
             node.style.fontSize = settings.size + "px";
-            node.style.lineHeight = spacing;
+            node.style.lineHeight = String(spacing);
         }
         editor.configure(settings);
         editor.refresh();
@@ -57,9 +67,9 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         return settings;
     }
     update("initial");
-    let saving = Promise.resolve();
+    let saving: Promise<unknown> = Promise.resolve();
     let sequence = 0;
-    function changed(id) {
+    function changed(id: string) {
         const body = JSON.stringify(update(id));
         const turn = ++sequence;
         $("prefStatus").textContent = "Saving…";
@@ -76,15 +86,15 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         changed("automatic");
     };
     $("resetPrefs").onclick = () => {
-        const panel = prefs.querySelector(".pane:not([hidden])").id;
-        for (const input of $(panel).querySelectorAll("input,select")) load(input, defaults[input.id]);
-        changed(panel);
+        const panel = prefs.querySelector(".pane:not([hidden])")!;
+        for (const input of controls(panel)) load(input, defaults[input.id]);
+        changed(panel.id);
     };
-    const builds = [];
+    const builds: Build[] = [];
     function overview() {
-        const counts = {};
+        const counts: Record<string, number> = {};
         for (const file of project.files) {
-            const key = file.split(".").pop();
+            const key = file.split(".").pop()!;
             counts[key] = (counts[key] || 0) + 1;
         }
         const stats = {
@@ -101,16 +111,17 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         };
         return {name:project.name,stats,facts};
     }
-    const show = id => {
+    const show = (id: Panel) => {
         mainChoices();
-        dialogs.current.settings(id,overview);
+        dialogs.current!.settings(id,overview);
     };
 
     let level = "all";
+    const tabs = all("[data-level]", $("report"));
     // Group log lines the way hosted LaTeX editors do: errors, warnings and typesetting notes.
-    const kind = line => /^(?:! |.*\.(?:tex|sty|cls|bib):\d+:)/.test(line) ? "error"
+    const kind = (line: string): Level => /^(?:! |.*\.(?:tex|sty|cls|bib):\d+:)/.test(line) ? "error"
         : /^(?:Over|Under)full /.test(line) ? "info" : "warning";
-    function locate(line) {
+    function locate(line: string): {path?: string; line: number; title: string} {
         const located = line.match(/^(.+?\.(?:tex|sty|cls|bib)):(\d+):\s*(.*)$/);
         if (located) return {path: located[1].replace(/^\.\//, "").replaceAll("\\", "/"), line: Number(located[2]), title: located[3] || line};
         const input = line.match(/(?:input line |lines? )(\d+)/);
@@ -126,7 +137,7 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
             return;
         }
         const raw = level === "raw";
-        for (const tab of $("report").querySelectorAll("[data-level]")) {
+        for (const tab of tabs) {
             tab.classList.toggle("active", tab.dataset.level === level);
             tab.setAttribute("aria-selected", String(tab.dataset.level === level));
             const count = tab.querySelector(".logCount");
@@ -168,7 +179,7 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         $("report").hidden = !open;
         if (open) display();
     }
-    for (const tab of $("report").querySelectorAll("[data-level]")) tab.onclick = () => { level = tab.dataset.level; display(); };
+    for (const tab of tabs) tab.onclick = () => { level = tab.dataset.level!; display(); };
     $("closeReport").onclick = () => logs(false);
     $("clearCache").onclick = () => clearCache().catch(report);
     $("outputFiles").onclick = () => outputFiles().catch(report);
@@ -179,7 +190,7 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         a.click();
         setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };
-    function record(data, pages, bytes, failure) {
+    function record(data: BuildData | null, pages: number, bytes: number, failure?: string) {
         const log = data?.log || failure || "";
         const issues = log.split(/\r?\n/).filter(line =>
             /^(?:! |.*\.(?:tex|sty|cls):\d+:|(?:LaTeX|Package|Class|pdfTeX).*Warning|(?:Over|Under)full )/.test(line));
@@ -205,7 +216,7 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         } else if (!$("report").hidden) display();
     }
     // Follow a renamed main document, or fall back to main.tex after deletion.
-    function moveMain(item, target) {
+    function moveMain(item: string, target: string) {
         const select = $("mainFile");
         if (select.value !== item) return;
         project.main = target && !target.includes("/") && target.endsWith(".tex") ? target : "main.tex";

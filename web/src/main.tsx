@@ -20,7 +20,7 @@ if(key){
 const root=createRoot(document.getElementById("app")!);
 if(new URLSearchParams(location.search).has("project")){
     flushSync(()=>root.render(<EditorPage/>));
-    import("./controller/editor.js");
+    import("./controller/editor");
 }else{
     document.title="Projects · Texium";
     root.render(<Projects/>);

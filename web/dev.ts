@@ -12,7 +12,7 @@ const stop = () => api.kill();
 process.on("exit", stop);
 process.on("SIGINT", () => process.exit(130));
 
-const line = await new Promise((done, fail) => {
+const line = await new Promise<RegExpMatchArray>((done, fail) => {
     let text = "";
     api.on("exit", code => fail(Error("texium serve exited with status " + code)));
     api.stdout.on("data", chunk => {

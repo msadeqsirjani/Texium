@@ -1,24 +1,28 @@
 import {review} from "../review/review";
-import {$, editor, files, main, mobile, projectId, request, state} from "./context.js";
-import {goTo, openFile} from "./documents.js";
+import type {Thread} from "../review/store";
+import type {Settings as Workspace} from "../dashboard/model";
+import {editor, files, mobile, projectId, request, state} from "./context";
+import {$, main} from "./dom";
+import {goTo, openFile} from "./documents";
 
-let openThreads=[],reviewVersion=0,reviewRevision,changesRevision,treeClosed=false;
+let openThreads:Thread[]=[],reviewVersion=0,treeClosed=false;
+let reviewRevision:string|null=null,changesRevision:string|null=null;
 export function markReviews(){
     review.refresh();
 }
-function showThreads(threads){
+function showThreads(threads:Thread[]){
     ++reviewVersion;
     openThreads=threads.filter(t=>!t.resolved);
     const badge=$("commentCount");
     badge.hidden=!openThreads.length;
     badge.textContent=String(openThreads.length);
-    badge.parentElement.title=openThreads.length?"Review · "+openThreads.length+" open comment"+(openThreads.length===1?"":"s"):"Review";
+    badge.parentElement!.title=openThreads.length?"Review · "+openThreads.length+" open comment"+(openThreads.length===1?"":"s"):"Review";
     review.threads(threads);
 }
 export async function refreshReviews(){
     const version=reviewVersion;
     const response=await request("comments");
-    const threads=await response.json();
+    const threads:Thread[]=await response.json();
     if(version===reviewVersion){reviewRevision=response.headers.get("etag");showThreads(threads);}
 }
 // Comment on the selection, or on the cursor line, in the review panel.
@@ -31,9 +35,9 @@ export function attachReview(){
         editor,
         path:()=>state.project&&files.has(state.active)?state.project.files[state.active]:undefined,
         async load(){
-            const [response,prefs]=await Promise.all([request("comments"),request("projects/settings").then(r=>r.json())]);
+            const [response,prefs]=await Promise.all([request("comments"),request("projects/settings").then(r=>r.json() as Promise<Partial<Workspace>>)]);
             reviewRevision=response.headers.get("etag");
-            const threads=await response.json();
+            const threads:Thread[]=await response.json();
             showThreads(threads);
             return {threads,author:prefs.name||"Local author"};
         },

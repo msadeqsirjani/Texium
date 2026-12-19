@@ -1,21 +1,23 @@
 import {completion} from "../editor/completion";
 import {dialogs} from "../ui/panels";
-import {search} from "./search.js";
-import {workspace} from "./workspace.js";
-import {$, editor, files, request, state} from "./context.js";
-import {actions} from "./actions.js";
-import {clearCache, outputFiles, run, settingsChanged, stopBuild} from "./build.js";
-import {goTo, openFile, tree} from "./documents.js";
-import {updateView} from "./layout.js";
-import {report, result} from "./notify.js";
-import {attachReview, refreshReviews} from "./reviews.js";
-import "./keyboard.js";
+import {search} from "./search";
+import {workspace} from "./workspace";
+import {editor, files, request, state} from "./context";
+import {$, all} from "./dom";
+import {actions} from "./actions";
+import {clearCache, outputFiles, run, settingsChanged, stopBuild} from "./build";
+import {goTo, openFile, tree} from "./documents";
+import {updateView} from "./layout";
+import {report, result} from "./notify";
+import {attachReview, refreshReviews} from "./reviews";
+import {responseOf} from "./types";
+import "./keyboard";
 
 for(const node of document.querySelectorAll('[data-action="style"],[data-action="insert"],[data-action="mobileMenu"],#zoom')){
     node.setAttribute("aria-haspopup","menu");
     node.setAttribute("aria-expanded","false");
 }
-document.querySelectorAll("[data-action]").forEach(node => node.onclick = () => actions[node.dataset.action](node));
+for (const node of all("[data-action]")) node.onclick = () => actions[node.dataset.action as keyof typeof actions](node);
 $("compile").onclick = () => state.running ? stopBuild() : actions.compile();
 try {
     state.project = await (await request("project")).json();
@@ -32,11 +34,11 @@ try {
     refreshReviews().catch(report);
     window.addEventListener("focus",()=>refreshReviews().catch(report));
     const requestedFile=new URLSearchParams(location.search).get("file");
-    const requestedIndex=state.project.files.indexOf(requestedFile);
+    const requestedIndex=state.project.files.indexOf(requestedFile ?? "");
     if(requestedIndex>0)await openFile(requestedIndex);
     if ($("onOpen").checked) await run(true);
     else result("Ready to compile", "pending");
 } catch (error) {
-    if (!state.project && error.response?.status===404) location.replace("/");
+    if (!state.project && responseOf(error)?.status===404) location.replace("/");
     else report(error);
 }

@@ -1,10 +1,12 @@
 import {dialogs} from "../ui/panels";
 import {formattedGroups, listSource} from "../editor/format";
-import {$, dialog, editor, state} from "./context.js";
-import {goTo} from "./documents.js";
-import {report} from "./notify.js";
+import {dialog, editor, state} from "./context";
+import {$} from "./dom";
+import type {Choice} from "../ui/commands";
+import {goTo} from "./documents";
+import {report} from "./notify";
 
-function setMode(visual) {
+function setMode(visual: boolean) {
     editor.setVisual(visual);
     $("visual").setAttribute("aria-pressed",String(visual));
     $("code").setAttribute("aria-pressed",String(!visual));
@@ -15,7 +17,7 @@ function setMode(visual) {
 }
 $("code").onclick = () => setMode(false);
 $("visual").onclick = () => setMode(true);
-export function applyStyle(command) {
+export function applyStyle(command: string) {
     const start = editor.getCursor("from");
     const end = editor.getCursor("to");
     if (start.line !== end.line) return report(Error("Choose one line to format as a heading."));
@@ -23,7 +25,7 @@ export function applyStyle(command) {
     const heading = row.match(/^(\s*)\\(?:section|subsection|subsubsection|paragraph|subparagraph)(\*?)\{((?:[^{}]|\{[^{}]*\})*)\}(.*)$/);
     const selected = !heading && editor.somethingSelected();
     const text = heading ? heading[3] : selected ? editor.getSelection() : row.trimStart();
-    const indent = selected ? "" : heading?.[1] ?? row.match(/^\s*/)[0];
+    const indent = selected ? "" : heading?.[1] ?? row.match(/^\s*/)![0];
     const prefix = command ? "\\"+command+(heading?.[2] || "")+"{" : "";
     const content = command ? text || "Heading" : text;
     const offset = (selected ? start.ch : 0) + indent.length + prefix.length;
@@ -32,11 +34,11 @@ export function applyStyle(command) {
     editor.setSelection({line:start.line,ch:offset},{line:start.line,ch:offset+content.length});
     editor.focus();
 }
-function replaceSelected(source,start=0,length=source.length){
+function replaceSelected(source:string,start=0,length=source.length){
     editor.replaceSelected(source,start,length);
     editor.focus();
 }
-export function wrap(command) {
+export function wrap(command: string) {
     const from=editor.getCursor("from"),to=editor.getCursor("to");
     const row=editor.getLine(from.line);
     if(from.line===to.line){
@@ -53,7 +55,7 @@ export function wrap(command) {
     const prefix="\\"+command+"{";
     replaceSelected(prefix+text+"}",prefix.length,text.length);
 }
-export function formatList(kind){
+export function formatList(kind:"enumerate"|"itemize"){
     const from=editor.getCursor("from"),to=editor.getCursor("to");
     const last=to.line>from.line&&to.ch===0?to.line-1:to.line;
     editor.setSelection({line:from.line,ch:0},{line:last,ch:editor.getLine(last).length});
@@ -62,9 +64,9 @@ export function formatList(kind){
     if(source)replaceSelected(list);
     else replaceSelected(list,list.indexOf("\\item ")+6,0);
 }
-export function insertBlock(type,preferred){
+export function insertBlock(type:"table"|"figure",preferred?:string){
     const index=state.active,version=state.editNumber;
-    dialogs.current.insert({type,assets:preferred?[preferred,...state.project.assets.filter(p=>p!==preferred)]:state.project.assets,insert:source=>{
+    dialogs.current!.insert({type,assets:preferred?[preferred,...state.project.assets.filter(p=>p!==preferred)]:state.project.assets,insert:source=>{
         if(index!==state.active || version!==state.editNumber)throw Error("The editor changed. Reopen this dialog to insert.");
         const start=editor.getCursor("from"),end=editor.getCursor("to");
         const prefix=start.ch?"\n":"";
@@ -73,11 +75,11 @@ export function insertBlock(type,preferred){
         replaceSelected(value,value.length,0);
     }});
 }
-export function insertKey(kind,cmd){
+export function insertKey(kind:"Citation"|"Label",cmd:string){
     dialog({title:kind==="Citation"?"Insert citation":"Insert cross-reference",label:"Search or enter a key",
         initial:editor.getSelection(),submit:"Insert",empty:"Enter a key to insert it directly.",
         load:async()=>{
-            const keys=new Map();
+            const keys=new Map<string,Choice>();
             for(const index of state.project.files.keys()){
                 for(const entry of await state.suggestions.symbols(index)){
                     if(entry.kind===kind)keys.set(entry.name,{label:entry.name,value:entry.name,detail:state.project.files[index]});
@@ -114,7 +116,7 @@ export function insertComment(){
         editor.replaceRange("% "+note+"\n",point,point);editor.focus();
     }});
 }
-export function selectCase(upper){
+export function selectCase(upper:boolean){
     if(!editor.somethingSelected())return;
     const text=editor.getSelection();
     replaceSelected(upper?text.toUpperCase():text.toLowerCase());

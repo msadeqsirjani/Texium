@@ -8,11 +8,13 @@ type Project = {files:string[]; folders:string[]; assets:string[]};
 const titles = {create:"New file", folder:"New folder", upload:"Upload file", move:"Rename or move", remove:"Delete"};
 type Action = keyof typeof titles;
 type Operation = {action:Action; item:string};
+// An upload can come from a file picker, the clipboard or another project.
+export type Change = (action:Action,item:string,path:string,upload?:Blob)=>Promise<void>;
 type Props = {
     project:Project;
     open:(index:number)=>void;
     popup:(anchor:HTMLElement,options:Record<string,()=>void>)=>void;
-    change:(action:Action,item:string,path:string,upload?:File)=>Promise<void>;
+    change:Change;
     report?:(error:unknown)=>void;
 };
 const dragType="application/x-texium-path";

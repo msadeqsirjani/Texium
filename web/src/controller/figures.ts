@@ -1,15 +1,17 @@
 import {figures} from "../editor/media";
-import {getDocument} from "../../vendor/pdf.min.mjs";
-import {dialog, key, projectId, request, state} from "./context.js";
-import {changeFile} from "./documents.js";
-import {insertBlock} from "./formatting.js";
+import {getDocument} from "pdfjs-dist";
+import {dialog, key, projectId, request, state} from "./context";
+import {changeFile} from "./documents";
+import {insertBlock} from "./formatting";
+import type {ImageType, ImportResult} from "./image-import";
+import type {ProjectEntry} from "./types";
 
 figures.assets=()=>state.project.assets;
 figures.draw=async (file,canvas)=>{
     const index=state.project.assets.indexOf(file);
     if(index<0)throw Error("Missing figure");
     const blob=await (await request("figure/"+index)).blob();
-    const canvasContext=canvas.getContext("2d");
+    const canvasContext=canvas.getContext("2d")!;
     if(blob.type==="application/pdf"){
         const task=getDocument({data:await blob.arrayBuffer(),isEvalSupported:false});
         try{
@@ -30,7 +32,7 @@ figures.draw=async (file,canvas)=>{
         }finally{bitmap.close();}
     }
 };
-async function importImage(file,name){
+async function importImage(file:Blob,name:string){
     if(!file||!/\.(png|jpe?g|pdf)$/i.test(name)||/[\\{}%#$^~&/]/.test(name))throw Error("Choose a PNG, JPEG or PDF with a simple file name.");
     if(file.size>2097152)throw Error("Choose an image up to 2 MiB.");
     await changeFile("upload","",name,file);
@@ -38,21 +40,22 @@ async function importImage(file,name){
 }
 export function fromComputer(){
     dialog({title:"Insert figure from computer",label:"Image file",accept:".png,.jpg,.jpeg,.pdf",submit:"Upload",
-        run:(_,file)=>importImage(file,file.name)});
+        run:(_,file)=>importImage(file!,file!.name)});
 }
 export function fromProject(){
-    const sources=[];
+    const sources:{path:string;index:number;headers:Record<string,string>;project:string}[]=[];
     dialog({title:"Insert figure from another project",label:"Search project images",strict:true,submit:"Copy file",
         empty:"No PNG, JPEG or PDF files found in other active projects.",
         load:async()=>{
-            for(const other of await (await request("projects")).json()){
+            const others:ProjectEntry[]=await (await request("projects")).json();
+            for(const other of others){
                 if(other.id===projectId||(other.meta.status??"active")!=="active")continue;
                 const headers={Authorization:"Bearer "+key,"X-Texium-Project":other.id};
                 const res=await fetch("/api/figures",{headers});
                 if(!res.ok)continue;
-                const info=await res.json();
+                const info:{assets:string[];generation:number}=await res.json();
                 info.assets.forEach((path,index)=>{
-                    if(/\.(png|jpe?g|pdf)$/i.test(path))sources.push({path,index,headers:{...headers,"X-Texium-Tree":info.generation},project:other.name});
+                    if(/\.(png|jpe?g|pdf)$/i.test(path))sources.push({path,index,headers:{...headers,"X-Texium-Tree":String(info.generation)},project:other.name});
                 });
             }
             return sources.map((s,i)=>({label:s.path,detail:s.project,value:String(i)}));
@@ -60,7 +63,7 @@ export function fromProject(){
             const {path,index,headers}=sources[Number(value)];
             const res=await fetch("/api/figure/"+index,{headers});
             if(!res.ok)throw Error(await res.text());
-            const name=path.split("/").pop();
+            const name=path.split("/").pop()!;
             let target=name;
             for(let i=1;state.project.assets.includes(target);i++)target=name.replace(/\.[^.]+$/,ext=>"-"+i+ext);
             await importImage(await res.blob(),target);
@@ -72,15 +75,15 @@ export function fromUrl(){
         run:async text=>{
             const url=new URL(text);
             if(url.protocol!=="https:"||url.username||url.password)throw Error("Use a public HTTPS link.");
-            const worker=new Worker("/image-import.js");
+            const worker=new Worker(new URL("./image-import.ts",import.meta.url),{type:"module",name:"image-import"});
             try{
-                const blob=await new Promise((resolve,reject)=>{
-                    worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+                const blob=await new Promise<Blob>((resolve,reject)=>{
+                    worker.onmessage=({data}:MessageEvent<ImportResult>)=>data instanceof Blob?resolve(data):reject(Error(data.error));
                     worker.onerror=()=>reject(Error("Image import failed."));
                     worker.postMessage(url.href);
                 });
-                const ext={"image/png":"png","image/jpeg":"jpg","application/pdf":"pdf"}[blob.type];
-                const name=decodeURIComponent(url.pathname.split("/").pop()).replace(/\.[^.]*$/,"").replace(/[^\w.-]/g,"-");
+                const ext={"image/png":"png","image/jpeg":"jpg","application/pdf":"pdf"}[blob.type as ImageType];
+                const name=decodeURIComponent(url.pathname.split("/").pop()!).replace(/\.[^.]*$/,"").replace(/[^\w.-]/g,"-");
                 await importImage(blob,(name||"figure")+"."+ext);
             }finally{worker.terminate();}
         }});

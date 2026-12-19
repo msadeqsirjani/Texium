@@ -3,13 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node scripts/material.mjs && tsc --noEmit && vite build && node scripts/licenses.mjs",
-    "test": "node tests/tests.mjs && node tests/header-tests.mjs && node tests/dashboard-tests.mjs && node tests/review-tests.mjs && node tests/editor-options-tests.mjs",
-    "test:review": "node tests/review-tests.mjs",
-    "test:dashboard": "node tests/dashboard-tests.mjs",
-    "test:header": "node tests/header-tests.mjs",
-    "test:options": "node tests/editor-options-tests.mjs",
-    "dev": "node dev.mjs"
+    "build": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/material.ts && npm run check && vite build && node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/licenses.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/header-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/dashboard-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/review-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/editor-options-tests.ts",
+    "test:review": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/review-tests.ts",
+    "test:dashboard": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/dashboard-tests.ts",
+    "test:header": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/header-tests.ts",
+    "test:options": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/editor-options-tests.ts",
+    "dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning dev.ts",
+    "check": "tsc --noEmit && tsc -p tsconfig.node.json"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -26,15 +27,20 @@
     "@replit/codemirror-vim": "^6.4.0",
     "diff": "^8.0.4",
     "katex": "^0.19.1",
+    "pdfjs-dist": "4.10.38",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.1",
     "playwright-core": "^1.55.0",
     "typescript": "^5.9.0",
     "vite": "^8.4.4"
+  },
+  "engines": {
+    "node": ">=22.6"
   }
 }

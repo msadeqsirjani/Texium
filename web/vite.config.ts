@@ -17,6 +17,7 @@ const reloadControllers: Plugin = {
 // generated from this directory, and browser tests import /api.js directly.
 export default defineConfig({
     plugins: [react(), reloadControllers],
+    // Use the pre-minified PDF.js build. Bundling the readable one adds about 260 KB.
     build: {
         outDir: "../crates/texium/src/web/dist",
         emptyOutDir: true,
@@ -31,5 +32,7 @@ export default defineConfig({
             output: {entryFileNames: "[name].js", chunkFileNames: "[name].js", assetFileNames: "[name][extname]"}
         }
     },
+    // The server gives /image-import.js its own security policy, so the name is fixed too.
+    worker: {format: "es", rolldownOptions: {output: {entryFileNames: "[name].js"}}},
     server: {host: "127.0.0.1", port: 5173, strictPort: true}
 });

@@ -1,8 +1,8 @@
 import {createRef,useEffect,useImperativeHandle,useRef,useState} from "react";
 import {Modal} from "./dialog";
 
-type Choice={label:string;detail?:string;value:string;symbol?:string};
-type Command={
+export type Choice={label:string;detail?:string;value:string;symbol?:string};
+export type Command={
     title:string;label?:string;initial?:string;description?:string;accept?:string;submit?:string;
     choices?:Choice[];load?:()=>Promise<Choice[]>;empty?:string;strict?:boolean;stats?:boolean;
     run?:(text:string,file?:File)=>void|Promise<void>;done?:()=>void;

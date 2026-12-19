@@ -1,6 +1,8 @@
-import {$, dialog, dirty, key, projectId, request, state} from "./context.js";
-import {run} from "./build.js";
-import {message, report} from "./notify.js";
+import {dialog, dirty, key, projectId, request, state} from "./context";
+import {$} from "./dom";
+import {run} from "./build";
+import {message, report} from "./notify";
+import type {ProjectEntry} from "./types";
 
 function requireSaved() {
     if (state.busy) throw Error("Wait for the current operation to finish.");
@@ -22,14 +24,14 @@ export async function saved(){
     if(dirty()&&!state.busy)await run(false);
     requireSaved();
 }
-function download(blob,name){
+function download(blob:Blob,name:string){
     const link=document.createElement("a");
     link.href=URL.createObjectURL(blob);
     link.download=name;
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),2000);
 }
-export async function convert(format,suffix){
+export async function convert(format:string,suffix:string){
     await saved();
     const res=await request("document/"+format);
     download(await res.blob(),state.project.name+"."+suffix);
@@ -39,7 +41,7 @@ export function renameProject(){
     dialog({title:"Rename project",label:"Project name",initial:state.project.name,submit:"Rename",
         description:"Updates the title in the editor and dashboard. The folder on disk keeps its name.",
         run:async displayName=>{
-            const projects=await (await request("projects")).json();
+            const projects:ProjectEntry[]=await (await request("projects")).json();
             const entry=projects.find(item=>item.id===projectId);
             if(!entry)throw Error("The project is no longer available.");
             const meta={status:"active",tags:[],starred:false,...entry.meta,displayName};

@@ -1,35 +1,41 @@
-import {GlobalWorkerOptions} from "../../vendor/pdf.min.mjs";
-import {changes, highlight} from "./compare.js";
-import {$, editor, main, request, state} from "./context.js";
-import {goTo} from "./documents.js";
-import {layout} from "./layout.js";
-import {message, report, status} from "./notify.js";
-import {popup} from "./popup.js";
-import pdfWorker from "../../vendor/pdf.worker.min.mjs?url";
+import {GlobalWorkerOptions, type PageViewport, type PDFPageProxy} from "pdfjs-dist";
+import {changes, highlight} from "./compare";
+import {editor, request, state} from "./context";
+import {$, children, main} from "./dom";
+import {goTo} from "./documents";
+import {layout} from "./layout";
+import {message, report, status} from "./notify";
+import {popup} from "./popup";
+import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
 
+// Each page canvas keeps its geometry for source jumps and paints once it scrolls into view.
+type PageCanvas = HTMLCanvasElement & {geometry?: {page: PDFPageProxy; viewport: PageViewport}; paint?: () => Promise<void>};
+type Version = "before" | "diff" | "after";
+
 let fitHeight=false, rendering = 0;
-let versionView = "diff";
-function selectVersion(view) {
+let versionView: Version = "diff";
+function selectVersion(view: Version) {
     versionView = view;
     $("review").classList.toggle("single", view !== "diff");
-    for (const node of $("versions").children) {
+    for (const node of children($("versions"))) {
         node.classList.toggle("active", node.dataset.version === view);
     }
 }
-for (const node of $("versions").children) {
+for (const node of children($("versions"))) {
     node.onclick = () => {
-        selectVersion(node.dataset.version);
+        selectVersion(node.dataset.version as Version);
         render().catch(report);
     };
 }
 function pageCount() {
-    return state.comparing ? Math.max(state.previous.numPages, state.pdf.numPages) : state.pdf.numPages;
+    const pages = state.pdf?.numPages ?? 0;
+    return state.comparing ? Math.max(state.previous?.numPages ?? 0, pages) : pages;
 }
 $("closeReview").onclick = () => $("compare").click();
 $("compare").onclick = async () => {
-    if (!state.previous || (state.busy && !state.comparing)) return;
+    if (!state.pdf || !state.previous || (state.busy && !state.comparing)) return;
     const id = ++state.reviewId;
     state.comparing = !state.comparing;
     status();
@@ -50,7 +56,7 @@ $("compare").onclick = async () => {
         }
         let index = 0;
         const show = () => {
-            $("page").value = numbers[index];
+            $("page").value = String(numbers[index]);
             jump(0);
             $("changes").textContent = "Changed pages · " + (index + 1) + "/" + numbers.length + " →";
             index = (index + 1) % numbers.length;
@@ -63,13 +69,13 @@ $("compare").onclick = async () => {
 };
 
 export const viewer = $("pdf");
-let clearSpot;
+let clearSpot: number | undefined;
 function checkPreview() {
     if (state.busy) throw Error("Wait for the build or save to finish.");
     if (state.comparing) throw Error("Close Compare to navigate the current PDF.");
     if (!state.pdf || !state.syncId || state.syncEdit !== state.editNumber) throw Error("Compile to update source locations.");
 }
-async function syncLocation(route) {
+async function syncLocation<T>(route: string): Promise<T> {
     checkPreview();
     const id = state.syncId;
     const target = await (await request("sync/"+id+"/"+route, "GET", undefined, state.active)).json();
@@ -79,12 +85,12 @@ async function syncLocation(route) {
     return target;
 }
 export async function showPDF() {
-    const hit = await syncLocation("view/"+(editor.getCursor().line+1));
+    const hit = await syncLocation<{page: number; x: number; y: number}>("view/"+(editor.getCursor().line+1));
     if (main.classList.contains("solo") || main.classList.contains("focusMode") || !$("report").hidden) {
         state.panels.logs(false);
         await render();
     }
-    const canvas = viewer.children[hit.page-1];
+    const canvas = viewer.children[hit.page-1] as PageCanvas | undefined;
     if (!canvas?.geometry) throw Error("Page unavailable. Try again after rendering.");
     const {page, viewport} = canvas.geometry;
     const [x,y] = viewport.convertToViewportPoint(page.view[0]+hit.x, page.view[3]-hit.y);
@@ -94,17 +100,17 @@ export async function showPDF() {
     viewer.style.setProperty("--spot-y",top+"px");
     viewer.classList.add("located");
     clearTimeout(clearSpot);
-    clearSpot = setTimeout(()=>viewer.classList.remove("located"),2200);
+    clearSpot = window.setTimeout(()=>viewer.classList.remove("located"),2200);
 }
-async function showSource(event) {
-    const canvas = event.target;
+async function showSource(event: MouseEvent) {
+    const canvas = event.target as PageCanvas;
     if (!canvas.geometry) return;
     const {page,viewport} = canvas.geometry;
     const bounds = canvas.getBoundingClientRect();
     const [x,y] = viewport.convertToPdfPoint(
         (event.clientX-bounds.left)*viewport.width/bounds.width,
         (event.clientY-bounds.top)*viewport.height/bounds.height);
-    const hit = await syncLocation("edit/"+page.pageNumber+"/"+(x-page.view[0]).toFixed(3)+"/"+(page.view[3]-y).toFixed(3));
+    const hit = await syncLocation<{index: number; line: number}>("edit/"+page.pageNumber+"/"+(x-page.view[0]).toFixed(3)+"/"+(page.view[3]-y).toFixed(3));
     await goTo(hit.index,hit.line-1);
 }
 viewer.ondblclick = event => {if(!document.fullscreenElement)showSource(event).catch(report);};
@@ -127,11 +133,12 @@ viewer.addEventListener("keydown",event=>{
 export async function render() {
     if (!state.pdf || !viewer.clientWidth) return;
     const version = ++rendering;
-    const documentView = state.comparing && versionView === "before" ? state.previous : state.pdf;
-    const alternate = documentView === state.previous ? state.pdf : state.previous;
+    const {pdf, previous = pdf} = state;
+    const documentView = state.comparing && versionView === "before" ? previous : pdf;
+    const alternate = documentView === previous ? pdf : previous;
     const overlay = state.comparing && versionView === "diff";
     const ratio = viewer.scrollTop / viewer.scrollHeight;
-    const pages = [];
+    const pages: {page: PDFPageProxy; viewport: PageViewport; canvas: PageCanvas}[] = [];
     const count = pageCount();
     $("pages").textContent = "/ " + count;
     for (let number = 1; number <= count; number++) {
@@ -141,10 +148,10 @@ export async function render() {
         const heightFit = Math.max(1,viewer.clientHeight-36) / page.getViewport({scale:1}).height;
         const scale = state.zoom || (fitHeight?heightFit:state.fitPage ? Math.min(fit,heightFit) : fit);
         const viewport = page.getViewport({scale});
-        const canvas = document.createElement("canvas");
+        const canvas: PageCanvas = document.createElement("canvas");
         canvas.style.width = viewport.width + "px";
         canvas.style.height = viewport.height + "px";
-        canvas.dataset.scale = scale;
+        canvas.dataset.scale = String(scale);
         canvas.setAttribute("aria-label", "Page " + number);
         canvas.geometry = {page,viewport};
         canvas.title = "Double-click to jump to source";
@@ -162,11 +169,11 @@ export async function render() {
             canvas.width = viewport.width * dpr;
             canvas.height = viewport.height * dpr;
             if (overlay) {
-                await highlight(canvas, state.previous, state.pdf, i+1, viewport.scale*dpr);
+                await highlight(canvas, previous, pdf, i+1, viewport.scale*dpr);
                 return;
             }
             if (i >= documentView.numPages) {
-                const ctx = canvas.getContext("2d");
+                const ctx = canvas.getContext("2d")!;
                 ctx.fillStyle = "#67728a";
                 ctx.font = "15px system-ui";
                 ctx.textAlign = "center";
@@ -174,7 +181,7 @@ export async function render() {
                 ctx.fillText("Page absent in this revision",viewport.width/2,viewport.height/2);
                 return;
             }
-            await page.render({canvasContext:canvas.getContext("2d"), viewport, transform:[dpr,0,0,dpr,0,0]}).promise;
+            await page.render({canvasContext:canvas.getContext("2d")!, viewport, transform:[dpr,0,0,dpr,0,0]}).promise;
         };
         observer.observe(canvas);
     });
@@ -182,11 +189,11 @@ export async function render() {
 }
 const observer = new IntersectionObserver(entries => {
     for (const entry of entries) {
-        const canvas = entry.target;
+        const canvas = entry.target as PageCanvas;
         if (!canvas.isConnected) continue;
         if (entry.isIntersecting) {
             observer.unobserve(canvas);
-            canvas.paint().catch(error => { if (canvas.isConnected) report(error); });
+            canvas.paint!().catch(error => { if (canvas.isConnected) report(error); });
         }
     }
 }, {root:viewer, rootMargin:"400px"});
@@ -194,27 +201,27 @@ function updatePage() {
     if (!state.pdf || document.activeElement === $("page")) return;
     const middle = viewer.getBoundingClientRect().top + viewer.clientHeight / 2;
     const index = [...viewer.children].findIndex(c => c.getBoundingClientRect().bottom > middle);
-    $("page").value = index < 0 ? pageCount() : index + 1;
+    $("page").value = String(index < 0 ? pageCount() : index + 1);
 }
 viewer.onscroll = updatePage;
-function jump(delta) {
+function jump(delta: number) {
     if (!state.pdf) return;
     const n = Math.max(1,Math.min(pageCount(), (parseInt($("page").value,10)||1) + delta));
-    $("page").value = n;
+    $("page").value = String(n);
     viewer.children[n-1]?.scrollIntoView({block:"start"});
 }
 $("page").onchange = () => jump(0);
-$("page").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+$("page").onkeydown = e => { if (e.key === "Enter") $("page").blur(); };
 $("prev").onclick = () => jump(-1);
 $("next").onclick = () => jump(1);
-export function resize(factor) {
+export function resize(factor: number) {
     if (!state.pdf) return;
-    state.zoom = factor ? Math.max(.25, Math.min(4, Number(viewer.firstChild.dataset.scale) * factor)) : 0;
+    state.zoom = factor ? Math.max(.25, Math.min(4, Number((viewer.firstElementChild as HTMLElement).dataset.scale) * factor)) : 0;
     render().catch(report);
 }
 $("plus").onclick = () => resize(1.2);
 $("minus").onclick = () => resize(1/1.2);
-export function setZoom(value) {
+export function setZoom(value: string) {
     state.fitPage = value === "page";
     fitHeight = value === "height";
     state.zoom = value === "width" || state.fitPage || fitHeight ? 0 : value === "actual" ? 4/3 : Number(value)/75;
@@ -222,11 +229,11 @@ export function setZoom(value) {
 }
 $("zoom").onclick = () => popup($("zoom"), {
     "Fit width":()=>setZoom("width"), "Fit page":()=>setZoom("page"),
-    ...Object.fromEntries([75,100,125,150,200].map(n=>[n+"%",()=>setZoom(n)])),
+    ...Object.fromEntries([75,100,125,150,200].map(n=>[n+"%",()=>setZoom(String(n))])),
     "Open PDF in new tab":()=>{if(state.preview) window.open(state.preview,"_blank","noopener");}
 });
-let resizeTimer;
+let resizeTimer: number | undefined;
 new ResizeObserver(() => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {editor.refresh();render().catch(report);},120);
+    resizeTimer = window.setTimeout(() => {editor.refresh();render().catch(report);},120);
 }).observe(viewer);
