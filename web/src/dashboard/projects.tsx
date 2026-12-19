@@ -1,9 +1,9 @@
-import {useTheme,setTheme} from "./theme";
+import {useTheme,setTheme} from "../ui/theme";
 import {ProjectTags,type ProjectTag} from "./project-tags";
-import {Select} from "./select";
+import {Select} from "../ui/select";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
-import {Archive,ArrowDown,ArrowUp,BookOpen,ChevronDown,Copy,Download,FilePlus,FileText,Folder,Files,UserRound,UsersRound,BookMarked,CircleHelp,CircleUserRound,EllipsisVertical,Monitor,Sun,Moon,Pencil,FileDown,Check,Inbox,Plus,RotateCcw,Search,Star,Tag,Trash2,Upload,X} from "./icons";
-import {Modal} from "./dialog";
+import {Archive,ArrowDown,ArrowUp,BookOpen,ChevronDown,Copy,Download,FilePlus,FileText,Folder,Files,UserRound,UsersRound,BookMarked,CircleHelp,CircleUserRound,EllipsisVertical,Monitor,Sun,Moon,Pencil,FileDown,Check,Inbox,Plus,RotateCcw,Search,Star,Tag,Trash2,Upload,X} from "../ui/icons";
+import {Modal} from "../ui/dialog";
 
 type Meta={status:"active"|"archived"|"trash";starred:boolean;tags:string[];sharedBy?:string;displayName?:string};
 type Project={id:string;name:string;recent:number;modified:number;bibliographies?:string[];generation:number;meta:Meta};

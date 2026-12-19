@@ -3,12 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node material.mjs && tsc --noEmit && vite build && node licenses.mjs",
-    "test": "node tests.mjs && node header-tests.mjs && node dashboard-tests.mjs && node review-tests.mjs && node editor-options-tests.mjs",
-    "test:review": "node review-tests.mjs",
-    "test:dashboard": "node dashboard-tests.mjs",
-    "test:header": "node header-tests.mjs",
-    "test:options": "node editor-options-tests.mjs",
+    "build": "node scripts/material.mjs && tsc --noEmit && vite build && node scripts/licenses.mjs",
+    "test": "node tests/tests.mjs && node tests/header-tests.mjs && node tests/dashboard-tests.mjs && node tests/review-tests.mjs && node tests/editor-options-tests.mjs",
+    "test:review": "node tests/review-tests.mjs",
+    "test:dashboard": "node tests/dashboard-tests.mjs",
+    "test:header": "node tests/header-tests.mjs",
+    "test:options": "node tests/editor-options-tests.mjs",
     "dev": "node dev.mjs"
   },
   "dependencies": {

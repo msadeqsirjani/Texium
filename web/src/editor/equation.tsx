@@ -3,7 +3,7 @@ import {createRef,useImperativeHandle,useLayoutEffect,useRef,useState} from "rea
 import {hoverTooltip,EditorView,WidgetType} from "@codemirror/view";
 import {isolateHistory} from "@codemirror/commands";
 import katex from "katex";
-import {Modal} from "./dialog";
+import {Modal} from "../ui/dialog";
 
 const pairs={"$":"$","$$":"$$","\\(":"\\)","\\[":"\\]","\\ensuremath{":"}"};
 type Opening=keyof typeof pairs;

@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef,useState} from "react";
-import {ChevronDown,Plus,Search,Tag,X} from "./icons";
+import {ChevronDown,Plus,Search,Tag,X} from "../ui/icons";
 
 export type ProjectTag={name:string;color:string};
 type Assignment=boolean|"mixed";

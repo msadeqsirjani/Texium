@@ -1,20 +1,20 @@
-import {review} from "./review";
-import {renderMenu} from "./menus";
-import {commandDialog} from "./commands";
-import {figures} from "./media";
-import {editEquation} from "./equation";
-import {SourceEditor} from "./source";
-import {formattedGroups,listSource} from "./format";
-import {completion} from "./completion";
-import {renderFiles} from "./files";
-import {showHistory} from "./history";
-import {dialogs} from "./panels";
+import {review} from "../review/review";
+import {renderMenu} from "../ui/menus";
+import {commandDialog} from "../ui/commands";
+import {figures} from "../editor/media";
+import {editEquation} from "../editor/equation";
+import {SourceEditor} from "../editor/source";
+import {formattedGroups,listSource} from "../editor/format";
+import {completion} from "../editor/completion";
+import {renderFiles} from "../files/files";
+import {showHistory} from "../history/history";
+import {dialogs} from "../ui/panels";
 import {workspace} from "./workspace.js";
 import {search} from "./search.js";
 import {changes, highlight} from "./compare.js";
 
-import { getDocument, GlobalWorkerOptions } from "./vendor/pdf.min.mjs";
-import pdfWorker from "./vendor/pdf.worker.min.mjs?url";
+import { getDocument, GlobalWorkerOptions } from "../../vendor/pdf.min.mjs";
+import pdfWorker from "../../vendor/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
 const $ = id => document.getElementById(id);

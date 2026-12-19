@@ -1,7 +1,7 @@
 import {tableSource,figureSource,imageFile,previewFigure,type FigureData,type TableData} from "./media";
 import {useEffect,useRef,useState} from "react";
-import {Modal} from "./dialog";
-import {Select} from "./select";
+import {Modal} from "../ui/dialog";
+import {Select} from "../ui/select";
 
 export type InsertOptions={
     type:"table"|"figure";

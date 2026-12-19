@@ -38,7 +38,7 @@ for (const [component, value] of Object.entries(map.components)) {
     lines.push(`export const ${component} = icon(${JSON.stringify(name)}, ${JSON.stringify(d)});`);
 }
 lines.push(`export const iconPaths: Record<string, string[]> = ${JSON.stringify(used)};`);
-writeFileSync("icons.tsx", lines.join("\n") + "\n");
+writeFileSync("src/ui/icons.tsx", lines.join("\n") + "\n");
 
 // Rail icons get both variants: hosted editors fill only the open tab's icon.
 const both = new Set(map.spriteBoth);

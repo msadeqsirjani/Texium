@@ -1,34 +1,34 @@
 import "./styles/editor.css";
 import "./styles/workspace.css";
-import "./tooltips";
-import {dialogs,type Panel,type Overview} from "./panels";
-export {review} from "./review";
-import {MessageSquare,UserPlus} from "./icons";
-import {ThemeButtons} from "./theme";
-export {renderMenu} from "./menus";
-import {CommandDialog} from "./commands";
-export {commandDialog} from "./commands";
-import {editMedia} from "./media";
-export {figures} from "./media";
-import {EquationDialog} from "./equation";
-export {editEquation} from "./equation";
-import {InsertDialog,type InsertOptions} from "./insert";
-import {Underline,List,ListOrdered,Table2,Image,Omega,AddPhoto,ReviewOutline} from "./icons";
-export {formattedGroups,listSource} from "./format";
-import {Select} from "./select";
+import "./ui/tooltips";
+import {dialogs,type Panel,type Overview} from "./ui/panels";
+export {review} from "./review/review";
+import {MessageSquare,UserPlus} from "./ui/icons";
+import {ThemeButtons} from "./ui/theme";
+export {renderMenu} from "./ui/menus";
+import {CommandDialog} from "./ui/commands";
+export {commandDialog} from "./ui/commands";
+import {editMedia} from "./editor/media";
+export {figures} from "./editor/media";
+import {EquationDialog} from "./editor/equation";
+export {editEquation} from "./editor/equation";
+import {InsertDialog,type InsertOptions} from "./editor/insert";
+import {Underline,List,ListOrdered,Table2,Image,Omega,AddPhoto,ReviewOutline} from "./ui/icons";
+export {formattedGroups,listSource} from "./editor/format";
+import {Select} from "./ui/select";
 import {useImperativeHandle,useRef,useState} from "react";
-import {JumpDialog,type JumpOptions} from "./jump";
-import {Layers,Braces,Zap,ScanEye,CircleHelp,Palette} from "./icons";
+import {JumpDialog,type JumpOptions} from "./ui/jump";
+import {Layers,Braces,Zap,ScanEye,CircleHelp,Palette} from "./ui/icons";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
-import {ChevronDown, ChevronLeft, ChevronRight, X, Ellipsis, Trash2} from "./icons";
-import {Close,ExportDialog,type Exports} from "./dialog";
-import {Projects} from "./projects";
-export {showHistory} from "./history";
+import {ChevronDown, ChevronLeft, ChevronRight, X, Ellipsis, Trash2} from "./ui/icons";
+import {Close,ExportDialog,type Exports} from "./ui/dialog";
+import {Projects} from "./dashboard/projects";
+export {showHistory} from "./history/history";
 export {EditorView} from "@codemirror/view";
-export {SourceEditor} from "./source";
-export {completion} from "./completion";
-export {renderFiles} from "./files";
+export {SourceEditor} from "./editor/source";
+export {completion} from "./editor/completion";
+export {renderFiles} from "./files/files";
 
 function Header(){
 return <>
@@ -285,7 +285,7 @@ if(key){
 const root=createRoot(document.getElementById("app")!);
 if(new URLSearchParams(location.search).has("project")){
     flushSync(()=>root.render(<Editor/>));
-    import("./editor.js");
+    import("./controller/editor.js");
 }else{
     document.title="Projects · Texium";
     root.render(<Projects/>);

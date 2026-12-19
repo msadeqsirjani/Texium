@@ -26,7 +26,7 @@ export default defineConfig({
         modulePreload: {polyfill: false},
         chunkSizeWarningLimit: 2000,
         rolldownOptions: {
-            input: {dashboard: "index.html", api: "api.ts"},
+            input: {dashboard: "index.html", api: "src/api.ts"},
             preserveEntrySignatures: "exports-only",
             output: {entryFileNames: "[name].js", chunkFileNames: "[name].js", assetFileNames: "[name][extname]"}
         }

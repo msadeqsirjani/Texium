@@ -1,8 +1,8 @@
 import {useState, useRef, useLayoutEffect} from "react";
 import {createPortal, flushSync} from "react-dom";
 import {createRoot, type Root} from "react-dom/client";
-import {BibOutline, ChevronRight, Ellipsis, FileOutline, Folder, ImageOutline, TableOutline, Plus, FilePlus, FolderPlus, Upload} from "./icons";
-import {Modal} from "./dialog";
+import {BibOutline, ChevronRight, Ellipsis, FileOutline, Folder, ImageOutline, TableOutline, Plus, FilePlus, FolderPlus, Upload} from "../ui/icons";
+import {Modal} from "../ui/dialog";
 
 type Project = {files:string[]; folders:string[]; assets:string[]};
 const titles = {create:"New file", folder:"New folder", upload:"Upload file", move:"Rename or move", remove:"Delete"};

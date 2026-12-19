@@ -14,7 +14,8 @@
     ]
   },
   "include": [
-    "*.tsx",
-    "*.ts"
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "vite.config.ts"
   ]
 }

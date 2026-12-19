@@ -1,6 +1,6 @@
 import {createRef} from "react";
 import type {JumpOptions} from "./jump";
-import type {InsertOptions} from "./insert";
+import type {InsertOptions} from "../editor/insert";
 import type {Exports} from "./dialog";
 
 export type Panel="writing"|"appearance"|"compiler"|"preview"|"overview"|"shortcuts";

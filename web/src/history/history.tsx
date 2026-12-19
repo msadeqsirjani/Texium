@@ -1,7 +1,7 @@
-import {Select} from "./select";
+import {Select} from "../ui/select";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {ArrowLeft,ChevronDown,ChevronUp,EllipsisVertical,FileOutline,Folder,Tag,X} from "./icons";
+import {ArrowLeft,ChevronDown,ChevronUp,EllipsisVertical,FileOutline,Folder,Tag,X} from "../ui/icons";
 import {diffWordsWithSpace} from "diff";
 
 type Props = {

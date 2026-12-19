@@ -1,9 +1,9 @@
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {createPortal} from "react-dom";
-import {Check,ChevronDown,ChevronRight,EllipsisVertical,FileText,Inbox,List,MessageSquare,MessagesSquare,RotateCcw,Trash2,X} from "./icons";
-import type {SourceEditor} from "./source";
-import {iconPaths} from "./icons";
+import {Check,ChevronDown,ChevronRight,EllipsisVertical,FileText,Inbox,List,MessageSquare,MessagesSquare,RotateCcw,Trash2,X} from "../ui/icons";
+import type {SourceEditor} from "../editor/source";
+import {iconPaths} from "../ui/icons";
 
 type Message={author:string;text:string;time:number};
 type Thread={path:string;line:number;column?:number;quote:string;messages:Message[];resolved:boolean};
