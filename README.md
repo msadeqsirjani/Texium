@@ -56,9 +56,10 @@ key. Keep the URL private. Stop the server with Ctrl+C.
 
 Texium opens the project dashboard. Click a title to open the editor.
 Save your work and click the Texium logo to return. Search by title, owner
-or tag. Hover over a row or use Tab to reach its actions, including rename,
-copy, star, ZIP download and PDF compilation. Select several projects or
-Shift-click a range to tag, archive, move to Trash or download together.
+or tag. Hover over a row or use Tab to reach its actions, including copy,
+star, ZIP download and PDF compilation. Select one project and open **More** to
+rename it. Select several projects or Shift-click a range to tag, archive, move
+to Trash or download together.
 Open the tag menu above the list to search and change several tags. A dash
 means some of the selected projects have that tag. Click it once to tag all,
 again to remove it from all, or a third time to keep the original assignments.
