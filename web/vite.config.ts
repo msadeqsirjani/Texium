@@ -2,19 +2,19 @@ import {defineConfig} from "vite";
 import react from "@vitejs/plugin-react";
 import type {Plugin} from "vite";
 
-// CSS and React components update in place. Other modules, such as the editor
-// controller that binds DOM handlers once, reload the whole page instead.
+// CSS and React components update in place. The editor controller binds DOM
+// handlers once, so it and the page layout it binds to reload the whole page.
 const reloadControllers: Plugin = {
     name: "texium-reload-controllers",
     hotUpdate({file}) {
-        if (/\.(css|tsx)$/.test(file)) return;
+        if (/\.(css|tsx)$/.test(file) && !file.includes("/src/page/")) return;
         this.environment.hot.send({type: "full-reload"});
         return [];
     }
 };
 
 // Production output keeps fixed file names: the Rust server embeds an allowlist
-// generated from this directory, and pages import /dashboard.js directly.
+// generated from this directory, and browser tests import /api.js directly.
 export default defineConfig({
     plugins: [react(), reloadControllers],
     build: {
