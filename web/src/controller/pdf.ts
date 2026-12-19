@@ -103,24 +103,36 @@ export async function showPDF() {
 }
 async function showSource(canvas: PageCanvas, clientX: number, clientY: number) {
     if (!canvas.geometry) return;
-    const {page,viewport} = canvas.geometry;
+    const {viewport} = canvas.geometry;
     const bounds = canvas.getBoundingClientRect();
     const [x,y] = viewport.convertToPdfPoint(
         (clientX-bounds.left)*viewport.width/bounds.width,
         (clientY-bounds.top)*viewport.height/bounds.height);
+    await openSource(canvas.geometry.page,x,y);
+}
+async function openSource(page: PDFPageProxy, x: number, y: number) {
     const hit = await syncLocation<{index: number; line: number}>("edit/"+page.pageNumber+"/"+(x-page.view[0]).toFixed(3)+"/"+(page.view[3]-y).toFixed(3));
     await goTo(hit.index,hit.line-1);
 }
 viewer.ondblclick = event => {
     if (!document.fullscreenElement) showSource(event.target as PageCanvas, event.clientX, event.clientY).catch(report);
 };
-// Without a pointer position, use the text just below the top of the visible page.
+// Without a pointer position, use the first line of text in view.
 export async function showVisibleSource() {
     checkPreview();
-    const top = viewer.getBoundingClientRect().top + 72;
-    const canvas = [...viewer.children].find(page => page.getBoundingClientRect().bottom > top) as PageCanvas;
-    const bounds = canvas.getBoundingClientRect();
-    await showSource(canvas, bounds.left + bounds.width/2, Math.max(top, bounds.top + 72));
+    const top = viewer.getBoundingClientRect().top;
+    for (const canvas of children(viewer) as PageCanvas[]) {
+        const bounds = canvas.getBoundingClientRect();
+        if (bounds.bottom <= top || !canvas.geometry) continue;
+        const {page, viewport} = canvas.geometry;
+        const [,limit] = viewport.convertToPdfPoint(0, Math.max(0, top-bounds.top)*viewport.height/bounds.height);
+        const lines = (await page.getTextContent()).items.flatMap(item => "str" in item && item.str.trim() && item.transform[5] < limit ?
+            [{x:item.transform[4] as number, y:item.transform[5] as number}] : []);
+        if (!lines.length) continue;
+        const first = lines.reduce((best, line) => line.y > best.y ? line : best);
+        return openSource(page, first.x+1, first.y+1);
+    }
+    throw Error("No text in view. Scroll to a page with text.");
 }
 export async function present(){
     if(!state.pdf)return;
