@@ -12,7 +12,7 @@ command and platform here. Keep a box open if only a design or CI job exists.
 
 ## Phase 1 — Foundation
 
-- [x] Inventory upstream components and review direct dependencies. See [upstreams.md](upstreams.md). The distribution license decision remains open.
+- [x] Inventory upstream components and review direct dependencies. See [upstreams.md](upstreams.md). Texium uses AGPL-3.0-only.
 - [x] Establish the Rust workspace and separate CLI parsing from the reusable core build interface.
 - [x] Initialize a document without overwriting existing files. Resolve inputs relative to the entry point.
 - [x] Build with pdfLaTeX, XeLaTeX and LuaLaTeX. Separate output by engine and prevent concurrent writers to the same output.
@@ -221,4 +221,4 @@ by `web/scripts/material.ts` from `web/icons.json`. All five browser suites pass
 
 - [ ] Record the tested revision and run links for Linux, macOS and Windows Rust checks, plus Linux PDF comparisons.
 - [ ] Run the manual portable workflow on each OS. Record installer, tool versions, architecture and the result of the moved-kit build. Investigate any failures before claiming platform support.
-- [ ] Before distributing a bundle, select the project license, generate the exact component inventory with `tools/inventory.py`, and complete the review in [upstreams.md](upstreams.md).
+- [ ] Before distributing a bundle, generate the exact component inventory with `tools/inventory.py`, and complete the review in [upstreams.md](upstreams.md).

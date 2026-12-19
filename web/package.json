@@ -1,6 +1,7 @@
 {
   "name": "texium-editor",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "build": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/material.ts && npm run check && vite build && node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/licenses.ts",

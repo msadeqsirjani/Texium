@@ -697,5 +697,13 @@ unavailable in a restricted environment, set both `TEXMFVAR` and
 `TEXMFCACHE` to the same writable directory before running builds or
 comparisons.
 
+## License
+
+Texium is licensed under the [GNU Affero General Public License, version 3](LICENSE).
+Parts of the web editor are adapted from
+[Overleaf Community Edition](https://github.com/overleaf/overleaf), which uses the
+same license. See [NOTICE](NOTICE) for attribution. If you distribute Texium, or
+let others use a modified version over a network, offer them its source code.
+
 See the
-[upstream review](docs/upstreams.md) for the integration and licensing status.
+[upstream review](docs/upstreams.md) for the status of every component.

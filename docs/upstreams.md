@@ -27,8 +27,8 @@ grouping follows the [Overleaf toolbar menu definitions](https://github.com/over
 See `web/package-lock.json` for the resolved versions and
 `crates/texium/src/web/dist/dashboard.js.LEGAL.txt` for the bundled notices and licenses. Include the server dependencies in CLI inventories.
 The locked transitive graph includes `unicode-ident`, which also declares
-Unicode-3.0. Cargo publishing is disabled while Texium's project license
-is being decided. The project cache contains local copies of TeX inputs
+Unicode-3.0. Texium itself is licensed under AGPL-3.0-only. Cargo publishing
+stays disabled. The project cache contains local copies of TeX inputs
 and is excluded from version control.
 
 Local verification covered system TeX Live 2025 with latexmk 4.86a and
@@ -50,7 +50,7 @@ and `texium doctor` to identify local engine versions.
 | latexmk | Build and watch subprocess. CTAN identifies its license as GPL v2. Review the selected release if Texium starts shipping it. [CTAN package record](https://ctan.org/pkg/latexmk) |
 | MiKTeX | Distribution and package-management reference. Its repository has a component-level copying inventory. Compatibility remains to be tested. [MiKTeX copying inventory](https://github.com/MiKTeX/miktex/blob/next/COPYING.md) |
 | Tectonic | Potential engine or resource-management integration. The repository license is MIT. Review dependencies, native components, and any resource bundle separately for the pinned artifact. [Tectonic license](https://github.com/tectonic-typesetting/tectonic/blob/master/LICENSE) |
-| Overleaf Community Edition | Potential web and collaboration foundation under AGPL v3. Review the planned integration and corresponding-source obligations before adapting code. [Overleaf license](https://github.com/overleaf/overleaf/blob/main/LICENSE) |
+| Overleaf Community Edition | Source of adapted web editor code under AGPL v3, the license Texium also uses. Adapted files name Overleaf, and `NOTICE` carries its copyright. Do not copy its logo or brand. [Overleaf license](https://github.com/overleaf/overleaf/blob/main/LICENSE) |
 | TexLab | Candidate language server for Studio, under GPL v3. Review the selected release and packaging model before shipping it. [TexLab license](https://github.com/latex-lsp/texlab/blob/master/LICENSE) |
 | CodeMirror | Local source editor. The view package is MIT. Check the selected editor packages and extensions individually. [CodeMirror view license](https://github.com/codemirror/view/blob/main/LICENSE) |
 | PDF.js | Local PDF viewer under Apache-2.0. [PDF.js repository](https://github.com/mozilla/pdf.js#license) |
