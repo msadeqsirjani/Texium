@@ -3,7 +3,8 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::ExitStatus;
+use std::process::{Command, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{latexmk, Engine};
 
@@ -11,6 +12,15 @@ use crate::{latexmk, Engine};
 pub enum BuildMode {
     Once,
     Watch,
+}
+
+/// Editor compile choices. The defaults match `texium build`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CompileOptions {
+    /// Replace included graphics with placeholder boxes.
+    pub draft: bool,
+    /// Keep compiling after errors instead of stopping at the first one.
+    pub continue_on_error: bool,
 }
 
 #[derive(Debug)]
@@ -21,6 +31,7 @@ pub enum BuildError {
     LockOutput { path: PathBuf, source: io::Error },
     Packages(anyhow::Error),
     Launch(io::Error),
+    Cancelled,
     Failed(ExitStatus),
     MissingPdf(PathBuf),
 }
@@ -52,6 +63,7 @@ impl fmt::Display for BuildError {
                 write!(f, "latexmk was not found on PATH")
             }
             Self::Launch(source) => write!(f, "could not run latexmk: {source}"),
+            Self::Cancelled => write!(f, "Build cancelled."),
             Self::Failed(status) => {
                 write!(f, "latexmk failed ({status})")
             }
@@ -80,6 +92,7 @@ pub struct Build {
     output: PathBuf,
     pdf: PathBuf,
     engine: Engine,
+    options: CompileOptions,
 }
 
 impl Build {
@@ -126,7 +139,22 @@ impl Build {
             output,
             pdf,
             engine,
+            options: CompileOptions::default(),
         })
+    }
+
+    pub fn with_options(mut self, options: CompileOptions) -> Self {
+        self.options = options;
+        self
+    }
+
+    /// The directory that holds this engine's PDF, log and auxiliary files.
+    pub fn output_dir(&self) -> PathBuf {
+        self.root.join(&self.output)
+    }
+
+    pub fn engine(&self) -> Engine {
+        self.engine
     }
 
     pub fn pdf(&self) -> &Path {
@@ -136,22 +164,32 @@ impl Build {
     /// Require an existing matching package lock and disable automatic additions.
     pub fn run_locked(&self, mode: BuildMode) -> Result<(), BuildError> {
         let _output_lock = lock_output(&self.root.join(&self.output))?;
-        self.run_once(mode, true)
+        self.run_once(mode, true, None)
     }
 
     pub fn run(&self, mode: BuildMode) -> Result<(), BuildError> {
+        self.run_inner(mode, None)
+    }
+
+    /// Stop a one-shot editor build at a package boundary or during compilation.
+    pub fn run_cancellable(&self, cancel: &AtomicBool) -> Result<(), BuildError> {
+        self.run_inner(BuildMode::Once, Some(cancel))
+    }
+
+    fn run_inner(&self, mode: BuildMode, cancel: Option<&AtomicBool>) -> Result<(), BuildError> {
+        check_cancel(cancel)?;
         let _output_lock = lock_output(&self.root.join(&self.output))?;
         if mode != BuildMode::Once
             || !crate::packages::prepare_build(&self.root).map_err(BuildError::Packages)?
         {
-            return self.run_once(mode, false);
+            return self.run_once(mode, false, cancel);
         }
         let log = self.pdf.with_extension("log");
         let mut attempted = std::collections::BTreeSet::new();
         let modified = || fs::metadata(&log).and_then(|m| m.modified()).ok();
         loop {
             let before = modified();
-            let result = self.run_once(mode, false);
+            let result = self.run_once(mode, false, cancel);
             if !matches!(result, Err(BuildError::Failed(_)))
                 || attempted.len() >= 16
                 || modified() == before
@@ -164,12 +202,19 @@ impl Build {
             if !attempted.insert(file.clone()) {
                 return result;
             }
+            check_cancel(cancel)?;
             crate::packages::install_missing(&self.root, &file, self.engine)
                 .map_err(BuildError::Packages)?;
         }
     }
 
-    fn run_once(&self, mode: BuildMode, require_lock: bool) -> Result<(), BuildError> {
+    fn run_once(
+        &self,
+        mode: BuildMode,
+        require_lock: bool,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<(), BuildError> {
+        check_cancel(cancel)?;
         let environment = crate::packages::Environment::load_for_build(
             &self.root,
             Some(self.engine),
@@ -178,7 +223,9 @@ impl Build {
         .map_err(BuildError::Packages)?;
         // latexmk tracks the old files, but cannot see a change in search order.
         let marker = self.pdf.with_extension("texium-inputs");
-        let fingerprint = if environment.runtime.is_some() || environment.inputs.is_some() {
+        let custom = self.options != CompileOptions::default();
+        let fingerprint = if environment.runtime.is_some() || environment.inputs.is_some() || custom
+        {
             let mut hash = Sha256::new();
             if let Some(runtime) = &environment.runtime {
                 hash.update(runtime.root.as_os_str().as_encoded_bytes());
@@ -197,6 +244,13 @@ impl Build {
                 hash.update([0]);
                 hash.update(checksum);
             }
+            if custom {
+                hash.update([
+                    1,
+                    self.options.draft.into(),
+                    self.options.continue_on_error.into(),
+                ]);
+            }
             Some(hash.finalize())
         } else {
             None
@@ -210,24 +264,31 @@ impl Build {
             self.engine,
             mode,
             force,
+            self.options,
         );
         environment
             .apply(&mut command)
             .map_err(BuildError::Packages)?;
-        if force {
+        check_cancel(cancel)?;
+        // Leave an invalid fingerprint on interruption so the next run uses -g.
+        let mark_pending = force || cancel.is_some();
+        if mark_pending {
             fs::write(&marker, []).map_err(|source| BuildError::CreateOutput {
                 path: marker.clone(),
                 source,
             })?;
         }
-        let status = command.status().map_err(BuildError::Launch)?;
+        let status = match cancel {
+            Some(flag) => wait_for_compiler(&mut command, flag)?,
+            None => command.status().map_err(BuildError::Launch)?,
+        };
         if !status.success() {
             return Err(BuildError::Failed(status));
         }
         if matches!(mode, BuildMode::Once) && !self.pdf.is_file() {
             return Err(BuildError::MissingPdf(self.pdf.clone()));
         }
-        if force && mode == BuildMode::Once {
+        if mark_pending && mode == BuildMode::Once {
             let saved = match fingerprint {
                 Some(hash) => fs::write(&marker, hash),
                 None => fs::remove_file(&marker),
@@ -238,6 +299,52 @@ impl Build {
             })?;
         }
         Ok(())
+    }
+}
+
+fn check_cancel(cancel: Option<&AtomicBool>) -> Result<(), BuildError> {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(BuildError::Cancelled);
+    }
+    Ok(())
+}
+
+fn wait_for_compiler(command: &mut Command, cancel: &AtomicBool) -> Result<ExitStatus, BuildError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().map_err(BuildError::Launch)?;
+    loop {
+        if let Some(status) = child.try_wait().map_err(BuildError::Launch)? {
+            return Ok(status);
+        }
+        if cancel.load(Ordering::Relaxed) {
+            #[cfg(unix)]
+            {
+                // SAFETY: the unreaped child leads its own process group. Target
+                // that group so TeX and bibliography tools stop with latexmk.
+                if unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) } != 0 {
+                    child.kill().map_err(BuildError::Launch)?;
+                }
+            }
+            #[cfg(windows)]
+            {
+                let stopped = Command::new("taskkill")
+                    .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                    .status()
+                    .is_ok_and(|status| status.success());
+                if !stopped {
+                    child.kill().map_err(BuildError::Launch)?;
+                }
+            }
+            #[cfg(not(any(unix, windows)))]
+            child.kill().map_err(BuildError::Launch)?;
+            child.wait().map_err(BuildError::Launch)?;
+            return Err(BuildError::Cancelled);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
     }
 }
 

@@ -8,7 +8,7 @@ mod project;
 pub mod runtime;
 mod toolchain;
 
-pub use build::{Build, BuildError, BuildMode};
+pub use build::{Build, BuildError, BuildMode, CompileOptions};
 pub use engine::Engine;
 pub use project::{init, DEFAULT_SOURCE};
 pub use toolchain::{ProbeError, ToolStatus, Toolchain};
