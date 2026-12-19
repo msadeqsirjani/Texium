@@ -554,19 +554,39 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
-The React dashboard and CodeMirror 6 editor live in `web/`. Cargo embeds the generated
-`dashboard.js` and its notices, so a normal Rust build and the running editor
-work without Node.js. After changing the dashboard, rebuild the bundle and
-binary from the repository root. The browser tests require Chrome, TeX Live
-with `texcount` and `latexpand`, and Pandoc with `--sandbox` support.
+The React dashboard and CodeMirror 6 editor live in `web/`, built with Vite.
+Cargo embeds the production build from `crates/texium/src/web/dist`, so a
+normal Rust build and the running editor work without Node.js. A build script
+turns that folder into a fixed list of served files.
+
+For front-end work, run the dev server. It starts `texium serve` in the given
+project folder, then a Vite server on `http://127.0.0.1:5173` that forwards
+`/api` requests to it. Open the printed URL. Style sheets and React components
+update in place. Changes to other modules, such as the editor controller,
+reload the page. Rebuild and restart the dev server after Rust changes.
 
 ```sh
 npm ci --prefix web
+cargo build --locked
+npm run dev --prefix web -- /path/to/project
+```
+
+Before committing, rebuild the embedded bundle and run the checks. The browser
+tests require Chrome, TeX Live with `texcount` and `latexpand`, and Pandoc with
+`--sandbox` support.
+
+```sh
 npm run build --prefix web
 cargo build --locked
 npm test --prefix web
 python3 tests/web.py --texium target/debug/texium
 ```
+
+Icons come from Material Symbols Rounded at the settings hosted LaTeX editors
+use. `web/icons.json` maps each component to a symbol. To add one, extract its
+glyph with `python3 web/scripts/symbols.py FONT.woff2 web/icons.json
+web/scripts/symbols.json` using the variable font from the `material-symbols`
+package. This needs fontTools and brotli.
 
 ## Compatibility and benchmarks
 
