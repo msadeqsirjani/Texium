@@ -1,33 +1,12 @@
 import {useLayoutEffect,useRef,useState,type KeyboardEvent} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {flushSync} from "react-dom";
-import {ChevronRight,Check,FilePlus,FolderPlus,Upload,Copy,History,Hash,Download,Settings,Undo2,Redo2,Search,
-    TextSelect,Table2,Image,Omega,Link,BookOpen,MessageSquare,Calculator,Bookmark,Bold,Italic,Underline,List,ListOrdered,
-    IndentIncrease,IndentDecrease,Keyboard,Columns2,PanelLeft,PanelRight,Presentation,ZoomIn,ZoomOut,FileText,Folder,
-    Pencil,Send,Archive,Save,Play,Command,ExternalLink,ArrowUpRight,Monitor,FileCode,FileType,SquareFunction,CaseUpper,CaseLower,
-    UserPlus,Trash2,Files,RotateCcw,ListTree,Crosshair,MoveHorizontal,MoveVertical,Maximize2,TextCursorInput,Lightbulb,
-    Code,Percent,AddComment,AddPhoto,PanelLeftClose,ScrollText,Zap,ToggleLeft,
-    type LucideIcon} from "./icons";
+import {ChevronRight,Check,Columns2,Pencil,PictureAsPdf,ExternalLink,CropFree,type LucideIcon} from "./icons";
 
-const icons:Record<string,LucideIcon>={
-    Rename:Pencil,Submit:Send,"Current file":FileCode,"New file":FilePlus,"New folder":FolderPlus,"Upload file":Upload,"Make a copy":Copy,"Version history":History,
-    "Word count":Hash,Download,Settings,"Save all":Save,Recompile:Play,Undo:Undo2,Redo:Redo2,Find:Search,
-    "Select all":TextSelect,"Search project":Search,Math:Calculator,Symbol:Omega,Figure:AddPhoto,Table:Table2,
-    Citation:BookOpen,Link,"Cross-reference":Bookmark,Comment:AddComment,Bold,Italics:Italic,Italic,Underline,
-    "Bulleted list":List,"Numbered list":ListOrdered,"Increase indentation":IndentIncrease,"Decrease indentation":IndentDecrease,
-    "Keyboard shortcuts":Keyboard,Documentation:BookOpen,"Split view":Columns2,"Editor only":PanelLeft,"PDF only":PanelRight,
-    "Presentation mode":Presentation,"PDF zoom":ZoomIn,"Zoom in":ZoomIn,"Zoom out":ZoomOut,"Source (.zip)":Archive,
-    "PDF (.pdf)":FileText,"Command palette":Command,"All projects":Folder,"Export a copy":ExternalLink,
-    "From computer":Monitor,"From project files":Folder,"From another project":Copy,"From URL":Link,
-    "Inline math":SquareFunction,"Display math":Calculator,"Open PDF in new tab":ArrowUpRight,
-    "Markdown (.md)":FileCode,"HTML (.html)":FileCode,"Word (.docx)":FileType,"Uppercase":CaseUpper,"Lowercase":CaseLower,
-    "Project settings":Settings,"Compiler settings":Settings,"Project info":FileText,
-    Share:UserPlus,Export:ExternalLink,Comments:MessageSquare,"Show in PDF":Crosshair,"Go to line":TextCursorInput,
-    "Fit width":MoveHorizontal,"Fit height":MoveVertical,"Fit page":Maximize2,"Show suggestions":Lightbulb,
-    "Toggle comment":Percent,"Delete line":Trash2,"Jump to…":Search,"Toggle files":PanelLeftClose,
-    Monospace:Code,"LaTeX comment":Percent,"Compilation details":ScrollText,
-    "Recompile from scratch":RotateCcw,"Clear cached files":Trash2,"Other logs and files":Files,
-    "Turn on automatic compilation":Zap,"Turn off automatic compilation":ToggleLeft,Outline:ListTree
+// Hosted editor menus show no item icons, only checkmarks for toggles. Layout
+// options are the exception: each has its own icon and a trailing checkmark.
+const layoutIcons:Record<string,LucideIcon>={
+    "Split view":Columns2,"Editor only":Pencil,"PDF only":PictureAsPdf,"Open PDF in new tab":ExternalLink,"Focus mode":CropFree
 };
 export type MenuItem={label:string;run?:(()=>void);children?:MenuItem[];shortcut?:string;disabled?:boolean;
     checked?:boolean;radio?:boolean;heading?:boolean};
@@ -119,8 +98,10 @@ function Level(props:Options & {depth:number;back?:()=>void}){
             onKeyDown={keydown} onScroll={()=>collapse()}>
             {depth>0&&<button className="menuBack" onClick={back} role="menuitem" tabIndex={-1}><ChevronRight/>{anchor.dataset.label}</button>}
             {items.map(({label,run,children,heading,disabled,checked,radio,shortcut:keys},index)=>{
+                const leading=items.some(entry=>entry.checked!==undefined||entry.label in layoutIcons);
                 if(heading)return <div key={index} className="menuHeading" role={label?"presentation":"separator"}>{label}</div>;
-                const Icon=checked!==undefined?checked?Check:undefined:icons[label];
+                const Layout=label in layoutIcons?layoutIcons[label]:undefined;
+                const Icon=Layout??(checked?Check:undefined);
                 return <button key={index} type="button" tabIndex={-1} data-label={label} disabled={disabled}
                     role={checked===undefined?"menuitem":radio?"menuitemradio":"menuitemcheckbox"} aria-checked={checked}
                     aria-haspopup={children?"menu":undefined} aria-expanded={children?child===index:undefined}
@@ -141,8 +122,8 @@ function Level(props:Options & {depth:number;back?:()=>void}){
                         if(children){expand(index,event.currentTarget,true);return;}
                         close(true);run?.();
                     }}>
-                    {Icon?<Icon aria-hidden/>:props.header?<span className="menuSpace"/>:null}
-                    <span>{label}</span>{keys&&<kbd aria-hidden>{shortcut(keys)}</kbd>}{children&&<ChevronRight className="menuArrow" aria-hidden/>}
+                    {Icon?<Icon aria-hidden/>:leading?<span className="menuSpace"/>:null}
+                    <span>{label}</span>{keys&&<kbd aria-hidden>{shortcut(keys)}</kbd>}{Layout&&checked&&<Check className="menuCheck" aria-hidden/>}{children&&<ChevronRight className="menuArrow" aria-hidden/>}
                 </button>;
             })}
         </div>

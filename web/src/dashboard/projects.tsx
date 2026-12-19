@@ -2,22 +2,22 @@ import {useTheme,setTheme} from "../ui/theme";
 import {ProjectTags,type ProjectTag} from "./project-tags";
 import {Select} from "../ui/select";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
-import {Archive,ArrowDown,ArrowUp,BookOpen,ChevronDown,Copy,Download,FilePlus,FileText,Folder,Files,UserRound,UsersRound,BookMarked,CircleHelp,CircleUserRound,EllipsisVertical,Monitor,Sun,Moon,Pencil,FileDown,Check,Inbox,Plus,RotateCcw,Search,Star,Tag,Trash2,Upload,X} from "../ui/icons";
+import {Archive,ArrowDown,ArrowUp,ChevronDown,Download,UserRound,UsersRound,EllipsisVertical,Monitor,Sun,Moon,Pencil,Check,Inbox,Plus,Search,Star,Tag,Trash2,X,FileCopy,PictureAsPdf,RestorePage,PhFolder,PhBookBookmark,PhTrash,PhTagSimple,PhPlus,PhDotsThreeVertical,PhUser,PhQuestion} from "../ui/icons";
 import {Modal} from "../ui/dialog";
 
 type Meta={status:"active"|"archived"|"trash";starred:boolean;tags:string[];sharedBy?:string;displayName?:string};
 type Project={id:string;name:string;recent:number;modified:number;bibliographies?:string[];generation:number;meta:Meta};
 const templates=[
-    ["blank","Blank project",FilePlus],["article","Research article",FileText],
-    ["report","Report",BookOpen],["import","Upload project ZIP",Upload]
+    ["blank","Blank project"],["article","Research article"],
+    ["report","Report"],["import","Upload project ZIP"]
 ] as const;
 type Template=typeof templates[number][0];
 type Settings={name:string;tags:ProjectTag[]};
 const colors=["#ee8b34","#2cc764","#e9c739","#128354","#5470ce","#a06acd","#da5875","#657286"];
 const filters=[
-    ["active","All projects",Files],["owned","Your projects",UserRound],["shared","Shared with you",UsersRound],
-    ["archived","Archived projects",Archive],["unfiled","Uncategorized",Tag],["library","Library",BookMarked],
-    ["trash","Trash",Trash2],["star","Starred",Star]
+    ["active","All projects",PhFolder],["owned","Your projects",UserRound],["shared","Shared with you",UsersRound],
+    ["archived","Archived projects",Archive],["unfiled","Uncategorized",Tag],["library","Library",PhBookBookmark],
+    ["trash","Trash",PhTrash],["star","Starred",Star]
 ] as const;
 function relative(time:number){
     const seconds=Math.max(0,(Date.now()-time)/1000);
@@ -292,7 +292,7 @@ export function Projects(){
     function moves(group:Project[]){
         return <>
             {view==="archived"||view==="trash"
-                ?<button title="Restore" onClick={()=>move(group,"active")}><RotateCcw/></button>
+                ?<button title="Restore" onClick={()=>move(group,"active")}><RestorePage/></button>
                 :<button title="Archive" onClick={()=>move(group,"archived")}><Inbox/></button>}
             {view!=="trash"&&<button title="Move to trash" onClick={()=>move(group,"trash")}><Trash2/></button>}
         </>;
@@ -324,7 +324,7 @@ export function Projects(){
         select(checked?[...new Set([...selected,...ids])]:selected.filter(i=>!ids.includes(i)));
         lastSelected.current=id;
     }
-    const newOptions=templates.map(([template,text,Icon])=>({template,text,icon:<Icon/>,action:()=>setForm({type:template,targets:[],shared:view==="shared"})}));
+    const newOptions=templates.map(([template,text])=>({template,text,action:()=>setForm({type:template,targets:[],shared:view==="shared"})}));
     const profile=()=>setForm({type:"profile",initial:settings.name,targets:[]});
     const account=[{text:"Edit profile",action:profile},{text:"Starred projects",action:()=>navigate("star")},{text:"Refresh projects",action:()=>run(load)}];
     const newTag=()=>setForm({type:"newTag",targets:[]});
@@ -360,22 +360,22 @@ export function Projects(){
                     {navButton("owned")}{navButton("shared")}{navButton("archived")}
                     {(projects.some(p=>p.meta.starred)||view==="star")&&navButton("star")}
                     <hr/>
-                    <div className="tagHeading"><button aria-expanded={expanded} onClick={()=>expand(!expanded)}><Tag/>Project tags</button>
-                        <button title="New tag" onClick={newTag}><Plus/></button></div>
+                    <div className="tagHeading"><button aria-expanded={expanded} onClick={()=>expand(!expanded)}><PhTagSimple/>Project tags</button>
+                        <button title="New tag" onClick={newTag}><PhPlus/></button></div>
                     {expanded&&<>
                         {tags.map(({name,color})=><div className="tagRow" key={name}>
                             <button aria-pressed={view==="tag:"+name} onClick={()=>navigate("tag:"+name)}>
                                 <i style={{backgroundColor:color}}/><span>{name}</span></button>
                             <span>{active.filter(p=>p.meta.tags.includes(name)).length}</span>
-                            <button title={"Edit tag "+name} onClick={()=>setForm({type:"editTag",targets:[],initial:name})}><Pencil/></button>
+                            <button title={"Edit tag "+name} onClick={()=>setForm({type:"editTag",targets:[],initial:name})}><PhDotsThreeVertical/></button>
                         </div>)}
                         <button className="unfiled" aria-pressed={view==="unfiled"} onClick={()=>navigate("unfiled")}>Uncategorized<span>{active.filter(p=>!p.meta.tags.length).length}</span></button>
                     </>}
                     <hr/>{navButton("library")}{navButton("trash")}
                 </div>
                 <div className="account">
-                    <Dropdown label="Account" options={account}><CircleUserRound/><span>{settings.name||"Local workspace"}</span><EllipsisVertical/></Dropdown>
-                    <div className="themes"><button title="Help" onClick={showHelp}><CircleHelp/></button>
+                    <Dropdown label="Account" options={account}><PhUser/><span>{settings.name||"Local workspace"}</span><EllipsisVertical/></Dropdown>
+                    <div className="themes"><button title="Help" onClick={showHelp}><PhQuestion/></button>
                         {([["light",Sun],["system",Monitor],["dark",Moon]] as const).map(([key,Icon])=>
                             <button key={key} title={key+" theme"} aria-pressed={theme===key} onClick={()=>{setTheme(key);}}><Icon/></button>)}
                     </div>
@@ -425,9 +425,9 @@ export function Projects(){
                                 <button title={p.meta.starred?"Unstar":"Star"} aria-pressed={p.meta.starred}
                                     onClick={()=>run(()=>update([p],m=>({starred:!m.starred})))}><Star/></button>
                                 <button title="Rename project" onClick={()=>setForm({type:"rename",initial:p.name,targets:[p]})}><Pencil/></button>
-                                <button title="Copy project" onClick={()=>setForm({type:"copy",targets:[p]})}><Copy/></button>
+                                <button title="Copy project" onClick={()=>setForm({type:"copy",targets:[p]})}><FileCopy/></button>
                                 <button title="Download ZIP" onClick={()=>run(()=>download([p]))}><Download/></button>
-                                <button title="Compile and download PDF" onClick={()=>run(()=>pdf(p))}><FileDown/></button>
+                                <button title="Compile and download PDF" onClick={()=>run(()=>pdf(p))}><PictureAsPdf/></button>
                                 <button title="Add tag" onClick={()=>setForm({type:"tag",targets:[p]})}><Tag/></button>
                                 {moves([p])}
                             </div>
@@ -436,7 +436,7 @@ export function Projects(){
                     </tbody></table>
                 </fieldset>}
                 {items&&rows.length>0&&<p className="libraryCount">Showing {rows.length} out of {visible.length} {visible.length===1?"project":"projects"}.</p>}
-                {!rows.length&&!error&&<div className="libraryEmpty"><Folder/>
+                {!rows.length&&!error&&<div className="libraryEmpty"><PhFolder/>
                     <h2>{!items?"Loading projects…":query?"No matching projects":view==="active"?"No projects yet":view==="library"?"No bibliography files":view==="shared"?"No shared projects":"No projects here"}</h2>
                     {query?<button onClick={()=>setQuery("")}>Clear search</button>:items&&view==="active"?<button onClick={newOptions[0].action}><Plus/>Create a blank project</button>:
                     view==="shared"?<button onClick={newOptions[3].action}>Import a shared ZIP</button>:view==="library"?<p>Add a .bib file to a project to see its bibliography here.</p>:null}

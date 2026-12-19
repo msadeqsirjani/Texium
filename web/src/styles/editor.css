@@ -292,3 +292,5 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 .rail .fillIcon{display:none}
 :is(main:not(.closed):not(.reviewing):not(.searching) .rail button:first-child,.searching .rail button:nth-child(2),main.reviewing .rail [data-action=comments]) .fillIcon{display:block}
 :is(main:not(.closed):not(.reviewing):not(.searching) .rail button:first-child,.searching .rail button:nth-child(2),main.reviewing .rail [data-action=comments]) .lineIcon{display:none}
+.editorMenu .menuCheck{margin-left:auto;width:18px;height:18px;order:9}
+.editorMenu button:has(.menuCheck)>span{flex:1;text-align:left}
