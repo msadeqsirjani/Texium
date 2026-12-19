@@ -104,7 +104,8 @@
 .rowActions button:hover{background:var(--chip);color:var(--accent-ink)}
 .libraryCount{text-align:center;margin:16px 0;color:var(--muted)}
 .libraryEmpty{text-align:center;padding:80px 0;color:var(--muted)}
-.libraryEmpty>svg{width:42px;height:42px}
+.emptyIcon{display:grid;place-items:center;width:80px;height:80px;margin:0 auto 16px;border-radius:50%;background:var(--hover)}
+.emptyIcon svg{width:30px;height:30px}
 .libraryEmpty h2{font-size:18px;font-weight:500}
 .libraryEmpty button{margin:auto}
 #projects .tagPalette{gap:10px;flex-wrap:wrap;margin:15px 0}

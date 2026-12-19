@@ -1,4 +1,4 @@
-import {ArrowDown,ArrowUp,Download,FileCopy,Pencil,PictureAsPdf,Star,Tag,X} from "../ui/icons";
+import {ArrowDown,ArrowUp,Download,FileCopy,PictureAsPdf,Star,X} from "../ui/icons";
 import {owner,relative,type Project,type SortKey} from "./model";
 import {MoveButtons} from "./toolbar";
 import type {Library} from "./use-library";
@@ -30,11 +30,9 @@ function Row({library,project:p}:{library:Library;project:Project}){
             <div className="rowActions">
                 <button title={p.meta.starred?"Unstar":"Star"} aria-pressed={p.meta.starred}
                     onClick={()=>toggleStar(p)}><Star/></button>
-                <button title="Rename project" onClick={()=>setForm({type:"rename",initial:p.name,targets:[p]})}><Pencil/></button>
                 <button title="Copy project" onClick={()=>setForm({type:"copy",targets:[p]})}><FileCopy/></button>
                 <button title="Download ZIP" onClick={()=>download([p])}><Download/></button>
                 <button title="Compile and download PDF" onClick={()=>pdf(p)}><PictureAsPdf/></button>
-                <button title="Add tag" onClick={()=>setForm({type:"tag",targets:[p]})}><Tag/></button>
                 <MoveButtons library={library} group={[p]}/>
             </div>
         </td>

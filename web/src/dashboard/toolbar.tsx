@@ -1,4 +1,4 @@
-import {Download,Inbox,RestorePage,Search,Trash2,X} from "../ui/icons";
+import {ChevronDown,Download,Inbox,RestorePage,Search,Trash2,X} from "../ui/icons";
 import {Dropdown} from "./dropdown";
 import type {Project} from "./model";
 import {ProjectTags} from "./project-tags";
@@ -24,6 +24,9 @@ export function Toolbar({library}:{library:Library}){
             <div><button title="Download selected" onClick={()=>download(targets)}><Download/></button><MoveButtons library={library} group={targets}/></div>
             <ProjectTags tags={tags} projects={targets} save={applyTags}
                 create={()=>setForm({type:"tag",targets})}/>
+            {targets.length===1&&<Dropdown label="More" options={[
+                {text:"Rename",action:()=>setForm({type:"rename",initial:targets[0].name,targets})},
+                {text:"Make a copy",action:()=>setForm({type:"copy",targets})}]}>More<ChevronDown/></Dropdown>}
         </fieldset>}
     </div>
     <div className="libraryTools">
