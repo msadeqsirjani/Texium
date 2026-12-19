@@ -160,6 +160,57 @@ try {
     await click("#closeReport");await visible("#pdf canvas");
     console.log("Output files, clear cache and fresh recompile passed");
 
+    const view=page.locator("#surface .cm-editor");
+    const edit=(from,to,insert)=>view.evaluate(async (el,[from,to,insert])=>{
+        const {EditorView}=await import("/api.js");EditorView.findFromDOM(el).dispatch({changes:{from,to,insert}});
+    },[from,to,insert]);
+    const text=()=>view.evaluate(async el=>(await import("/api.js")).EditorView.findFromDOM(el).state.doc.toString());
+    const mode=async name=>{await click(".reviewModeToggle");await click('.reviewModeMenu button:has(b:text-is("'+name+'"))');await visible(".reviewModeToggle."+name.toLowerCase());};
+    await open("extra.tex");
+    await mode("Reviewing");
+    await edit(0,0,"Tracked ");
+    await visible('.cm-trackInsert:text-is("Tracked ")');
+    await edit(8,13,"");
+    await visible('.cm-trackDelete:text-is("Extra")');
+    assert.equal(await text(),"Tracked  text\n");
+    await click(".rail [data-action=comments]");
+    assert.equal(await page.locator(".reviewChange").count(),2);
+    await page.locator('.reviewChange:has(ins) [title="Accept"]').click();
+    await hidden(".cm-trackInsert");assert.equal(await text(),"Tracked  text\n");
+    for(let i=0;i<40&&!existsSync(join(cwd,".texium/changes.json"));i++)await page.waitForTimeout(100);
+    await page.waitForTimeout(1200);
+    const stored=JSON.parse(readFileSync(join(cwd,".texium/changes.json"),"utf8"));
+    assert.deepEqual(stored.map(c=>[c.path,c.kind,c.text]),[["extra.tex","delete","Extra"]]);
+    await view.click();await page.keyboard.press("ControlOrMeta+s");await visible('#state:text-is("Saved")');
+    await page.reload({waitUntil:"domcontentloaded"});await page.waitForSelector("#pdf canvas",{timeout:40000});
+    await open("extra.tex");
+    await visible('.cm-trackDelete:text-is("Extra")');await visible(".reviewModeToggle.reviewing");
+    await click(".rail [data-action=comments]");
+    await page.locator('.reviewChange [title="Reject"]').click();
+    await hidden(".cm-trackDelete");assert.equal(await text(),"Tracked Extra text\n");
+    await mode("Viewing");
+    assert.equal(await page.locator("#surface .cm-content").getAttribute("contenteditable"),"false");
+    await mode("Editing");
+    await edit(0,0,"Plain ");assert.equal(await page.locator(".cm-trackInsert").count(),0);
+    await view.click();await page.keyboard.press("ControlOrMeta+s");await visible('#state:text-is("Saved")');
+    await click('[title="Close review panel"]');
+    console.log("Track changes, review modes and persistence passed");
+
+    await open("unclosed.tex");await edit(0,0,"% note\n");
+    await view.click();await page.keyboard.press("ControlOrMeta+s");await visible('#state:text-is("Saved")');
+    await click("[data-action=history]");await visible("#history");
+    await page.locator('.revisionChange:has-text("extra.tex")').first().waitFor();
+    await page.locator('.revisionChange:has-text("unclosed.tex")').first().waitFor();
+    assert.match(await page.locator(".revisionChange").first().textContent(),/unclosed\.tex/);
+    await page.locator('.revisionPick:has-text("extra.tex")').first().click();
+    await visible('.historyFileInfo strong:text-is("extra.tex")');
+    await visible('.historyFileList button[title="extra.tex"] .historyBadge');
+    await visible('#history ins.added:has-text("Plain")');
+    await page.locator('.historyFileList button[title="main.tex"]').click();
+    await visible('.historyFileInfo strong:text-is("main.tex")');await visible('.historyFileInfo:has-text("0 changes")');
+    await click("#history .dialogClose");await hidden("#history");
+    console.log("Project-wide history passed");
+
     await page.locator('#tree button[title="extra.tex"]').dragTo(page.locator('#tree summary[title="chapters"]'));
     await visible('#tree button[title="chapters/extra.tex"]');
     assert(existsSync(join(cwd,"chapters/extra.tex"))&&!existsSync(join(cwd,"extra.tex")));
