@@ -4,6 +4,7 @@ use super::{
     Failure, Session, LIMIT,
 };
 use axum::{
+    extract::RawQuery,
     http::{header, HeaderMap, StatusCode},
     response::IntoResponse,
     Extension,
@@ -61,12 +62,15 @@ pub(super) async fn source(
     Ok(([(header::ETAG, revision(&text))], text))
 }
 
+/// Save a source. `?automatic` lets the save join the newest history version.
 pub(super) async fn save(
     Extension(session): Extension<Arc<Session>>,
+    RawQuery(query): RawQuery,
     headers: HeaderMap,
     body: String,
 ) -> Result<impl IntoResponse, Failure> {
     let path = selected(&session, &headers)?;
+    let automatic = query.as_deref() == Some("automatic");
     change(session.clone(), headers, path.clone(), move |current| {
         let meta = fs::metadata(session.root.join(&path)).map_err(error)?;
         if meta.permissions().readonly() {
@@ -93,7 +97,7 @@ pub(super) async fn save(
             .set_permissions(meta.permissions())
             .map_err(error)?;
         temp.as_file().sync_all().map_err(error)?;
-        history::replace(&session.root, &path, &current, temp)
+        history::replace(&session.root, &path, &current, &text, temp, automatic)
             .map_err(|err| error(format!("Could not save {path} with version history: {err}")))?;
         *session.preview.lock().map_err(error)? = None;
         Ok(([(header::ETAG, revision(&text))], "Saved"))

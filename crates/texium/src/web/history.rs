@@ -1,5 +1,5 @@
 //! Previous contents of saved source files, scoped to the project-relative path.
-use super::{error, read_source, selected, Failure, Session};
+use super::{error, read_source, revision, selected, Failure, Session};
 use axum::{
     extract::Path,
     http::{HeaderMap, StatusCode},
@@ -14,7 +14,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const KEEP: usize = 30;
+const KEEP: usize = 200;
+// Overleaf groups updates less than five minutes apart into one version
+// (TIME_BETWEEN_DISTINCT_UPDATES in its project-history service).
+const MERGE_WINDOW: u64 = 5 * 60 * 1000;
 
 fn directory(root: &std::path::Path, path: &str, create: bool) -> io::Result<Option<PathBuf>> {
     let key = format!("{:x}", Sha256::digest(path.as_bytes()));
@@ -60,13 +63,23 @@ fn versions(dir: &std::path::Path) -> io::Result<Vec<u64>> {
     Ok(ids)
 }
 
+// An automatic save joins the newest version if that version is recent, has no
+// label, and nothing outside the editor changed the file since the last save.
+fn joins(dir: &std::path::Path, newest: u64, now: u64, current: &str) -> bool {
+    now.saturating_sub(newest) < MERGE_WINDOW
+        && read_source(dir.join(format!("{newest}.label"))).map_or(true, |label| label.is_empty())
+        && read_source(dir.join("saved")).is_ok_and(|saved| saved == revision(current))
+}
+
 // Make the old source durable before replacing it. Only prune the oldest
 // version once the new source has actually been installed.
 pub(super) fn replace(
     root: &std::path::Path,
     path: &str,
     current: &str,
+    next: &str,
     source: tempfile::NamedTempFile,
+    automatic: bool,
 ) -> io::Result<()> {
     let dir = directory(root, path, true)?
         .ok_or_else(|| io::Error::other("History directory unavailable."))?;
@@ -75,6 +88,11 @@ pub(super) fn replace(
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?
         .as_millis() as u64;
+    if automatic && ids.first().is_some_and(|id| joins(&dir, *id, now, current)) {
+        source.persist(root.join(path)).map_err(|e| e.error)?;
+        record(&dir, next);
+        return Ok(());
+    }
     let id = now.max(ids.first().copied().unwrap_or_default().saturating_add(1));
     let mut file = tempfile::NamedTempFile::new_in(&dir)?;
     file.write_all(current.as_bytes())?;
@@ -85,6 +103,7 @@ pub(super) fn replace(
         let _ = fs::remove_file(&snapshot);
         return Err(failure.error);
     }
+    record(&dir, next);
     for old in ids.iter().skip(KEEP - 1) {
         if let Err(err) = fs::remove_file(dir.join(format!("{old}.snapshot"))) {
             eprintln!("Could not prune old history for {path}: {err}");
@@ -93,6 +112,13 @@ pub(super) fn replace(
         }
     }
     Ok(())
+}
+
+// Remember what the editor wrote. Without this record the next save starts a new version.
+fn record(dir: &std::path::Path, text: &str) {
+    if let Err(err) = fs::write(dir.join("saved"), revision(text)) {
+        eprintln!("Could not record the saved revision: {err}");
+    }
 }
 
 pub(super) async fn list(

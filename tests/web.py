@@ -1,6 +1,7 @@
 """Run the local editor against a disposable project and real TeX tools."""
 
 import argparse
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
 import json
 import io
@@ -98,11 +99,35 @@ def verify(url, source):
     bib_history = json.loads(request("GET", "/api/history", 200, **other)[1])
     assert request("GET", f"/api/history/{bib_history[0]}", 200, **other)[1] == bib
     tag = request("GET", "/api/source", 200, **other)[0]
-    for i in range(31):
-        tag = request("PUT", "/api/source", 200, f"% note {i}".encode(),
+    def note(text, automatic=True):
+        nonlocal tag
+        tag = request("PUT", "/api/source" + "?automatic" * automatic, 200, text.encode(),
                       **other, **{"If-Match": tag})[0]
-    ids = json.loads(request("GET", "/api/history", 200, **other)[1])
-    assert len(ids) == 30 and ids == sorted(ids, reverse=True)
+        return json.loads(request("GET", "/api/history", 200, **other)[1])
+    # Automatic saves join the newest version. A requested save, a label, an
+    # outside change or a pause of five minutes starts another one.
+    notes = source.parent / "parts/notes.bib"
+    ids = note("% first", automatic=False)
+    assert note("% draft 1") == note("% draft 2") == ids
+    assert request("GET", f"/api/history/{ids[0]}", 200, **other)[1] == b"% updated"
+    request("PUT", f"/api/history/{ids[0]}/label", 200, b"Kept", **other)
+    labelled = note("% draft 3")
+    assert labelled[1:] == ids
+    notes.write_bytes(b"% outside")
+    tag = request("GET", "/api/source", 200, **other)[0]
+    outside = note("% draft 4")
+    assert outside[1:] == labelled
+    assert request("GET", f"/api/history/{outside[0]}", 200, **other)[1] == b"% outside"
+    stored = source.parent / ".texium/history" / hashlib.sha256(b"parts/notes.bib").hexdigest()
+    for old in outside:
+        for file in stored.glob(f"{old}.*"):
+            file.rename(file.with_name(f"{old - 300_000}{file.suffix}"))
+    paused = note("% draft 5")
+    assert len(paused) == len(outside) + 1
+    for old in range(1, 251):
+        (stored / f"{old}.snapshot").write_text("% old")
+    ids = note("% last", automatic=False)
+    assert len(ids) == 200 and ids == sorted(ids, reverse=True)
     timeline = json.loads(request("GET", "/api/history/project", 200)[1])
     assert [e["id"] for e in timeline] == sorted((e["id"] for e in timeline), reverse=True)
     assert {e["path"] for e in timeline} == {"main.tex", "parts/notes.bib"}
@@ -120,7 +145,7 @@ def verify(url, source):
     saved_tag, _ = request("PUT", "/api/changes", 200, json.dumps(tracked), **{"If-Match": changes_tag})
     assert json.loads(request("GET", "/api/changes", 200)[1]) == tracked
     request("PUT", "/api/changes", 200, "[]", **{"If-Match": saved_tag})
-    assert request("GET", f"/api/history/{ids[0]}", 200, **other)[1] == b"% note 29"
+    assert request("GET", f"/api/history/{ids[0]}", 200, **other)[1] == b"% draft 5"
     request("GET", f"/api/history/{bib_history[0]}", 404, **other)
     current = {"If-Match": new}
     request("POST", "/api/build", 400, b"unsupported", **current)
