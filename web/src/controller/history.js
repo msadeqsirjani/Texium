@@ -1,27 +1,24 @@
 import {editor, files, request, state} from "./context.js";
-import {actions} from "./actions.js";
 import {openFile} from "./documents.js";
 
+// Project history for the history screen: every file's saved versions in one timeline.
 export function historyData() {
-    const index = state.active, file = files.get(index);
-    if (!file) return;
-    const {undo,redo} = editor.historySize();
-    const current = file.doc.getValue();
+    if (!files.has(state.active)) return;
+    const open = index => files.has(index) ? files.get(index) : undefined;
     return {
-        project:state.project.name,paths:state.project.files,
-        select:async next=>{
-            if(!await openFile(next))throw Error("Unable to open this file.");
-            return historyData();
-        },
-        labels:async ()=>(await request("history/labels","GET",undefined,index)).json(),
-        label:async (id,name)=>{await request("history/"+id+"/label","PUT",name,index);},
-        path:state.project.files[index],current,live:state.live,dirty:!file.doc.isClean(file.generation),
-        undo:undo ? actions.undo : undefined,redo:redo ? actions.redo : undefined,
-        list:async ()=>(await request("history","GET",undefined,index)).json(),
-        read:async id=>(await request(id ? "history/"+id : "source","GET",undefined,index)).text(),
-        restore:text=>{
-            if (state.busy || files.get(state.active)!==file || !file.doc.isClean(file.generation) || file.doc.getValue()!==current)
-                throw Error("The editor changed or is busy. Reopen history and try again.");
+        project:state.project.name,paths:state.project.files,active:state.active,
+        current:index => open(index)?.doc.getValue(),
+        dirty:index => { const file = open(index); return !!file && !file.doc.isClean(file.generation); },
+        timeline:async ()=>(await request("history/project")).json(),
+        read:async (index,id)=>(await request(id ? "history/"+id : "source","GET",undefined,index)).text(),
+        labels:async index=>(await request("history/labels","GET",undefined,index)).json(),
+        label:async (index,id,name)=>{await request("history/"+id+"/label","PUT",name,index,undefined,"");},
+        // Restoring opens the file if needed and replaces its text as one undoable edit.
+        restore:async (index,text)=>{
+            if (state.busy) throw Error("Wait for the current operation to finish.");
+            if (index !== state.active && !await openFile(index)) throw Error("Unable to open this file.");
+            const file = files.get(index);
+            if (!file.doc.isClean(file.generation)) throw Error("Save your edits before restoring a version.");
             editor.replaceRange(text,{line:0,ch:0},{line:editor.lastLine(),ch:Infinity});
             editor.setCursor(0,0);
         }
