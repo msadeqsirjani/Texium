@@ -1,0 +1,40 @@
+{
+  "name": "texium-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node material.mjs && tsc --noEmit && vite build && node licenses.mjs",
+    "test": "node tests.mjs && node header-tests.mjs && node dashboard-tests.mjs && node review-tests.mjs && node editor-options-tests.mjs",
+    "test:review": "node review-tests.mjs",
+    "test:dashboard": "node dashboard-tests.mjs",
+    "test:header": "node header-tests.mjs",
+    "test:options": "node editor-options-tests.mjs",
+    "dev": "node dev.mjs"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@fontsource-variable/noto-sans": "^5.3.1",
+    "@lezer/highlight": "^1.2.5",
+    "@replit/codemirror-emacs": "^6.1.0",
+    "@replit/codemirror-vim": "^6.4.0",
+    "diff": "^8.0.4",
+    "katex": "^0.19.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.55.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.4"
+  }
+}
