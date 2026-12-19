@@ -165,7 +165,11 @@ try {
         const {EditorView}=await import("/api.js");EditorView.findFromDOM(el).dispatch({changes:{from,to,insert}});
     },[from,to,insert]);
     const text=()=>view.evaluate(async el=>(await import("/api.js")).EditorView.findFromDOM(el).state.doc.toString());
-    const mode=async name=>{await click(".reviewModeToggle");await click('.reviewModeMenu button:has(b:text-is("'+name+'"))');await visible(".reviewModeToggle."+name.toLowerCase());};
+    const mode=async name=>{await click(".reviewModeToggle");
+        // The menu must be on top at its own centre, not clipped by the breadcrumb row.
+        assert(await page.locator(".reviewModeMenu").evaluate(el=>{const r=el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),"mode menu is hidden");
+        await click('.reviewModeMenu button:has(b:text-is("'+name+'"))');await visible(".reviewModeToggle."+name.toLowerCase());};
     await open("extra.tex");
     await mode("Reviewing");
     await edit(0,0,"Tracked ");

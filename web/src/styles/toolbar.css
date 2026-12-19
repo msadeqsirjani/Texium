@@ -8,7 +8,7 @@
 .fileTab.active{box-shadow:inset 0 -2px var(--accent);background:var(--accent-soft)}
 #tabs .active button[data-index]{font-weight:600;background:transparent;color:var(--accent-ink)}
 #tabs .fileTab .closeTab{width:22px;height:22px;padding:0;border-radius:5px}
-#tabs .closeTab svg{width:13px}
+#tabs .closeTab svg{width:16px;height:16px}
 #tabs .fileTab:only-child .closeTab{display:none}
 #tabs .closeTab:hover{background:var(--line);color:var(--ink)}
 .tools>button[aria-pressed=true]{background:var(--accent-line);color:var(--accent-ink)}
@@ -79,7 +79,7 @@ header button[aria-expanded=true]{background:var(--accent-soft);color:var(--acce
 #menuHost .editorMenu button:is(:hover,:focus-visible,[aria-expanded=true]):enabled{background:var(--accent-soft);color:var(--accent-ink)}
 #menuHost .editorMenu button:is(:hover,[aria-expanded=true]){outline:none}
 #menuHost .editorMenu button:disabled{opacity:.45;cursor:default}
-#menuHost .editorMenu button svg,#menuHost .menuSpace{width:17px;height:17px;flex:none;margin:0;color:inherit}
+#menuHost .editorMenu button svg,#menuHost .menuSpace{width:20px;height:20px;flex:none;margin:0;color:inherit}
 #menuHost .editorMenu button .menuArrow,#menuHost kbd{margin-left:auto}
 #menuHost kbd{font:inherit;font-size:13px;color:var(--muted);padding:0 0 0 22px;background:none;border:0}
 #menuHost .menuHeading{margin:5px -5px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;font-weight:600}
@@ -101,7 +101,7 @@ main.pdfOnly #viewer{flex:1}
 #pdf:fullscreen{background:#303632;overflow:auto;padding:0;scroll-snap-type:y mandatory}
 #pdf:fullscreen canvas{height:100vh!important;width:auto!important;max-width:100vw;object-fit:contain;scroll-snap-align:start}
 #editor #tabs[hidden],#breadcrumbs[hidden]{display:none}
-#breadcrumbs{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);min-height:28px;padding:0 4px 0 12px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden}
+#breadcrumbs{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);min-height:28px;padding:0 4px 0 12px;font-size:12px;color:var(--muted);white-space:nowrap}
 #filename{color:var(--ink);overflow:hidden;text-overflow:ellipsis;min-width:0}
 #crumbSection{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .crumbStatus{display:flex;align-items:center;gap:2px;margin-left:auto;flex:none}
@@ -123,6 +123,6 @@ main.focusMode:not(.pdfOnly) #editor{grid-column:4;grid-row:1}
     #menuHost .editorMenu:has(~ .editorMenu){visibility:hidden}
     #menuHost .headerMenu{width:min(300px,calc(100vw - 12px))}
 }
-#breadcrumbs .crumbIcon{width:16px;height:16px;flex:none;color:var(--muted)}
+#breadcrumbs .crumbIcon{width:20px;height:20px;flex:none;color:var(--muted)}
 #crumbSection{display:flex;align-items:center;gap:4px}
-#crumbSection svg{width:16px;height:16px;flex:none}
+#crumbSection svg{width:20px;height:20px;flex:none}
