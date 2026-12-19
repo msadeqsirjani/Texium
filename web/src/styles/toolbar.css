@@ -11,12 +11,6 @@
 #tabs .closeTab svg{width:16px;height:16px}
 #tabs .fileTab:only-child .closeTab{display:none}
 #tabs .closeTab:hover{background:var(--line);color:var(--ink)}
-.tools>button[aria-pressed=true]{background:var(--accent-line);color:var(--accent-ink)}
-@container source (max-width:700px){.tools .mediaTool{display:none}}
-@container source (max-width:640px){.tools .listTool{display:none}}
-@container source (max-width:565px){.tools .extraStyle{display:none}}
-@container source (max-width:300px){.tools [data-action=undo],.tools [data-action=redo]{display:none}}
-@container source (max-width:235px){.tools [data-action=bold],.tools [data-action=italic]{display:none}}
 .visual .cm-content{padding:12px 4px}
 .visual .cm-editor .tex-strong{font-weight:700}
 .visual .cm-editor .tex-italic{font-style:italic}
@@ -124,5 +118,20 @@ main.focusMode:not(.pdfOnly) #editor{grid-column:4;grid-row:1}
     #menuHost .headerMenu{width:min(300px,calc(100vw - 12px))}
 }
 #breadcrumbs .crumbIcon{width:20px;height:20px;flex:none;color:var(--muted)}
-#crumbSection{display:flex;align-items:center;gap:4px}
-#crumbSection svg{width:20px;height:20px;flex:none}
+#crumbSection,#crumbFolders{display:flex;align-items:center;gap:4px}
+#crumbFolders:empty{display:none}
+:is(#crumbSection,#crumbFolders) svg{width:20px;height:20px;flex:none}
+
+/* Editor toolbar: 24px buttons in divided groups, with the mode switch and search at the end. */
+.toolGroup,#toolOverflow{display:flex;align-items:center}
+.toolGroup{flex:none;padding:0 4px;height:24px}
+.toolGroup:not([hidden])~.toolGroup{border-left:1px solid #7d7d7d4d}
+.toolGroup:not(:has(>:not([hidden]))){border:0;padding:0}
+:is(.toolGroup button,[data-overflow]>button,#toolOverflow button,#moreTools,.toolEnd>button){width:24px;height:24px;padding:0;margin:0 1px;flex:none}
+:is(.toolGroup,#toolOverflow) button.style{width:auto;gap:0;padding:0}
+:is(.toolGroup button,#toolOverflow button,#moreTools,.toolEnd>button):hover{background:#7d7d7d1a}
+:is(.toolGroup button,#toolOverflow button,#moreTools,.toolEnd>button):is([aria-pressed=true],[aria-expanded=true]){background:#7d7d7d33;color:inherit}
+.sectionLevel{transform:scaleX(-1)}
+.toolEnd{display:flex;align-items:center;flex:none;gap:6px;margin-left:auto}
+.toolEnd::before{content:"";width:1px;height:16px;background:#7d7d7d4d}
+#toolOverflow{position:fixed;z-index:40;flex-wrap:wrap;max-width:calc(100vw - 12px);padding:4px 0;background:var(--surface);border:1px solid var(--line);border-radius:4px;box-shadow:0 4px 16px #142c2124}

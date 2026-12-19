@@ -1,15 +1,17 @@
 import {useLayoutEffect,useRef,useState,type KeyboardEvent} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {flushSync} from "react-dom";
-import {ChevronRight,Check,Columns2,Pencil,PictureAsPdf,ExternalLink,CropFree,type LucideIcon} from "./icons";
+import {ChevronRight,Check,Columns2,DisplayMath,FolderOpen,Inbox,InlineMath,List,ListOrdered,Public,UploadFilled,Pencil,PictureAsPdf,ExternalLink,CropFree,type LucideIcon} from "./icons";
 
 // Hosted editor menus show no item icons, only checkmarks for toggles. Layout
 // options are the exception: each has its own icon and a trailing checkmark.
 const layoutIcons:Record<string,LucideIcon>={
     "Split view":Columns2,"Editor only":Pencil,"PDF only":PictureAsPdf,"Open PDF in new tab":ExternalLink,"Focus mode":CropFree
 };
-export type MenuItem={label:string;run?:(()=>void);children?:MenuItem[];shortcut?:string;disabled?:boolean;
-    checked?:boolean;radio?:boolean;heading?:boolean};
+// Toolbar menus name their leading icon.
+const itemIcons={inline:InlineMath,display:DisplayMath,upload:UploadFilled,inbox:Inbox,folder:FolderOpen,web:Public,bullets:List,numbers:ListOrdered};
+export type MenuItem={label:string;icon?:keyof typeof itemIcons;run?:(()=>void);children?:MenuItem[];shortcut?:string;disabled?:boolean;
+    checked?:boolean;trailing?:boolean;radio?:boolean;heading?:boolean};
 type Options={anchor:HTMLElement;items:MenuItem[];close:(restore:boolean)=>void;switchMenu:(direction:number)=>void;
     last?:boolean;header?:boolean};
 const enabled=(menu:HTMLElement)=>Array.from(menu.querySelectorAll<HTMLButtonElement>(":scope > button:not(:disabled):not(.menuBack)"));
@@ -97,11 +99,11 @@ function Level(props:Options & {depth:number;back?:()=>void}){
             aria-label={anchor.dataset.label||anchor.title||anchor.textContent?.trim()||"Actions"} ref={ref}
             onKeyDown={keydown} onScroll={()=>collapse()}>
             {depth>0&&<button className="menuBack" onClick={back} role="menuitem" tabIndex={-1}><ChevronRight/>{anchor.dataset.label}</button>}
-            {items.map(({label,run,children,heading,disabled,checked,radio,shortcut:keys},index)=>{
-                const leading=items.some(entry=>entry.checked!==undefined||entry.label in layoutIcons);
+            {items.map(({label,icon,trailing,run,children,heading,disabled,checked,radio,shortcut:keys},index)=>{
+                const leading=items.some(entry=>entry.checked!==undefined&&!entry.trailing||entry.label in layoutIcons);
                 if(heading)return <div key={index} className="menuHeading" role={label?"presentation":"separator"}>{label}</div>;
                 const Layout=label in layoutIcons?layoutIcons[label]:undefined;
-                const Icon=Layout??(checked?Check:undefined);
+                const Icon=icon?itemIcons[icon]:Layout??(checked&&!trailing?Check:undefined);
                 return <button key={index} type="button" tabIndex={-1} data-label={label} disabled={disabled}
                     role={checked===undefined?"menuitem":radio?"menuitemradio":"menuitemcheckbox"} aria-checked={checked}
                     aria-haspopup={children?"menu":undefined} aria-expanded={children?child===index:undefined}
@@ -123,7 +125,7 @@ function Level(props:Options & {depth:number;back?:()=>void}){
                         close(true);run?.();
                     }}>
                     {Icon?<Icon aria-hidden/>:leading?<span className="menuSpace"/>:null}
-                    <span>{label}</span>{keys&&<kbd aria-hidden>{shortcut(keys)}</kbd>}{Layout&&checked&&<Check className="menuCheck" aria-hidden/>}{children&&<ChevronRight className="menuArrow" aria-hidden/>}
+                    <span>{label}</span>{keys&&<kbd aria-hidden>{shortcut(keys)}</kbd>}{(Layout||trailing)&&checked&&<Check className="menuCheck" aria-hidden/>}{children&&<ChevronRight className="menuArrow" aria-hidden/>}
                 </button>;
             })}
         </div>

@@ -30,25 +30,18 @@ dialog.actionDialog,#fileDialog{padding:18px}
 #preferences .pane kbd{display:inline;white-space:nowrap}
 
 /* Editor controls */
-.tools{height:36px;gap:1px;padding-inline:7px}
-.tools .toggle{border-radius:20px;background:var(--line);padding:0}
-.tools .toggle button{height:25px;gap:0;border-radius:20px;font-size:13px}
-.tools .toggle span{white-space:pre}
+.tools{height:32px;padding-inline:0 6px;font-size:14px}
+.tools .toggle{border-radius:20px;background:var(--line);padding:2px;height:26px}
+.tools .toggle button{height:22px;gap:0;border-radius:20px;font-size:14px;font-weight:400;padding:0 8px}
 .tools .toggle .active,#versions .active{background:var(--accent);color:white;box-shadow:none}
-.tools i{margin:0 3px;height:18px}
-.tools>button{padding-inline:5px}
 #outlineBar{border-top:5px solid var(--line)}
 #tree{flex:1.05}
 #tabs button{padding-inline:10px}
 #tabs button.active{background:var(--surface)}
 #viewer .pdfbar{column-gap:3px}
-.pdfbar #live,.pdfbar #compare{font-size:0;gap:0}
 #page{height:24px}
-#zoom .msi-keyboard_arrow_down{width:20px;height:20px}
-@container source (max-width:525px){.tools .toggle span{display:none}}
-@container source (max-width:360px){.tools i{display:none}.tools>button{padding-inline:3px}.tools .toggle button{padding-inline:5px}}
 @media(min-width:1101px) and (max-width:1250px){#menus button{padding-inline:6px}#title{max-width:18vw}}
-@media(max-width:840px){#title{max-width:40vw;left:44%}#quick{padding:0}}
+@media(max-width:840px){#title{max-width:40vw;left:44%}}
 /* Dialog frame and form rows */
 #preferences{font-size:14px}
 #preferences>.dialogTop,.actionDialog>.dialogTop{border-bottom:1px solid var(--line);margin:0;padding:12px 16px;min-height:56px}
@@ -94,17 +87,11 @@ dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw
 .tagChoices button{border:1px solid var(--border);border-radius:16px;padding:0 10px;max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:30px}
 .tagChoices svg{width:20px}
 #treeBar,#outlineBar{padding-inline:5px}
-#treeBar{container:treebar / inline-size}
 #addSlot{display:flex}
-#treeBar button,#outlineBar button{flex:none;padding:0;width:24px}
-#treeBar .disclosure,#outlineBar .disclosure{margin-right:auto;justify-content:start;gap:2px;font-weight:600;width:auto;padding-right:2px}
+#treeBar button,#outlineBar button{flex:none;padding:0;width:28px;border-radius:50%}
+#treeBar .disclosure,#outlineBar .disclosure{margin-right:auto;justify-content:start;gap:2px;font-weight:700;width:auto;flex:1 1 0;min-width:0;overflow:hidden;padding:0 4px;gap:0;border-radius:4px}
 .disclosure[aria-expanded=true] svg{transform:rotate(90deg)}
 #outline:empty::before{content:"No sections in this file";display:block;font-size:12px;color:var(--subtle);padding:6px 10px}
-#addSlot #addFile{display:none}
-@container treebar (max-width:205px){
-#addSlot button:not(#addFile){display:none}
-#addSlot #addFile{display:flex}
-}
 @media(max-height:420px){
 #projectMenu{max-height:calc(100dvh - 140px)}
 .actionDialog .dialogTop{position:sticky;top:0;background:var(--panel);z-index:1}
