@@ -97,7 +97,7 @@ The ⋮ menu edits or deletes a message. Deleting the first message deletes
 the whole thread after confirmation. **Overview** lists the open threads of
 every file. Select a file and line there to jump to the quote. The inbox
 button in the panel header lists resolved threads, where you can reopen or
-delete them. Select the speech bubble in the left rail to open or close the
+delete them. Select the review icon in the left rail to open or close the
 panel. When the panel is closed, small markers beside commented lines open
 it again. Threads anchor to the quoted text and line number, so a thread
 whose quote was removed appears only in **Overview**.
@@ -147,13 +147,13 @@ remains visible after a failed or cancelled build. During compilation, click
 The next compile forces a fresh LaTeX pass. Use the page and zoom controls to
 navigate, or download the PDF. Share saves a copy of the PDF or current source.
 
-To find a source line in the PDF, click the **Ln / Col** readout in the
-breadcrumb row above the
-editor, choose **View → Show in PDF**, or press Ctrl+Alt+J (⌘+Option+J on
+To find a source line in the PDF, select the right arrow between the editor and
+the preview, choose **View → Show in PDF**, or press Ctrl+Alt+J (⌘+Option+J on
 macOS). A green marker briefly highlights the corresponding location.
-Double-click text in the PDF to open the nearest source line, including
-lines in included files. These jumps use the `synctex` command on PATH.
-Compile after editing and close **Compare** before jumping.
+The left arrow opens the source of the first line of text in view. Double-click
+text in the PDF to open the nearest source line, including lines in included
+files. These jumps use the `synctex` command on PATH.
+Compile after editing and close the comparison before jumping.
 
 Use Ctrl+K or ⌘K to jump to a file, section, label or bibliography key.
 Use the arrows beside line numbers to fold LaTeX sections and environments.
@@ -163,25 +163,28 @@ bracket pairing. Pairing starts off.
 The editor shows a breadcrumb path above the source. Choose **View → Show
 editor tabs** to show a tab for each open file. Use the × button or
 middle-click to close a tab. Save changes before closing. Reopening a tab in
-the same session retains its undo history. The last tab stays open. Select
-**Live** to save and compile
+the same session retains its undo history. The last tab stays open. Turn on
+**Auto compile** in the menu beside **Recompile** to save and compile
 after a typing pause (1.2 seconds by default). The settings gear opens
 project preferences for editing, builds and preview. Changes persist in
 `.texium/editor.json`. Open the project title menu and choose **Project info**
 for file and runtime details. The arrow beside **Recompile** opens automatic
-compilation, compiler settings and the compilation report.
+compilation, the compile mode and error handling. Stripes on **Recompile** mean
+that the PDF does not include your latest edits.
+
+The file tree shows a ⋮ menu on the selected item. You can also right-click an
+item to rename, move or delete it. Formatting buttons that do not fit move into
+the **…** button at the end of the toolbar.
 
 **Settings → Compiler** selects the **Main document** from the `.tex` files
 at the project root. Builds, word counts and conversions use it. The project
 must still contain `main.tex`. **Compile mode → Fast (draft)** passes the
 `draft` option to `graphicx`, so LaTeX draws boxes in place of images. Turn
 off **Stop on first error** to see the PDF that LaTeX produces despite
-errors. The status then reads **PDF has errors** and the PDF may be
-incomplete. The arrow beside **Recompile** also offers **Recompile from
-scratch**, **Clear cached files** and **Other logs and files**. The last
-option downloads a log, auxiliary file or PDF from `.texium/build`. Clearing
-removes that folder for all engines and is refused during a build. The
-logs pane has the same output and clear buttons.
+errors. The PDF may then be incomplete. The arrow beside **Recompile** also offers **Recompile from
+scratch**. The logs pane has **Clear cached files** and **Other logs and
+files**, which downloads a log, auxiliary file or PDF from `.texium/build`. Clearing
+removes that folder for all engines and is refused during a build.
 
 Compiler errors that name a project file and line appear as red markers in
 the editor gutter until the next build. **Code check** marks unclosed or
@@ -234,7 +237,7 @@ Reload to refresh indexed files changed outside the editor.
 Use Ctrl+F or ⌘F for the active file, or add Shift to search all indexed
 sources. The sidebar lists up to 500 matches, including unsaved edits.
 Replace one match or use **All in file** for every match in the active file.
-Live saves replacements automatically when enabled.
+Auto compile saves replacements automatically when enabled.
 
 Select the logs button beside **Recompile** to replace the preview with the
 logs pane. A red badge counts errors and an orange badge counts warnings. A
@@ -242,14 +245,13 @@ failed build opens the pane and the next successful build closes it again.
 Use **All logs**, **Errors**, **Warnings** and **Info** to filter entries,
 and **Raw logs** to read the full log of the latest build. Download the log (up to 2 MiB) with the download button.
 When LaTeX reports a project file and line number, select the file link on
-the entry to jump there. The chip in the lower corner of the preview shows
-the build status. Select it to open the logs.
+the entry to jump there.
 
 Open **File → Version history** or click the clock in the header to review
 the project history. The list on the right shows the saves of every file,
 newest first. The file tree on the left marks the file that the selected
 version edited. Select another file to see it as it was at that moment, or
-use the file menu on a small screen. Each changed save, including a Live save, keeps the previous
+use the file menu on a small screen. Each changed save, including an automatic save, keeps the previous
 source in `.texium/history`. The last 30 versions per project-relative path
 survive server restarts. Renaming a source leaves its history at the old path.
 History stays on disk after deletion and is visible again if you reuse the path.
@@ -262,10 +264,11 @@ recorded save. Use the ⋮ menu on an entry to label, download or restore that
 version, and **Labels** to list labelled versions. Labels follow the same
 30-version retention limit. Save unsaved edits before choosing **Restore
 this version**. Restoration is one undoable edit. Save to keep the change on
-disk. Live compilation saves automatically. Select **Back to editor** or press
+disk. Auto compile saves automatically. Select **Back to editor** or press
 Escape to return.
 
-After two successful builds, select **Compare** to review the previous and
+After two successful builds, open the menu beside **Recompile** and select
+**Compare with previous PDF** to review the previous and
 current PDFs. The overlay shows removed ink in rose and added ink in teal.
 Use Before and After to read overlapping text. The changed-pages button
 cycles through pages with visible differences at the comparison resolution.
@@ -302,7 +305,7 @@ math with opening and closing delimiters on separate lines. Unsupported
 expressions stay visible as source. Use **Recompile** to check the PDF
 with your project's TeX packages and macros.
 
-Use **Format** or the toolbar’s **…** menu to turn selected lines into a
+Use **Format** or the toolbar’s list button to turn selected lines into a
 bulleted or numbered list. Reapply the same list style to the selected
 environment to unwrap it. **Insert → Table** opens a grid for up to 20 rows
 and 10 columns. Enter plain text in each cell and use Tab to move between
