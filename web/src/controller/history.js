@@ -1,6 +1,6 @@
 import {editor, files, request, state} from "./context.js";
+import {actions} from "./actions.js";
 import {openFile} from "./documents.js";
-import {actions} from "./editor.js";
 
 export function historyData() {
     const index = state.active, file = files.get(index);

@@ -2,8 +2,9 @@ import {GlobalWorkerOptions} from "../../vendor/pdf.min.mjs";
 import {changes, highlight} from "./compare.js";
 import {$, editor, main, request, state} from "./context.js";
 import {goTo} from "./documents.js";
-import {layout, popup} from "./editor.js";
+import {layout} from "./layout.js";
 import {message, report, status} from "./notify.js";
+import {popup} from "./popup.js";
 import pdfWorker from "../../vendor/pdf.worker.min.mjs?url";
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
