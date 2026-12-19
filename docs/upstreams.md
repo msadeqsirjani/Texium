@@ -11,7 +11,9 @@ It uses Axum and Tokio (MIT) for HTTP and asynchronous
 execution. It uses getrandom (MIT OR Apache-2.0) for session keys and
 reuses sha2 and tempfile for revision checks and staged writes. The CLI embeds PDF.js 4.10.38 and
 selected Material Symbols Rounded icons (Apache-2.0) from `@material-symbols/svg-400`. Their licenses
-are in `crates/texium/src/web/vendor/`. `web/material.mjs` extracts the icons listed in `web/icons.json`.
+are in `crates/texium/src/web/vendor/`. `web/scripts/material.mjs` builds the icons listed in `web/icons.json` from glyphs
+that `web/scripts/symbols.py` extracts from the Material Symbols Rounded variable font. The project
+dashboard also uses selected Phosphor icons (MIT) from `@phosphor-icons/core`.
 The dashboard also embeds React, React DOM, Scheduler, jsdiff
 and CodeMirror 6 with the stex stream parser and Lezer highlighting.
 The editor bundles the CodeMirror lint and search packages and the Replit

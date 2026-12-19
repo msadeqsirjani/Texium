@@ -571,6 +571,14 @@ Cargo embeds the production build from `crates/texium/src/web/dist`, so a
 normal Rust build and the running editor work without Node.js. A build script
 turns that folder into a fixed list of served files.
 
+The front end is organised by feature under `web/src`: `ui` for shared
+dialogs, menus and icons, `dashboard` for the project list, `editor` for the
+CodeMirror source editor, code check and tracked changes, `files`, `history`
+and `review` for their panels, `controller` for the modules that wire the
+editor page, and `styles` for one stylesheet per area. Browser tests live in
+`web/tests`, and build scripts in `web/scripts`. On the Rust side,
+`crates/texium/src/web` keeps one module per API area.
+
 For front-end work, run the dev server. It starts `texium serve` in the given
 project folder, then a Vite server on `http://127.0.0.1:5173` that forwards
 `/api` requests to it. Open the printed URL. Style sheets and React components
