@@ -19,7 +19,9 @@ function outline() {
             if (innerWidth <= 840) main.classList.add("closed");
         });
         node.dataset.line = String(n);
-        node.style.paddingLeft = 20 + 12 * (match[1].match(/sub/g) || []).length + "px";
+        const depth = match[1] === "chapter" ? 0 : 1 + (match[1].match(/sub/g) || []).length;
+        node.dataset.depth = String(depth);
+        node.style.paddingLeft = 24 * Math.max(1, depth) + "px";
     }
 }
 function cursor() {
@@ -28,14 +30,20 @@ function cursor() {
     $("styleLabel").textContent = heading ? heading[1][0].toUpperCase()+heading[1].slice(1) : "Normal text";
     if(state.project){
         const headings=all("button", $("outline")).filter(b=>Number(b.dataset.line)<=line);
-        const section=headings.at(-1)?.textContent;
-        // Hosted editors separate breadcrumb parts with a chevron icon.
-        $("crumbSection").replaceChildren(...(section?[icon("crumb-chevron"),document.createTextNode(section)]:[]));
+        // Show the current heading below its parents, each after a chevron.
+        const sections:string[]=[];
+        let depth=Infinity;
+        for(const heading of headings.reverse()){
+            if(Number(heading.dataset.depth)>=depth)continue;
+            depth=Number(heading.dataset.depth);
+            sections.unshift(heading.textContent!);
+        }
+        $("crumbSection").replaceChildren(...sections.flatMap(name=>[icon("crumb-chevron"),document.createTextNode(name)]));
     }
     $("cursor").textContent = "Ln " + (line+1) + "   Col " + (ch+1);
     const from=editor.getCursor("from"),to=editor.getCursor("to");
     const groups=from.line===to.line?formattedGroups(editor.getLine(from.line)):[];
-    for(const [action,command] of [["bold","textbf"],["italic","textit"],["underline","underline"]]){
+    for(const [action,command] of [["bold","textbf"],["italic","textit"]]){
         const pressed=groups.some(g=>g.command===command && g.from<=from.ch && to.ch<=g.to);
         document.querySelector('.tools [data-action="'+action+'"]')!.setAttribute("aria-pressed",String(pressed));
     }
@@ -73,7 +81,10 @@ export async function openFile(index: number) {
     state.active = index;
     editor.open(file.doc);
     markReviews();
-    $("filename").textContent = state.project.files[index];
+    const path = state.project.files[index].split("/");
+    $("filename").textContent = path.pop()!;
+    $("filename").title = state.project.files[index];
+    $("crumbFolders").replaceChildren(...path.flatMap(name=>[document.createTextNode(name),icon("crumb-chevron")]));
     all("#tree button[data-index]").forEach(b => b.classList.toggle("selected", Number(b.dataset.index) === index));
     if (innerWidth <= 840) main.classList.add("closed");
     outline();

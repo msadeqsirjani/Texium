@@ -41,19 +41,17 @@ main:not(.closed) .rail button:first-child::after{opacity:1}
 .rail button:nth-last-child(2){margin-top:auto}
 .bar{height:40px;flex:none;padding:0 8px;white-space:nowrap;font-size:14px}
 .bar strong{margin-right:auto}
-#tree,#outline{flex:1;overflow:auto;padding:2px 9px}
-#tree button,#outline button,summary{display:flex;align-items:center;justify-content:start;width:100%;height:28px;cursor:pointer;white-space:nowrap;overflow:hidden;gap:6px;padding:0 6px}
+#tree,#outline{flex:1;overflow:hidden auto;padding:4px 8px}
+#tree button,#outline button,summary{display:flex;align-items:center;justify-content:start;width:100%;height:28px;cursor:pointer;white-space:nowrap;overflow:hidden;gap:4px;padding:0 4px}
 summary::-webkit-details-marker{display:none}
-summary>svg:first-child{width:16px;height:16px}
-details[open]>summary>svg:first-child{transform:rotate(90deg)}
 details{margin-bottom:2px}
-#tree details>details,#tree details>.fileRow{margin-left:12px}
 .fileRow{display:flex;align-items:center}
+.fileRow:hover{background:var(--hover)}
 #tree :is(button,summary) span{overflow:hidden;text-overflow:ellipsis}
-#tree .fileMore{margin-left:auto;justify-content:center;width:25px;height:25px;flex:none;padding:0;color:var(--muted)}
+#tree .fileMore{margin-left:auto;justify-content:center;width:28px;height:28px;flex:none;padding:0;color:inherit}
 #tree summary{padding-right:0}
 #tree .fileRow>button:first-child{min-width:0}
-#tree .fileMore:hover{color:var(--accent);background:var(--accent-soft)}
+#tree .fileMore:hover{background:none}
 #fileDialog{border:0;border-radius:14px;padding:24px}
 #fileDialog::backdrop{background:#0d183965}
 #fileForm{float:none}
@@ -65,19 +63,29 @@ details{margin-bottom:2px}
 #fileSubmit{background:var(--accent);color:white}
 #fileSubmit.danger{background:var(--danger)}
 #fileError{color:var(--danger);overflow-wrap:anywhere}
-#tree .selected{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+/* Only the selected item is filled and shows its menu button, as in Overleaf. */
+#tree .fileDrop:not(.hasPicked) .fileRow:has(>.selected),#tree .picked{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+#tree :is(.fileRow,summary):not(:focus-within):not(.picked):not(:has(>.selected)) .fileMore,#tree .hasPicked :is(.fileRow,summary):not(.picked):not(:focus-within) .fileMore{display:none}
+#tree .fileRow>button:hover{background:none}
+#tree .folderList{margin-left:14px;padding-left:10px;border-left:1px solid color-mix(in srgb,var(--border) 60%,transparent)}
+#tree :is(.fileRow,summary){border-radius:4px;margin-bottom:4px}
+details[open]>summary>.folderClosed,details:not([open])>summary>.folderOpened{display:none}
 #outlineBar{border-top:1px solid var(--line)}
-#outline button{padding-left:24px}
 .split{position:relative;background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat var(--panel);cursor:col-resize;touch-action:none}
 .split:hover{background:var(--accent-line)}
-.split button{position:absolute;top:calc(50% - 20px);width:100%;padding:0;height:40px;border-radius:2px;color:var(--muted);background:var(--line)}
-.split button:hover{background:var(--accent);color:white}
-.closed #sideSplit button,.solo #divider button{transform:rotate(180deg)}
+.split .toggler{position:absolute;top:calc(50% - 25px);left:50%;width:7px;margin-left:-3.5px;padding:0;height:50px;border-radius:0;color:white;background:#afb5c0}
+:root[data-dark=true] .split .toggler{background:#495365}
+.split .toggler:hover{background:var(--accent);color:white}
+/* Jump between the source and the matching place in the PDF. */
+.syncControls{position:absolute;z-index:12;top:130px;left:50%;transform:translateX(-50%);border:1px solid var(--line);border-radius:999px;background:var(--panel)}
+.syncControls button{width:24px;height:24px;padding:0;border-radius:50%}
+.syncControls button:hover{background:var(--line)}
+main:is(.solo,.pdfOnly,.focusMode) .syncControls{display:none}
+.closed #sideSplit .toggler,.solo #divider .toggler{transform:rotate(180deg)}
 .tools,.pdfbar{overflow-x:auto;scrollbar-width:none}
 .tools{border-bottom:1px solid var(--line)}
 .tools button,.pdfbar button{flex:none}
 #editor{container:source / inline-size}
-.tools>button:last-child{margin-left:auto}
 .toggle{background:var(--hover);border-radius:7px;font-weight:500}
 .toggle button{padding:0 9px;border-radius:6px;height:27px}
 :where(main) i{flex:none;border-left:1px solid var(--line);height:20px;margin:0 5px}
@@ -102,13 +110,18 @@ label{justify-content:space-between;margin:12px 0}
 header{height:40px;background:var(--panel);color:var(--ink);padding:0 8px;gap:6px;border-bottom:1px solid var(--line);position:relative}
 header button:hover{background:var(--hover)}
 .logo{font-size:19px;font-weight:700;letter-spacing:-.8px}
-.logo svg{stroke:none;width:26px;height:26px}
+.logo{width:32px;height:32px;padding:0;border-radius:50%}
+.logo svg{stroke:none;width:24px;height:24px}
+.logo:not(:hover)>.msi-home,.logo:hover>.logoMark{display:none}
+/* Read by assistive technology only. */
+.srOnly{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.caret{border:.3em solid transparent;border-top-color:currentColor;border-bottom:0}
 #title{position:absolute;left:50%;transform:translateX(-50%);max-width:24vw;overflow:hidden;font-weight:550}
 #projectName{overflow:hidden;text-overflow:ellipsis}
-:is(#title,.style,#zoom,.primary) .msi-keyboard_arrow_down{width:20px;height:20px;align-self:center}
+:is(#title,.style,.primary) .msi-keyboard_arrow_down{width:20px;height:20px;align-self:center}
 #title .msi-keyboard_arrow_down{color:currentColor}
 [aria-expanded=true] .msi-keyboard_arrow_down{transform:rotate(180deg)}
-.split button svg{width:11px;height:13px}
+.split .toggler svg{width:14px;height:14px}
 .dialogTop{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .dialogTop h2{margin:0}
 .dialogClose{margin-left:auto;flex:none;width:30px;height:30px;padding:0;color:var(--muted)}
@@ -120,22 +133,20 @@ header button:hover{background:var(--hover)}
 #shortcuts kbd{display:inline-block;white-space:nowrap}
 #runs{min-width:0;max-width:55%}
 #menus button{color:inherit;padding:0 9px}
-#quick{margin-left:auto;width:30px;padding:0}
-#quick span,#quick kbd{display:none}
 kbd{margin-left:auto;font:11px system-ui;border:1px solid var(--muted);border-radius:4px;padding:1px 5px}
 .right{margin-left:auto;gap:3px}
-header .right{margin-left:0;gap:5px}
-header .right button:last-child{background:var(--accent);color:white;border-radius:16px;padding:0 14px;margin-left:5px}
+header .right{gap:8px}
+header .right button:not([data-action=share]){width:28px;padding:0;border-radius:50%}
+header .right button:last-child{background:var(--accent);color:white;border-radius:16px;padding:0 14px}
 aside,.rail,#tabs{background:var(--panel)}.tools{background:var(--surface)}
 aside .bar{padding-left:16px}
 aside .bar strong{font-weight:600}
 aside .bar button{width:25px}
 #tree svg,aside .bar svg{width:20px;height:20px}
-#tree summary>svg:first-child{width:16px;height:16px}
 #tree button[data-dirty=true]::after,#tabs button[data-dirty=true]::after{content:"";background:var(--accent);width:7px;height:7px;border-radius:50%;margin-left:auto}
 #tree{flex:1.4}
-#outline button{border-left:1px solid var(--border);margin-left:6px;border-radius:0;height:30px}
-#outline button.current{border-left:2px solid var(--accent);color:var(--accent);font-weight:600}
+#outline button{display:block;text-align:left;text-overflow:ellipsis;margin-bottom:4px}
+#outline button.current{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
 #tabs{display:flex;background:var(--panel);overflow:auto;min-height:30px;scrollbar-width:none;border-bottom:1px solid var(--line)}
 #tabs button{border-right:1px solid var(--line);height:100%;padding:0 15px;gap:8px;border-radius:0;color:var(--muted)}
 #tabs button.active{background:var(--panel);color:var(--ink);font-weight:500}
@@ -147,20 +158,15 @@ aside .bar button{width:25px}
 .pdfbar .right{font-variant-numeric:tabular-nums}
 #page{height:26px;border-color:var(--border)}
 #pages{margin-inline:3px 2px;color:var(--muted)}
-#zoom{gap:5px}
+#zoom{gap:4px}
 .primary{background:var(--accent);color:white;font-weight:600;border-radius:16px 0 0 16px;padding:0 13px;height:26px}
 .primary:enabled:hover{background:var(--accent-ink)}
 .group .primary+button{width:28px;padding-inline:0}
 .group button+button{border-radius:0 16px 16px 0;padding:0 5px;border-left:1px solid var(--accent-line)}
 button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
-#live[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
 .status,#review{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);padding:0 14px;font-size:12px;min-height:31px;color:var(--muted)}
 .status span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-#duration,#state,#changes{margin-left:auto}
-#result::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;background:var(--subtle);border-radius:50%}
-#result[data-kind=ok]::before{background:var(--accent)}
-#result[data-kind=error]::before{background:var(--danger)}
-#result[data-kind=pending]::before{background:var(--subtle)}
+#changes{margin-left:auto}
 #review{background:var(--panel);flex-wrap:wrap;gap:8px;padding-block:4px}
 #review b{padding:3px 6px;border-radius:4px;background:var(--danger-soft);color:var(--danger)}
 #review b+b{background:var(--accent-soft);color:var(--accent-ink)}
@@ -183,7 +189,6 @@ button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
 .pdfbar i{margin-inline:3px}
 }
 @container preview (max-width:560px){
-#live,#compare{font-size:0;gap:0}
 .pdfbar :is(button:not(.primary),a){padding-inline:4px}
 }
 #review.single b{display:none}
@@ -196,13 +201,8 @@ button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink)}
 .pdfbar .right{flex-basis:100%;justify-content:center;margin:0}
 .pdfbar [data-action=logs]{display:flex}
 }
-@container source (max-width:435px){
-.tools .style,.tools .style+i{display:none}
-}
 @container source (max-width:325px){
 .tools{padding-inline:4px}
-.tools>button{padding-inline:4px}
-.tools i{margin-inline:2px}
 .tools .toggle button{padding-inline:6px}
 }
 @media(max-width:1100px){#menus button:nth-child(n+4){display:none}}
@@ -215,9 +215,8 @@ main.solo #viewer{display:none}
 aside{position:fixed;top:40px;left:38px;bottom:0;width:230px;z-index:12;box-shadow:3px 0 8px #0002}
 .closed aside{display:none}
 header{gap:4px;padding:0 5px}
-#quick{width:auto}
 [data-action=mobileMenu]{display:flex}
-@media(max-width:460px){#quick span{display:none}#quick{padding:0 7px}.logo{font-size:16px;gap:2px}}
+@media(max-width:460px){.logo{font-size:16px;gap:2px}}
 kbd{display:none}
 #title{max-width:25vw;padding-left:8px}
 #tabs{min-height:32px}
@@ -225,7 +224,7 @@ kbd{display:none}
 }
 
 #styleLabel{max-width:92px;overflow:hidden;text-overflow:ellipsis}
-.tools .style{gap:2px;padding-inline:4px}
+
 #tree summary{gap:4px}
 #fileForm .dialogClose{width:30px;padding:0;height:30px}
 #matches button small{overflow:hidden;text-overflow:ellipsis}

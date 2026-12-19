@@ -4,43 +4,43 @@ import {review} from "../review/review";
 import {showHistory} from "../history/history";
 import {editor, files, request, state} from "./context";
 import {$, main} from "./dom";
-import {clearCache, outputFiles, recompileFresh, run} from "./build";
+import {recompileFresh, run, stopBuild} from "./build";
 import {goTo} from "./documents";
-import {formatList, insertBlock, insertKey, wrap} from "./formatting";
+import {fromComputer, fromProject, fromUrl} from "./figures";
+import {formatList, insertBlock, insertKey, insertLink, insertSymbol, wrap} from "./formatting";
 import {historyData} from "./history";
 import {layoutMenu} from "./layout";
 import {downloads, headerMenus, menuNames, paragraphItems} from "./menus";
 import {report} from "./notify";
-import {showPDF} from "./pdf";
-import {branch, invoke, item, popup, section} from "./popup";
+import {compare, showPDF, showVisibleSource} from "./pdf";
+import {branch, item, popup, section, toggle} from "./popup";
 import {copyProject, exportProject, prepareSubmission, projects, renameProject, saved} from "./project";
 import {reviewComments} from "./reviews";
 
-if (!/Mac|iPhone|iPad/.test(navigator.platform)) $("quick").querySelector("kbd")!.textContent = "Ctrl K";
-$("quick").onclick = () => {
-    if(state.project) dialogs.current!.jump({
-        files:[...state.project.files],
-        symbols:index=>state.suggestions.symbols(index),
-        open:(index,line)=>goTo(index,line).catch(report)
-    });
-};
 export const actions = {
     projects,
+    jump: () => {
+        if(state.project) dialogs.current!.jump({
+            files:[...state.project.files],
+            symbols:index=>state.suggestions.symbols(index),
+            open:(index,line)=>goTo(index,line).catch(report)
+        });
+    },
     files: () => {
         if (review.isOpen) { review.setOpen(false); main.classList.remove("closed"); return; }
         main.classList.contains("searching") ? state.finder.close() : main.classList.toggle("closed");
     },
     locate: () => showPDF().catch(report),
+    locateSource: () => showVisibleSource().catch(report),
     layout: () => main.classList.toggle("solo"),
-    outline: () => { review.setOpen(false); state.finder.close(); main.classList.remove("closed");
-        if ($("outline").hidden) $("toggleOutline").click();
-        requestAnimationFrame(()=>($("outline").querySelector<HTMLElement>("button") || $("toggleOutline")).focus()); },
     search: () => state.finder.show(false),
     projectSearch: () => { review.setOpen(false); state.finder.show(true); },
     save: () => run(false), compile: () => run(true),
     undo: () => editor.undo(), redo: () => editor.redo(),
     bold: () => wrap("textbf"), italic: () => wrap("textit"),underline:()=>wrap("underline"),
     bullets:()=>formatList("itemize"),numbered:()=>formatList("enumerate"),
+    link:insertLink,comment:reviewComments,symbol:insertSymbol,
+    citation:()=>insertKey("Citation","cite"),crossReference:()=>insertKey("Label","ref"),
     table:()=>insertBlock("table"),figure:()=>insertBlock("figure"),equation:()=>editEquation(editor.view),
     export: () => {
         const link = document.createElement("a");
@@ -69,20 +69,28 @@ export const actions = {
         section(),item("Make a copy",copyProject),item("Rename",renameProject),section(),item("Project info",actions.project),
         item("Project settings",actions.settings),item("Version history",actions.history),item("Export a copy",actions.share),item("All projects",actions.projects)]),
     layoutMenu:(node:HTMLElement)=>popup(node,layoutMenu()),
-    compiler:(node:HTMLElement):void=>popup(node,{
-        [state.live?"Turn off automatic compilation":"Turn on automatic compilation"]:()=>$("live").click(),
-        "Recompile from scratch":()=>invoke(recompileFresh),"Clear cached files":()=>invoke(clearCache),
-        "Other logs and files":()=>invoke(outputFiles),
-        "Compiler settings":()=>state.panels.show("compiler"),"Compilation details":actions.logs
-    }),
+    compiler:(node:HTMLElement):void=>{
+        const option=(label:string,id:"automatic"|"compileMode"|"stopOnError",value:string|boolean)=>
+            ({...toggle(label,state.panels.setting(id)===value,()=>state.panels.set(id,value),true),trailing:true});
+        popup(node,[section("Auto compile"),option("On","automatic",true),option("Off","automatic",false),
+            section("Compile mode"),option("Normal","compileMode","normal"),option("Fast [draft]","compileMode","draft"),
+            section("Compile error handling"),option("Stop on first error","stopOnError",true),
+            option("Try to compile despite errors","stopOnError",false),
+            section(),item("Stop compilation",stopBuild,null,!state.running),
+            item("Recompile from scratch",recompileFresh,null,state.busy),
+            section(),item("Compare with previous PDF",compare,null,!state.previous||state.busy)]);
+    },
     mobileMenu:(node:HTMLElement):void=>{
         const groups=headerMenus();
         popup(node,[...menuNames.map(name=>branch(name,groups[name])),section(),item("Version history",actions.history),
             item("Comments",reviewComments),item("Share",actions.share),item("Export",actions.share),item("Show in PDF",actions.locate),item("Project settings",actions.settings)]);
     },
-    insert:(node:HTMLElement):void=>popup(node,{Table:actions.table,Figure:actions.figure,Equation:actions.equation,
-        Section:()=>wrap("section"),Subsection:()=>wrap("subsection"),Citation:()=>insertKey("Citation","cite"),
-        Reference:()=>insertKey("Label","ref"),Bold:actions.bold,Italic:actions.italic,Underline:actions.underline,
-        Monospace:()=>wrap("texttt"),"Bulleted list":actions.bullets,"Numbered list":actions.numbered}),
+    math:(node:HTMLElement)=>popup(node,[{...item("Inline",()=>editEquation(editor.view,false)),icon:"inline"},
+        {...item("Display",()=>editEquation(editor.view,true)),icon:"display"}]),
+    figureMenu:(node:HTMLElement)=>popup(node,[{...item("Upload from computer",fromComputer),icon:"upload"},
+        {...item("From project files",actions.figure),icon:"inbox"},
+        {...item("From another project",fromProject),icon:"folder"},{...item("From URL",fromUrl),icon:"web"}]),
+    listMenu:(node:HTMLElement)=>popup(node,[{...item("Bulleted list",actions.bullets),icon:"bullets"},
+        {...item("Numbered list",actions.numbered),icon:"numbers"}]),
     style:(node:HTMLElement)=>popup(node,paragraphItems())
 };

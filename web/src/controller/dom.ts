@@ -1,6 +1,6 @@
 // Elements of the static page layout that the controller reads as more than an HTMLElement.
 type Elements = {
-    compile: HTMLButtonElement; compare: HTMLButtonElement; changes: HTMLButtonElement; save: HTMLButtonElement; saveLog: HTMLButtonElement;
+    compile: HTMLButtonElement; changes: HTMLButtonElement; saveLog: HTMLButtonElement;
     back: HTMLButtonElement; forward: HTMLButtonElement; replaceOne: HTMLButtonElement; replaceAll: HTMLButtonElement;
     page: HTMLInputElement; term: HTMLInputElement; replacement: HTMLInputElement;
     automatic: HTMLInputElement; autoSuggest: HTMLInputElement; onOpen: HTMLInputElement; showErrors: HTMLInputElement;

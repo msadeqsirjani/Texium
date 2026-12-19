@@ -1,5 +1,4 @@
 import {renderMenu, type MenuItem} from "../ui/menus";
-import {state} from "./context";
 import {$, children, main} from "./dom";
 import {layout} from "./layout";
 import {report} from "./notify";
@@ -30,12 +29,9 @@ function switchMenu(delta:number){
 export function popup(anchor:HTMLElement,options:MenuItem[]|Record<string,Run>,last=false){
     if(trigger===anchor)return hidePopup(true);
     hidePopup();
-    const current=anchor.classList.contains("style")?$("styleLabel").textContent:
-        anchor.id==="zoom"?(state.zoom?Math.round(state.zoom*75)+"%":state.fitPage?"Fit page":"Fit width"):null;
     const header=Array.isArray(options)&&!!anchor.closest("header");
     const showEditor=anchor.parentElement===$("menus")&&["Edit","Insert","Format"].includes(anchor.textContent!);
-    const entries=Array.isArray(options)?options:Object.entries(options).map(([name,run])=>
-        current?toggle(name,name===current,run,true):item(name,run));
+    const entries=Array.isArray(options)?options:Object.entries(options).map(([name,run])=>item(name,run));
     function prepare(items:MenuItem[]):MenuItem[]{
         return items.map(({run,...entry})=>entry.children?{...entry,children:prepare(entry.children)}:
             run?{...entry,run:()=>{

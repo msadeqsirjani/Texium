@@ -10,14 +10,17 @@ import {goTo, openFile, tree} from "./documents";
 import {updateView} from "./layout";
 import {report, result} from "./notify";
 import {attachReview, refreshReviews} from "./reviews";
+import {attachToolbar} from "./toolbar";
 import {responseOf} from "./types";
 import "./keyboard";
 
-for(const node of document.querySelectorAll('[data-action="style"],[data-action="insert"],[data-action="mobileMenu"],#zoom')){
+for(const node of document.querySelectorAll('[data-action="style"],[data-action="math"],[data-action="figureMenu"],[data-action="listMenu"],[data-action="mobileMenu"],#zoom')){
     node.setAttribute("aria-haspopup","menu");
     node.setAttribute("aria-expanded","false");
 }
-for (const node of all("[data-action]")) node.onclick = () => actions[node.dataset.action as keyof typeof actions](node);
+const runAction = (node: HTMLElement) => actions[node.dataset.action as keyof typeof actions](node);
+for (const node of all("[data-action]")) node.onclick = () => runAction(node);
+attachToolbar(runAction);
 $("compile").onclick = () => state.running ? stopBuild() : actions.compile();
 try {
     state.project = await (await request("project")).json();

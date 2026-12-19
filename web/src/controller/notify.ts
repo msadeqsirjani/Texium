@@ -38,8 +38,7 @@ export function status() {
         node.dataset.dirty = String(!!file && !file.doc.isClean(file.generation));
     }
     $("state").textContent = dirty() ? "Unsaved changes" : "Saved";
-    $("save").disabled = state.busy || !dirty();
-    $("compare").disabled = !state.previous || (state.busy && !state.comparing);
+    $("state").classList.toggle("srOnly", !dirty());
     $("compile").disabled = state.running ? state.running.stopping : state.busy || !files.has(0);
     $("compile").textContent = state.running ? (state.running.stopping ? "Stopping…" : "Stop") : state.busy ? "Working…" : "Recompile";
 }

@@ -16,7 +16,7 @@ function showThreads(threads:Thread[]){
     const badge=$("commentCount");
     badge.hidden=!openThreads.length;
     badge.textContent=String(openThreads.length);
-    badge.parentElement!.title=openThreads.length?"Review · "+openThreads.length+" open comment"+(openThreads.length===1?"":"s"):"Review";
+    badge.parentElement!.title=openThreads.length?"Review panel · "+openThreads.length+" open comment"+(openThreads.length===1?"":"s"):"Review panel";
     review.threads(threads);
 }
 export async function refreshReviews(){

@@ -1,7 +1,7 @@
 // Delegation covers icons created after startup, including file and project rows.
 const shortcuts:Record<string,string>={
     undo:"Z",redo:"Shift Z",bold:"B",italic:"I",save:"S",search:"F",
-    projectSearch:"Shift F",comments:"Alt M",quick:"K",locate:"Alt J"
+    projectSearch:"Shift F",comments:"Alt M",locate:"Alt J"
 };
 const modifier=/Mac|iPhone|iPad/.test(navigator.platform)?"⌘":"Ctrl";
 const tip=document.createElement("div");

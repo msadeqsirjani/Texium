@@ -49,7 +49,7 @@ export function headerMenus():Record<MenuName,MenuItem[]>{
             item("Cross-reference",()=>insertKey("Label","ref")),section(),item("Comment",reviewComments,"Mod+Alt+M"),item("LaTeX comment",insertComment)],
         View:[...layoutMenu(),section("Editor settings"),preference("Show breadcrumbs","breadcrumbs"),preference("Show editor tabs","tabs"),
             preference("Show equation preview","equations"),section(),item("Command palette",palette,"Mod+Shift+P"),
-            item("Jump to…",()=>$("quick").click(),"Mod+K"),item("Toggle files",actions.files),
+            item("Jump to…",actions.jump,"Mod+K"),item("Toggle files",actions.files),
             section("PDF preview"),item("Presentation mode",present,null,!state.pdf||!document.fullscreenEnabled),
             zoom,item("Show in PDF",actions.locate,"Mod+Alt+J",!state.pdf)],
         Format:[item("Bold",actions.bold,"Mod+B"),item("Italics",actions.italic,"Mod+I"),item("Underline",actions.underline),item("Monospace",()=>wrap("texttt")),
