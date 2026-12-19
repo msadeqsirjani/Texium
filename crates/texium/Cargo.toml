@@ -13,3 +13,4 @@ sha2 = "0.10"
 tempfile = "3"
 texium-core = { path = "../texium-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
