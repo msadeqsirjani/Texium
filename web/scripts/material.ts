@@ -59,8 +59,10 @@ writeFileSync("src/ui/icons.tsx", lines.join("\n") + "\n");
 const both = new Set(map.spriteBoth);
 const symbol = (id: string, name: string, outline: boolean) => `<symbol id="icon-${id}" viewBox="0 -960 960 960">` +
     paths(name, outline).map(d => `<path d="${d}"/>`).join("") + "</symbol>";
-const symbols = Object.entries(map.sprite).flatMap(([id, name]) =>
-    both.has(id) ? [symbol(id, name, false), symbol(id + "-outline", name, true)] : [symbol(id, name, false)]);
+const symbols = Object.entries(map.sprite).flatMap(([id, value]) => {
+    const [name, variant] = value.split("@");
+    return both.has(id) ? [symbol(id, name, false), symbol(id + "-outline", name, true)] : [symbol(id, name, variant === "outline")];
+});
 const page = "index.html";
 const html = readFileSync(page, "utf8");
 const start = html.indexOf('<svg style="display:none">');

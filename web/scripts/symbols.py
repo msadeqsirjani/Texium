@@ -1,7 +1,7 @@
-"""Extract Material Symbols Rounded glyphs as SVG paths at the settings hosted
-LaTeX editors use: FILL 1 (or 0 for outlined icons), wght 400, GRAD 0, opsz 20.
+"""Extract Material Symbols Rounded glyphs as SVG paths from the two static font
+slices Overleaf ships: FILL 1 and FILL 0, both at wght 400, GRAD 0, opsz 20.
 
-Usage: python3 symbols.py FONT.woff2 icons.json OUTPUT.json
+Usage: python3 symbols.py FILLED.woff2 UNFILLED.woff2 icons.json OUTPUT.json
 Requires fontTools and brotli. The output is committed, so builds need neither.
 """
 import json
@@ -10,7 +10,6 @@ import sys
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
 
 
 def ligatures(font):
@@ -42,16 +41,17 @@ def paths(font, wanted):
 
 
 def main():
-    source, mapping, output = sys.argv[1:4]
+    filled, unfilled, mapping, output = sys.argv[1:5]
     icons = json.load(open(mapping))
     values = [v for v in icons["components"].values() if not v.startswith("text:")]
-    names = {v.split("@")[0] for v in values if "@" not in v} | set(icons["sprite"].values())
-    outlined = {v.split("@")[0] for v in values if v.endswith("@outline")} | {icons["sprite"][s] for s in icons["spriteBoth"]}
+    values += icons["sprite"].values()
+    values += [icons["sprite"][name] + "@outline" for name in icons["spriteBoth"]]
+    names = {v for v in values if "@" not in v}
+    outlined = {v.split("@")[0] for v in values if v.endswith("@outline")}
     result = {}
-    for fill, wanted in ((1, names), (0, outlined)):
-        font = instantiateVariableFont(TTFont(source), {"FILL": fill, "wght": 400, "GRAD": 0, "opsz": 20})
-        for name, d in paths(font, wanted).items():
-            result.setdefault(name, {})["fill" if fill else "outline"] = d
+    for kind, source, wanted in (("fill", filled, names), ("outline", unfilled, outlined)):
+        for name, d in paths(TTFont(source), wanted).items():
+            result.setdefault(name, {})[kind] = d
     json.dump(result, open(output, "w"), indent=0, sort_keys=True)
 
 
