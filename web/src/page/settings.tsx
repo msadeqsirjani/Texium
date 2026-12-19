@@ -1,6 +1,6 @@
 import {useImperativeHandle,useRef,useState,type Ref} from "react";
 import {flushSync} from "react-dom";
-import {Brush,Code,Info,Keyboard,PictureAsPdf,Preview,type LucideIcon} from "../ui/icons";
+import {BrushOutline,CodeOutline,HelpOutline,InfoOutline,PdfOutline,PreviewOutline,type LucideIcon} from "../ui/icons";
 import {Close} from "../ui/dialog";
 import type {Overview,Panel} from "../ui/panels";
 import {ProjectInfo,Shortcuts} from "./project-info";
@@ -8,8 +8,8 @@ import {AppearancePane,CompilerPane,EditorPane,PreviewSettings} from "./settings
 
 export type SettingsHandle={open:(panel:Panel,describe:()=>Overview)=>void};
 const categories:[Panel,string,LucideIcon][]=[
-    ["writing","Editor",Code],["appearance","Appearance",Brush],["compiler","Compiler",PictureAsPdf],
-    ["preview","PDF preview",Preview],["overview","Project info",Info],["shortcuts","Shortcuts",Keyboard]
+    ["writing","Editor",CodeOutline],["appearance","Appearance",BrushOutline],["compiler","Compiler",PdfOutline],
+    ["preview","PDF preview",PreviewOutline],["overview","Project info",InfoOutline],["shortcuts","Shortcuts",HelpOutline]
 ];
 
 // Every pane stays mounted so the controller can read all settings at any time.
