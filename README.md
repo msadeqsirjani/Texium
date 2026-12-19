@@ -592,6 +592,10 @@ cargo build --locked
 npm run dev --prefix web -- /path/to/project
 ```
 
+All front-end code, tests and build scripts are strict TypeScript. Node.js 22.6
+or newer runs the scripts directly. `npm run check --prefix web` checks types
+without building.
+
 Before committing, rebuild the embedded bundle and run the checks. The browser
 tests require Chrome, TeX Live with `texcount` and `latexpand`, and Pandoc with
 `--sandbox` support.

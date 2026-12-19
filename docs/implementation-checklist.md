@@ -131,7 +131,7 @@ with `--install` to test a fresh network installation.
 - [x] Generate tables and figures from the editor. Exercise compilation with local TeX.
 - [x] Edit Texium-generated tables and figures in Visual Editor. Preview local images and first-page PDF figures, handle missing files and undo changes.
 - [x] Navigate the six editor menus and nested commands by pointer, keyboard and touch. Test document exports, TeXcount, layout changes, project copy, display name changes and figure imports.
-- [x] Exercise dialogs, toolbar alignment, and file operations with the browser suite in `web/tests.mjs`.
+- [x] Exercise dialogs, toolbar alignment, and file operations with the browser suite in `web/tests/tests.ts`.
 
 - [x] Start a private loopback session with `texium serve`. Require the session key for project APIs and reject foreign origins and unexpected hosts.
 - [x] Load and atomically save main.tex. Reject stale revisions, unsupported engines and oversized input. Exercise the HTTP API with `python3 tests/web.py --texium target/release/texium`.
@@ -169,7 +169,7 @@ line-aligned threads, replies, edits, resolution, an overview and resolved
 threads. Version history now shows each saved version with its additions and
 deletions highlighted. All five browser suites passed again.
 Icons now come from Material Symbols Rounded (filled, weight 400), generated
-by `web/material.mjs` from `web/icons.json`. All five browser suites passed.
+by `web/scripts/material.ts` from `web/icons.json`. All five browser suites passed.
 
 ### Web services and deployment
 
