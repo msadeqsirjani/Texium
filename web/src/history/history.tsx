@@ -1,7 +1,8 @@
 import {Select} from "../ui/select";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {ArrowLeft,EllipsisVertical,FileOutline,Folder,Tag,X} from "../ui/icons";
+import {ArrowLeft,Bookmark,Download,EllipsisVertical,FolderOpened,Undo2,X} from "../ui/icons";
+import {fileIcon} from "../files/icons";
 import {clock, day, longDate} from "./dates";
 import {Document, documentLines} from "./document";
 import {stateAt, versions, type Entry, type Version} from "./versions";
@@ -27,10 +28,10 @@ function FileTree({paths,file,edited,select}:{paths:string[];file:number;edited?
     return <div className="historyFileList">{rows.map(({path,folder})=>{
         const depth = path.split("/").length - 1, name = path.slice(path.lastIndexOf("/") + 1);
         const style = {paddingLeft: 8 + depth * 16};
-        if (folder) return <div className="historyFolder" key={"/" + path} style={style}><Folder/><span>{name}</span></div>;
-        const index = paths.indexOf(path);
+        if (folder) return <div className="historyFolder" key={"/" + path} style={style}><FolderOpened/><span>{name}</span></div>;
+        const index = paths.indexOf(path), Icon = fileIcon(path);
         return <button key={path} title={path} aria-current={index === file} style={style} onClick={()=>select(index)}>
-            <FileOutline/><span>{name}</span>{index === edited && <b className="historyBadge">edited</b>}
+            <Icon/><span>{name}</span>{index === edited && <b className="historyBadge">edited</b>}
         </button>;
     })}</div>;
 }
@@ -185,7 +186,7 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                         <div className="revision" data-selected={isSelected}>
                             <button className="revisionPick" aria-pressed={isSelected} disabled={busy} onClick={()=>choose(v)}>
                                 <span className="revisionTime">{versionName(v)}</span>
-                                {labels[v.key] && <span className="historyLabel"><Tag/>{labels[v.key]}</span>}
+                                {labels[v.key] && <span className="historyLabel"><Bookmark/>{labels[v.key]}</span>}
                                 <span className="revisionChange"><span>{v.time ? "Edited" : "Saved"}</span> {v.path}</span>
                                 <span className="revisionUser"><i/>You</span>
                             </button>
@@ -195,9 +196,9 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                                 <button title="More actions" aria-haspopup="menu" aria-expanded={menu===v.key}
                                     onClick={()=>{choose(v);setMenu(menu===v.key?undefined:v.key);}}><EllipsisVertical/></button>
                                 {menu===v.key && <div className="versionActions" role="menu">
-                                    {v.id !== undefined && <button role="menuitem" onClick={()=>{setMenu(undefined);setName(labels[v.key]??"");setLabelling(v);}}>Label this version</button>}
-                                    <button role="menuitem" disabled={!ready} onClick={()=>{setMenu(undefined);download();}}>Download this version</button>
-                                    <button role="menuitem" disabled={restoreDisabled} onClick={()=>{setMenu(undefined);void restore();}}>Restore this version</button>
+                                    {v.id !== undefined && <button role="menuitem" onClick={()=>{setMenu(undefined);setName(labels[v.key]??"");setLabelling(v);}}><Bookmark/>Label this version</button>}
+                                    <button role="menuitem" disabled={!ready} onClick={()=>{setMenu(undefined);download();}}><Download/>Download this version</button>
+                                    <button role="menuitem" disabled={restoreDisabled} onClick={()=>{setMenu(undefined);void restore();}}><Undo2/>Restore this version</button>
                                 </div>}
                             </div>
                         </div>

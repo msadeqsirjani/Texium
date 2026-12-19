@@ -1,7 +1,8 @@
 import {useState, useRef, useLayoutEffect} from "react";
 import {createPortal, flushSync} from "react-dom";
 import {createRoot, type Root} from "react-dom/client";
-import {BibOutline, CodeOutline, EllipsisVertical, FileOutline, FilePlus, FolderClosed, FolderOpened, FolderPlus, ImageOutline, TableOutline, Upload} from "../ui/icons";
+import {EllipsisVertical, FilePlus, FolderClosed, FolderOpened, FolderPlus, Upload} from "../ui/icons";
+import {fileIcon} from "./icons";
 import {Modal} from "../ui/dialog";
 
 type Project = {files:string[]; folders:string[]; assets:string[]};
@@ -17,13 +18,6 @@ type Props = {
     change:Change;
     report?:(error:unknown)=>void;
 };
-// Icons follow Overleaf's file tree, which picks them by extension.
-function fileIcon(path:string){
-    if(/\.(png|pdf|jpe?g|gif)$/i.test(path))return ImageOutline;
-    if(/\.(csv|xlsx?)$/i.test(path))return TableOutline;
-    if(/\.(py|r)$/i.test(path))return CodeOutline;
-    return /\.bib$/i.test(path)?BibOutline:FileOutline;
-}
 const dragType="application/x-texium-path";
 
 function FileDialog({operation,change,dismiss}:{operation:Operation;change:Props["change"];dismiss:()=>void}) {
