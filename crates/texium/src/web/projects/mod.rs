@@ -41,13 +41,36 @@ fn real_dir(path: &Path) -> bool {
 }
 
 // Keep recency local to each project. A read-only project is still usable.
+// The file holds the time in nanoseconds: file times on Linux tick only every
+// few milliseconds, so two projects opened together could otherwise tie.
 fn mark_opened(root: &Path) -> io::Result<()> {
     let dir = root.join(".texium");
     if !real_dir(&dir) {
         fs::create_dir(&dir)?;
     }
-    tempfile::NamedTempFile::new_in(&dir)?.persist(dir.join("last-opened"))?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let mut file = tempfile::NamedTempFile::new_in(&dir)?;
+    std::io::Write::write_all(&mut file, now.as_nanos().to_string().as_bytes())?;
+    file.persist(dir.join("last-opened"))?;
     Ok(())
+}
+
+/// When a project was last opened, from `mark_opened`, or the time of its file.
+fn opened_at(root: &Path) -> io::Result<SystemTime> {
+    let marker = root.join(".texium/last-opened");
+    let exact = read_source(&marker)
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .map(|nanos| UNIX_EPOCH + std::time::Duration::from_nanos(nanos));
+    match exact {
+        Some(time) => Ok(time),
+        None => Ok(fs::symlink_metadata(&marker)
+            .or_else(|_| fs::metadata(root.join(DEFAULT_SOURCE)))?
+            .modified()
+            .unwrap_or(UNIX_EPOCH)),
+    }
 }
 
 impl Library {
@@ -84,10 +107,7 @@ impl Library {
         } else {
             format!("{:x}", Sha256::digest(name.as_bytes()))
         };
-        let recent = fs::symlink_metadata(root.join(".texium/last-opened"))
-            .or_else(|_| fs::metadata(root.join(DEFAULT_SOURCE)))?
-            .modified()
-            .unwrap_or(UNIX_EPOCH);
+        let recent = opened_at(&root)?;
         self.0
             .lock()
             .map_err(|_| io::Error::other("Project list unavailable"))?
