@@ -5,13 +5,14 @@
   "type": "module",
   "scripts": {
     "build": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/material.ts && npm run check && vite build && node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/licenses.ts",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/header-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/dashboard-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/review-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/editor-options-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/autosave-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/explore-tests.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/header-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/dashboard-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/review-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/editor-options-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/autosave-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/explore-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/table-tests.ts",
     "test:review": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/review-tests.ts",
     "test:dashboard": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/dashboard-tests.ts",
     "test:header": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/header-tests.ts",
     "test:options": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/editor-options-tests.ts",
     "test:autosave": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/autosave-tests.ts",
     "test:explore": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/explore-tests.ts",
+    "test:table": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/table-tests.ts",
     "dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning dev.ts",
     "check": "tsc --noEmit && tsc -p tsconfig.node.json"
   },

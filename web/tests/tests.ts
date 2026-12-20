@@ -459,37 +459,25 @@ try {
     await tool("figureMenu","From project files");
     await visible("#insertForm button[type=submit]:disabled");
     await click("#insertDialog .dialogClose");
-    await tool("table");
-    await page.getByLabel("Rows",{exact:true}).fill("2");
-    await page.getByLabel("Columns",{exact:true}).fill("2");
-    await page.getByLabel("Row 1, column 1").fill("Method");
-    await page.getByLabel("Row 1, column 2").fill("Accuracy");
-    await page.getByLabel("Row 2, column 1").fill("A & B");
-    await page.getByLabel("Row 2, column 2").fill("90%");
-    await page.getByLabel("Caption (optional)").fill("A & B");
-    if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/insert-table.png")});
-    await click("#insertForm button[type=submit]");await hidden("#insertDialog");
-    assert((await getText()).includes("\\begin{tabular}{|c|c|}"));
-    assert((await getText()).includes("\\caption{A \\& B}"));
+    // The size grid inserts Overleaf's table template. tests/table-tests.ts covers the table editor.
+    await tool("tableMenu");await page.locator('[data-size="2x2"]').hover();await visible('.ol-cm-toolbar-table-size-label:text-is("Insert 2×2 table")');
+    await click('[data-size="2x2"]');await hidden("#popup");
     const originalTable=await getText();
-    assert(originalTable.includes("A \\& B & 90\\%"));
-    await click("#visual");await visible(".tex-table");
-    assert.equal(await page.locator(".tex-table>span>span").last().textContent(),"90%");
-    if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/visual-table.png")});
-    await click(".tex-table");
-    await page.getByLabel("Row 2, column 2").fill("95%");
-    await click("#insertForm .gridCheck input");
-    await click("#insertForm button[type=submit]");await hidden("#insertDialog");
-    const tableText=await getText();
-    assert(tableText.includes("95\\%")&&tableText.includes("\\begin{tabular}{cc}"));
-    await click("[data-action=undo]");assert.equal(await getText(),originalTable);
-    await click(".tex-table");await visible("#insertForm");
-    await page.setViewportSize({width:375,height:800});
-    await page.getByLabel("Columns",{exact:true}).fill("10");
-    assert(await page.locator("#insertDialog").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
-    await esc();await hidden("#insertDialog");assert.equal(await getText(),originalTable);
-    await page.setViewportSize({width:1440,height:800});await click("#code");
-    await click("[data-action=redo]");assert.equal(await getText(),tableText);
+    assert(originalTable.includes("\\begin{tabular}{cc}")&&originalTable.includes("\\label{tab:placeholder}"));
+    const tableText=String.raw`\begin{table}[htbp]
+  \centering
+  \begin{tabular}{cc}
+    Method & Accuracy \\
+    A \& B & 95\% \\
+  \end{tabular}
+  \caption{A \& B}
+\end{table}`;
+    await selectText(tableText,0);
+    await click("#visual");await visible(".table-generator");
+    assert.equal(await page.locator(".table-generator-cell").last().textContent(),"95%");
+    await click("#code");
+    // Let the undo history start a new step.
+    await page.waitForTimeout(700);
     await selectText("\\documentclass{article}\n\\begin{document}\n"+tableText+"\n\\end{document}");
     await click('#tabs button[title="main.tex"]');
     const originalMain=await getText();
@@ -545,10 +533,7 @@ try {
     assert((await getText()).includes("\\begin{tabular}"));
     await click('[data-action=undo]');
     assert.equal(await getText(),tableText);
-    const custom=originalTable.replace("90\\%","\\textbf{90\\%}");
-    await selectText(custom,0);await click("#visual");await hidden(".tex-table");
-    assert.equal(await getText(),custom);await click("#code");
-    console.log("Table editing, escaping, undo, narrow layout and custom LaTeX preservation passed");
+    console.log("Table size grid and visual table passed");
     console.log("Formatting, visual nesting, table and figure compilation and tab safety passed");
     await selectText("Test heading",4);
     await menu(".style","Section");
