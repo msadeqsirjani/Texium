@@ -147,7 +147,9 @@ Add accounts on the **Manage users** page (`/admin`), or on the server:
 sudo -u texium texium server add-user ada@example.org --name "Ada Lovelace" --data /var/lib/texium/data
 ```
 
-Texium sends no email. Send each printed link yourself. To copy projects that
+These commands print the link. Send it yourself, or add the person on the
+**Manage users** page, which emails the link when the server has email. To copy
+projects that
 someone made with `texium serve`, use `texium server import`. See the
 [README](../README.md#server-with-accounts).
 
@@ -161,12 +163,48 @@ page:
 - **Open to everyone**: anyone who reaches the server can create an account.
   Texium allows this only when builds run in a sandbox.
 
-Texium sends no email, so it cannot confirm the address of people who sign up
-themselves. The **Manage users** page marks them as *Signed up*. Invites sent to
-their address do not appear on their project list, so nobody can collect
-invites meant for someone else by signing up with that address. Invite links
-still work for whoever opens them. Each network address may create 5 accounts
-an hour.
+People who sign up themselves have an address that nobody confirmed yet. The
+**Manage users** page marks them as *Signed up*. Invites sent to their address
+do not appear on their project list until the address is confirmed, so nobody
+can collect invites meant for someone else by signing up with that address.
+Invite links still work for whoever opens them. With [email](#email), Texium
+sends a confirmation link. Without it, an address counts as confirmed once its
+owner uses a reset or activation link. Each network address may create 5
+accounts an hour.
+
+## Email
+
+Texium sends email through an SMTP server, with `curl`. It emails:
+
+- a confirmation link to people who sign up;
+- the activation link of people that an administrator adds;
+- invites to projects, with the subject "PROJECT - shared by NAME";
+- a reset link to people who choose **Forgot your password?** on the login page.
+
+Add these options to `texium server start`. Keep the password in an environment
+file that only root can read, not on the command line:
+
+```ini
+# /etc/texium/mail.env, mode 600
+TEXIUM_SMTP_PASSWORD=app-password-from-your-provider
+```
+
+```ini
+[Service]
+EnvironmentFile=/etc/texium/mail.env
+ExecStart=/usr/local/bin/texium server start --data /var/lib/texium/data --url https://tex.example.org \
+  --smtp smtps://smtp.example.org:465 --smtp-user tex@example.org --mail-from "Texium <tex@example.org>"
+```
+
+`smtps://` uses TLS from the start, usually on port 465. `smtp://` requires
+STARTTLS, usually on port 587. Only a relay on the same machine, such as
+`smtp://localhost:25`, may go without TLS. The start message says where email
+goes. A failed email appears in the service log, for example
+`journalctl -u texium`.
+
+Requests for a reset link get the same answer whether or not the address has an
+account. Each network address may ask 6 times a minute, and each address gets
+at most 3 reset emails an hour.
 
 ## Limits
 

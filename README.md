@@ -382,8 +382,10 @@ texium server add-user ada@example.org --name "Ada Lovelace" --data /path/to/ser
 texium server reset-password ada@example.org --data /path/to/server-data
 ```
 
-Each prints a link to send to that person. Texium sends no email itself. A link
-works once: 24 hours for setup, 7 days for activation and 1 hour for a reset.
+Each prints a link to send to that person. A link works once: 24 hours for
+setup, 7 days for activation and 1 hour for a reset. With an SMTP server, the
+server also emails activation, reset, invite and confirmation links. See
+[Email](docs/deployment.md#email).
 Sessions end after five days without a visit.
 
 Administrators can also add, suspend and restore users, make new links, set
