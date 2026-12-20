@@ -1,7 +1,9 @@
 # Plan: accounts and project sharing
 
-Status: all four milestones are done. Next is a sandbox for builds, so that the
-server can open sign-up to people it does not trust.
+Status: all four milestones are done. Builds run in a sandbox (bubblewrap on
+Linux, `sandbox-exec` on macOS), so `--trust-users` is needed only on machines
+without one. Open sign-up is next. It also needs limits per person, such as
+projects, storage and builds per hour.
 
 Changes made while building milestone 4:
 

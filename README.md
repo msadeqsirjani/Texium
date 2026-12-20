@@ -402,13 +402,17 @@ The server listens on `127.0.0.1:8040`. To reach it from other computers, put a
 proxy with HTTPS in front of it and pass its address:
 
 ```sh
-texium server start --data /path/to/server-data --url https://tex.example.org --trust-users
+texium server start --data /path/to/server-data --url https://tex.example.org
 ```
 
 The proxy must keep the `Host` header and add the visitor's address to
-`X-Forwarded-For`. `--trust-users` is required because LaTeX documents can read
-files on the server and Texium has no sandbox yet. Give accounts only to people
-you trust.
+`X-Forwarded-For`.
+
+LaTeX documents can read files on the machine that compiles them. The server
+runs builds in a sandbox that shows them only their own project: bubblewrap on
+Linux, the system sandbox on macOS. Without one, the server refuses other
+computers unless you pass `--trust-users`. See the
+[deployment guide](docs/deployment.md#build-sandbox).
 
 `texium.db` in the data folder holds the accounts and the list of projects.
 The project files are in `projects/`. It stores passwords as Argon2id

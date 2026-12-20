@@ -4,15 +4,22 @@ This guide sets up `texium server` for a group of people on one machine: a
 proxy with HTTPS in front, a service that starts with the machine, backups, and
 upgrades.
 
-> **Warning:** LaTeX documents can read files on the server, and Texium has no
-> sandbox for builds yet. Give accounts only to people you trust with the files
-> of the machine. Run the server as its own user with access only to its data
-> folder.
+> **Warning:** LaTeX documents can read any file that the server's account can
+> read. Texium runs builds in a sandbox when the machine has one, so a build sees
+> only the system, TeX and its own project. A build can still read files that
+> everyone on the machine may read, and use processor time and memory up to its
+> limits. Run the server as its own user, and check that the start message says
+> that builds run in a sandbox.
 
 ## Requirements
 
 - A Linux machine with TeX Live, including `latexmk`. Builds use the TeX on the
-  server's `PATH`.
+  server's `PATH`. Install TeX outside home folders, for example from your
+  distribution or in `/usr/local/texlive`, because builds cannot see home folders.
+- [bubblewrap](https://github.com/containers/bubblewrap) for the build sandbox:
+  `sudo apt install bubblewrap` or `sudo dnf install bubblewrap`. It needs
+  unprivileged user namespaces. Ubuntu 24.04 allows them for `bwrap` through its
+  AppArmor profile.
 - A domain name and a reverse proxy that provides HTTPS, such as Caddy or nginx.
 - The `texium` binary. See [Build and run](../README.md#build-and-run).
 
@@ -36,15 +43,33 @@ The data folder must be new or empty. Texium keeps everything in it:
 
 ```sh
 sudo -u texium texium server start --data /var/lib/texium/data \
-  --url https://tex.example.org --trust-users
+  --url https://tex.example.org
 ```
 
-The server listens on `127.0.0.1:8040`. The first start prints a link for the
-administrator account. Open it through the proxy after step 3. Stop the server
+The server listens on `127.0.0.1:8040`. The start message says whether builds
+run in a sandbox. The first start prints a link for the administrator account. Open it through the proxy after step 3. Stop the server
 with Ctrl+C when the service in step 4 takes over.
 
-Texium refuses to start without `--trust-users` when `--url` names another
-computer. This makes you accept the warning above.
+Without a sandbox, Texium refuses to start when `--url` names another computer,
+unless you pass `--trust-users` to accept that builds can read the server's
+files. `--no-sandbox` turns the sandbox off, for example to find out whether it
+causes a build problem.
+
+## Build sandbox
+
+A sandboxed build:
+
+- reads the system and TeX, but not the server's data folder, other projects,
+  or the home folder of the server's account;
+- writes only to its own project, where TeX also keeps its font caches;
+- has no network;
+- may use up to 4 GiB of memory and write files of up to 1 GiB (Linux), and
+  stops after 3 minutes.
+
+On Linux, Texium runs builds with bubblewrap in new namespaces. On macOS, it
+uses the system sandbox (`sandbox-exec`). Word counts and document conversions
+run in the same sandbox. Texium downloads missing LaTeX packages outside the
+sandbox, from the package repository only.
 
 ## 3. Put a proxy in front
 
@@ -95,7 +120,7 @@ After=network.target
 
 [Service]
 User=texium
-ExecStart=/usr/local/bin/texium server start --data /var/lib/texium/data --url https://tex.example.org --trust-users
+ExecStart=/usr/local/bin/texium server start --data /var/lib/texium/data --url https://tex.example.org
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
