@@ -9,7 +9,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
-    "noEmit": true,
+    "noEmit": true, "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "erasableSyntaxOnly": true,
     "types": [
