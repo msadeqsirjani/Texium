@@ -148,7 +148,18 @@
   "WarningIcon": "warning",
   "AlignStart": "align_start",
   "AlignEnd": "align_end",
-  "AlignSpaceEven": "align_space_even"
+  "AlignSpaceEven": "align_space_even",
+  "AlignLeft": "format_align_left",
+  "AlignCenter": "format_align_center",
+  "AlignRight": "format_align_right",
+  "AlignJustify": "format_align_justify",
+  "BorderAll": "border_all",
+  "BorderClear": "border_clear",
+  "BorderTop": "border_top",
+  "ColumnWidth": "width",
+  "TextWrap": "format_text_wrap",
+  "CellMerge": "cell_merge",
+  "DeleteForever": "delete_forever"
  },
  "sprite": {
   "bold": "format_bold",
