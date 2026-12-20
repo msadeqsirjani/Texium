@@ -1,8 +1,9 @@
 // Live editing: headless clients with random concurrent edits converge on the
 // server's text and the file on disk, then two browser tabs type at once.
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
+import {spawn,type ChildProcess} from "node:child_process";
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import {createServer,type AddressInfo} from "node:net";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {once} from "node:events";
@@ -12,14 +13,15 @@ import {Connection,liveExtension,openDocument,type Api} from "../src/live/connec
 import {Poller} from "../src/live/poll.ts";
 
 const cwd=mkdtempSync(join(tmpdir(),"Live-"));
-const start="\\documentclass{article}\n\\begin{document}\nShared 😀 text.\n\\end{document}\n";
-writeFileSync(join(cwd,"main.tex"),start);
+const sample="\\documentclass{article}\n\\begin{document}\nShared 😀 text.\n\\end{document}\n";
+writeFileSync(join(cwd,"main.tex"),sample);
 writeFileSync(join(cwd,"shared.tex"),"First line\nSecond line\n");
 const many=["a","b","c","d","e","f","g","h"];
 for(const name of many)writeFileSync(join(cwd,name+".tex"),name+"\n");
 const server=spawn(resolve(process.env.TEXIUM||"../target/debug/texium"),["serve"],{cwd,stdio:["ignore","pipe","inherit"]});
 const sleep=(ms:number)=>new Promise(done=>setTimeout(done,ms));
 let browser:Browser|undefined;
+let accounts:ChildProcess|undefined;
 try{
     const [line]=await once(server.stdout,"data");
     server.stdout.resume();
@@ -138,8 +140,48 @@ try{
     await right.getByText("Lost Connection").waitFor({state:"hidden",timeout:15000});
     await left.locator(".cm-content",{hasText:"Second line offline"}).waitFor({timeout:15000});
     console.log("Lost connection notice and reconnecting passed");
+
+    // A server that stops writes the last edits first. Edits made while it is down
+    // stay in the editor and go on after the restart.
+    const data=join(cwd,"data"),port=await new Promise<number>(done=>{
+        const probe=createServer().listen(0,"127.0.0.1",()=>{const {port}=probe.address() as AddressInfo;probe.close(()=>done(port));});
+    });
+    const start=async()=>{
+        accounts=spawn(resolve(process.env.TEXIUM||"../target/debug/texium"),["server","start","--data",data,"--listen","127.0.0.1:"+port],{stdio:["ignore","pipe","inherit"]});
+        let output="";
+        await new Promise<void>((done,fail)=>{
+            accounts!.on("exit",code=>fail(Error("server exited with "+code)));
+            accounts!.stdout!.on("data",chunk=>{output+=chunk;if(output.includes("Server data"))done();});
+        });
+        accounts.removeAllListeners("exit");
+        return output;
+    };
+    const stop=async()=>{const ended=once(accounts!,"exit");accounts!.kill("SIGTERM");assert.equal((await ended)[0],0);};
+    const setup=(await start()).match(/http\S+\/setup#\w+/)![0];
+    const page=await browser.newPage();page.setDefaultTimeout(15000);
+    await page.goto(setup);
+    for(const [name,value] of Object.entries({email:"ada@example.org",name:"Ada",password:"analytical engine",confirm:"analytical engine"}))
+        await page.locator("input[name="+name+"]").fill(value);
+    await page.locator("button[type=submit]").click();
+    await page.click("#newButton");await page.click('[data-template="blank"]');
+    await page.fill("#newProjectName","Paper");await page.click('#newProject button[type="submit"]');
+    await page.waitForURL(/project=/);await page.locator(".cm-content").waitFor();
+    const paper=join(data,"projects",new URL(page.url()).searchParams.get("project")!,"main.tex");
+    await page.click(".cm-content");await page.keyboard.press("ControlOrMeta+Home");
+    await page.keyboard.type("% before ");await page.locator('#state:text-is("Saved")').waitFor();
+    await stop();
+    assert(readFileSync(paper,"utf8").startsWith("% before "),"the server stopped without writing");
+    await page.keyboard.type("while down ");await page.getByText("Lost Connection").waitFor();
+    await start();
+    await page.locator('#state:text-is("Saved")').waitFor();
+    for(let i=0;i<40&&!readFileSync(paper,"utf8").startsWith("% before while down ");i++)await sleep(100);
+    assert(readFileSync(paper,"utf8").startsWith("% before while down "),readFileSync(paper,"utf8").slice(0,60));
+    assert.equal(await page.getByText("changed on disk").count(),0);
+    await page.keyboard.type("and after");await page.locator(".cm-content",{hasText:"% before while down and after"}).waitFor();
+    console.log("A server restart loses no edits");
 }finally{
     await browser?.close();
     server.kill();
+    accounts?.kill();
     rmSync(cwd,{recursive:true,force:true});
 }

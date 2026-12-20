@@ -72,9 +72,12 @@ try {
     // Never overwrite a change made by another program: the editor loads it instead.
     writeFileSync(join(cwd,"notes.tex"),"Changed outside\n");
     await page.keyboard.type("Four ");
-    await visible('#message.error:has-text("notes.tex changed on disk")');
+    await visible('#connectionAlerts :text("changed on disk")');
     await page.locator("#surface .cm-content",{hasText:"Changed outside"}).waitFor();
     await page.waitForTimeout(2500);assert.equal(disk(),"Changed outside\n");
+    // The replaced text, with the edit that never reached the disk, comes back on request.
+    await page.click('button:text-is("Restore my text")');await hidden('#connectionAlerts .notification');
+    await saved();await written("Three Four Two "+text);
     console.log("Outside change protection passed");
 
     // Cmd/Ctrl+S compiles, as in Overleaf.
