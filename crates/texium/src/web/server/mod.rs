@@ -306,10 +306,6 @@ fn router(server: Arc<Server>) -> Router {
         .route("/api/projects/{id}", put(library::update))
         .route("/api/project", get(library::project))
         .route("/api/preferences", put(library::preferences))
-        .route(
-            "/api/lease",
-            post(super::leases::take).delete(super::leases::release),
-        )
         .route("/api/sharing", get(collaborators::list))
         .route("/api/sharing/invites", post(collaborators::invite))
         .route("/api/sharing/invites/{id}", delete(collaborators::revoke))

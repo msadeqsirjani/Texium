@@ -94,7 +94,12 @@ pub(super) async fn save(
     body: String,
 ) -> Result<impl IntoResponse, Failure> {
     let path = selected(&session, &headers)?;
-    super::leases::check(&session, &path, &signed)?;
+    let author = signed.map(|Extension(author)| (author.id, author.name));
+    // While people edit the file live, a save such as a restored version reaches
+    // them as one update, and the file follows two seconds later.
+    if super::live::replace(&session, &path, &body, author.clone())? {
+        return Ok(([(header::ETAG, revision(&body))], "Saved"));
+    }
     let automatic = query.as_deref() == Some("automatic");
     change(session.clone(), headers, path.clone(), move |current| {
         let meta = fs::metadata(session.root.join(&path)).map_err(error)?;
@@ -122,7 +127,7 @@ pub(super) async fn save(
             .set_permissions(meta.permissions())
             .map_err(error)?;
         temp.as_file().sync_all().map_err(error)?;
-        let author = signed.map(|Extension(author)| author);
+        let authors: Vec<_> = author.into_iter().collect();
         history::replace(
             &session.root,
             &path,
@@ -130,7 +135,7 @@ pub(super) async fn save(
             &text,
             temp,
             automatic,
-            author.as_ref(),
+            &authors,
         )
         .map_err(|err| error(format!("Could not save {path} with version history: {err}")))?;
         *session.preview.lock().map_err(error)? = None;

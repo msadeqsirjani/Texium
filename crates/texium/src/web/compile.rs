@@ -164,6 +164,8 @@ pub(super) async fn build(
                         .map_err(|msg| (StatusCode::BAD_REQUEST, msg))?,
                 )
             };
+            // Live edits reach the disk first, so the PDF shows them.
+            super::live::write_all(&session)?;
             let settings = compile_settings(&session)?;
             let job = Build::from_project(&session.root.join(&settings.main), engine)
                 .map_err(error)?

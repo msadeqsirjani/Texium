@@ -1,5 +1,5 @@
 //! Previous contents of saved source files, scoped to the project-relative path.
-use super::{error, read_source, revision, selected, Author, Failure, Session};
+use super::{error, read_source, revision, selected, Failure, Session};
 use axum::{
     extract::Path,
     http::{HeaderMap, StatusCode},
@@ -81,7 +81,7 @@ pub(super) fn replace(
     next: &str,
     source: tempfile::NamedTempFile,
     automatic: bool,
-    author: Option<&Author>,
+    authors: &[(i64, String)],
 ) -> io::Result<()> {
     let dir = directory(root, path, true)?
         .ok_or_else(|| io::Error::other("History directory unavailable."))?;
@@ -93,7 +93,7 @@ pub(super) fn replace(
     if automatic && ids.first().is_some_and(|id| joins(&dir, *id, now, current)) {
         source.persist(root.join(path)).map_err(|e| e.error)?;
         record(&dir, next);
-        add_author(&dir, author);
+        add_authors(&dir, authors);
         return Ok(());
     }
     let id = now.max(ids.first().copied().unwrap_or_default().saturating_add(1));
@@ -109,7 +109,7 @@ pub(super) fn replace(
     record(&dir, next);
     // The authors of the replaced text go with its snapshot. The new text starts a version.
     let _ = fs::rename(dir.join(AUTHORS), dir.join(format!("{id}.authors")));
-    add_author(&dir, author);
+    add_authors(&dir, authors);
     for old in ids.iter().skip(KEEP - 1) {
         if let Err(err) = fs::remove_file(dir.join(format!("{old}.snapshot"))) {
             eprintln!("Could not prune old history for {path}: {err}");
@@ -131,14 +131,18 @@ fn read_authors(file: &std::path::Path) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn add_author(dir: &std::path::Path, author: Option<&Author>) {
-    let Some(author) = author else { return };
+fn add_authors(dir: &std::path::Path, added: &[(i64, String)]) {
     let file = dir.join(AUTHORS);
     let mut authors = read_authors(&file);
-    if authors.iter().any(|known| known["id"] == author.id) {
+    let before = authors.len();
+    for (id, name) in added {
+        if !authors.iter().any(|known| known["id"] == *id) {
+            authors.push(json!({"id": id, "name": name}));
+        }
+    }
+    if authors.len() == before {
         return;
     }
-    authors.push(json!({"id": author.id, "name": author.name}));
     if let Err(err) = fs::write(file, Value::from(authors).to_string()) {
         eprintln!("Could not record the author of a version: {err}");
     }
