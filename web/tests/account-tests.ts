@@ -94,6 +94,7 @@ try {
     await bo.goto(origin+"/"+project);await at(bo,"/");await dashboard(bo);
     await bo.goto(origin+"/admin");await at(bo,"/");
     await settings(bo);await bo.locator(".accountHeader",{hasText:"Bo Diddley"}).waitFor();
+    await bo.getByText(/Your projects use 0 bytes of 1 GB/).waitFor();
     assert.equal(await bo.getByText("Administrator of this server").count(),0);
     await bo.locator("input[name=name]").fill("Ellas");await submit(bo);
     await bo.getByText("Your name was updated.").waitFor();await bo.locator(".accountHeader",{hasText:"Ellas"}).waitFor();
@@ -111,11 +112,24 @@ try {
     await fill(ada,{email:"cy@example.org",name:"Cy"});await submit(ada);
     await ada.locator("tr[data-email='cy@example.org']",{hasText:"Not activated"}).waitFor();
     assert.match(await ada.getByLabel("Link for cy@example.org").inputValue(),/\/activate#\w{64}$/);
-    assert.equal(await ada.locator("tr[data-email='ada@example.org'] button").count(),0);
+    // Administrators cannot suspend, demote or delete themselves.
+    assert.deepEqual(await ada.locator("tr[data-email='ada@example.org'] button").allTextContents(),["Storage limit"]);
     await ada.locator("tr[data-email='bo@example.org']").getByRole("button",{name:"Suspend"}).click();
     await ada.locator("tr[data-email='bo@example.org']",{hasText:"Suspended"}).waitFor();
     await ada.locator("tr[data-email='bo@example.org']").getByRole("button",{name:"Restore"}).click();
     await ada.locator("tr[data-email='bo@example.org']",{hasText:"Active"}).waitFor();
+    // Storage: a default for everyone and one person's own limit.
+    await ada.getByLabel("Storage per person (GB)").fill("2");
+    await ada.getByRole("button",{name:"Save",exact:true}).first().click();await ada.getByText("Limits saved.").waitFor();
+    await ada.locator("tr[data-email='bo@example.org']",{hasText:"of 2 GB"}).waitFor();
+    await ada.locator("tr[data-email='bo@example.org']").getByRole("button",{name:"Storage limit"}).click();
+    await ada.getByLabel("Storage for bo@example.org (GB)").fill("0.5");
+    await ada.locator(".storageEditor").getByRole("button",{name:"Save"}).click();
+    await ada.locator("tr[data-email='bo@example.org']",{hasText:"of 512 MB"}).getByText("Own limit").waitFor();
+    await ada.locator("tr[data-email='bo@example.org']").getByRole("button",{name:"Storage limit"}).click();
+    await ada.locator(".storageEditor").getByRole("button",{name:"Use default"}).click();
+    await ada.locator("tr[data-email='bo@example.org']",{hasText:"of 2 GB"}).waitFor();
+    assert.equal(await ada.locator("tr[data-email='bo@example.org']").getByText("Own limit").count(),0);
     await shot(ada,"admin");
     console.log("User administration passed");
 
