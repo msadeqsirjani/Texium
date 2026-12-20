@@ -54,9 +54,9 @@ dialog.actionDialog,#fileDialog{padding:18px}
 #preferences .pane input[type=checkbox]:checked{background:var(--accent)}
 #preferences #resetPrefs{border:1px solid var(--subtle);border-radius:20px;color:var(--ink);font-weight:600;padding-inline:12px}
 dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw)}
-.actionDialog form,.actionDialog #details,#confirmMove>p,#confirmMove>ul,#info>p{margin:16px;overflow-wrap:anywhere}
+.actionDialog form,.actionDialog #details,#confirmMove>p,#confirmMove>ul,#info>p,#dashboardInfo>p{margin:16px;overflow-wrap:anywhere}
 .actionDialog footer,#fileForm footer,#confirmMove footer{border-top:1px solid var(--line);margin:24px -16px -16px;padding:14px 16px}
-#confirmMove footer{margin:24px 0 0}
+#confirmMove footer,#dashboardInfo footer{margin:24px 0 0}
 .actionDialog footer button,#fileForm footer button,#newProject button[type=submit]{border-radius:22px;height:36px}
 .actionDialog footer button[type=button]{border-color:var(--subtle)}
 #confirmMove .danger{color:white;background:var(--danger)}

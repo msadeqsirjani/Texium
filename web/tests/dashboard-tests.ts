@@ -66,6 +66,7 @@ try{
     await click('[aria-label="Templates"]');await click('[data-template="article"]');
     await visible("#projectDialog");await page.keyboard.press("Escape");await hidden("#projectDialog");
     await click('[aria-label="Help"]');await click('.libraryDropdown span:text-is("Dashboard help")');await visible("#dashboardInfo");
+    assert(await page.locator("#dashboardInfo").evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight),"help dialog overflows");
     await click("#dashboardInfo .dialogClose");await hidden("#dashboardInfo");
     await click('.themes [title="Help"]');await visible("#dashboardInfo");await page.keyboard.press("Escape");await hidden("#dashboardInfo");
     await click('[aria-label="Account"]');await click('.libraryDropdown span:text-is("Edit profile")');
