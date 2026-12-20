@@ -1,10 +1,11 @@
 //! Previous contents of saved source files, scoped to the project-relative path.
-use super::{error, read_source, revision, selected, Failure, Session};
+use super::{error, read_source, revision, selected, Author, Failure, Session};
 use axum::{
     extract::Path,
     http::{HeaderMap, StatusCode},
     Extension,
 };
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -80,6 +81,7 @@ pub(super) fn replace(
     next: &str,
     source: tempfile::NamedTempFile,
     automatic: bool,
+    author: Option<&Author>,
 ) -> io::Result<()> {
     let dir = directory(root, path, true)?
         .ok_or_else(|| io::Error::other("History directory unavailable."))?;
@@ -91,6 +93,7 @@ pub(super) fn replace(
     if automatic && ids.first().is_some_and(|id| joins(&dir, *id, now, current)) {
         source.persist(root.join(path)).map_err(|e| e.error)?;
         record(&dir, next);
+        add_author(&dir, author);
         return Ok(());
     }
     let id = now.max(ids.first().copied().unwrap_or_default().saturating_add(1));
@@ -104,14 +107,41 @@ pub(super) fn replace(
         return Err(failure.error);
     }
     record(&dir, next);
+    // The authors of the replaced text go with its snapshot. The new text starts a version.
+    let _ = fs::rename(dir.join(AUTHORS), dir.join(format!("{id}.authors")));
+    add_author(&dir, author);
     for old in ids.iter().skip(KEEP - 1) {
         if let Err(err) = fs::remove_file(dir.join(format!("{old}.snapshot"))) {
             eprintln!("Could not prune old history for {path}: {err}");
         } else {
             let _ = fs::remove_file(dir.join(format!("{old}.label")));
+            let _ = fs::remove_file(dir.join(format!("{old}.authors")));
         }
     }
     Ok(())
+}
+
+/// Who saved the open version of a file. A snapshot keeps the list as `ID.authors`.
+const AUTHORS: &str = "authors";
+
+fn read_authors(file: &std::path::Path) -> Vec<Value> {
+    read_source(file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn add_author(dir: &std::path::Path, author: Option<&Author>) {
+    let Some(author) = author else { return };
+    let file = dir.join(AUTHORS);
+    let mut authors = read_authors(&file);
+    if authors.iter().any(|known| known["id"] == author.id) {
+        return;
+    }
+    authors.push(json!({"id": author.id, "name": author.name}));
+    if let Err(err) = fs::write(file, Value::from(authors).to_string()) {
+        eprintln!("Could not record the author of a version: {err}");
+    }
 }
 
 // Remember what the editor wrote. Without this record the next save starts a new version.
@@ -150,16 +180,32 @@ pub(super) async fn project(
         let mut entries = Vec::new();
         for (index, path) in files.iter().enumerate() {
             if let Some(dir) = directory(&session.root, path, false).map_err(error)? {
-                for id in versions(&dir).map_err(error)? {
-                    entries.push((id, index, path.clone()));
+                let ids = versions(&dir).map_err(error)?;
+                // A version shows the text after its save: the next newer snapshot,
+                // or the file itself. Its authors are those of that text.
+                for (n, id) in ids.iter().enumerate() {
+                    let shown = match n {
+                        0 => dir.join(AUTHORS),
+                        _ => dir.join(format!("{}.authors", ids[n - 1])),
+                    };
+                    let mut entry = json!({"id": id, "file": index, "path": path,
+                        "authors": read_authors(&shown)});
+                    if n + 1 == ids.len() {
+                        entry["oldestAuthors"] =
+                            read_authors(&dir.join(format!("{id}.authors"))).into();
+                    }
+                    entries.push(entry);
                 }
             }
         }
-        entries.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        let list: Vec<_> = entries
-            .into_iter()
-            .map(|(id, index, path)| serde_json::json!({"id": id, "file": index, "path": path}))
-            .collect();
+        let key = |entry: &Value| {
+            (
+                entry["id"].as_u64(),
+                std::cmp::Reverse(entry["file"].as_u64()),
+            )
+        };
+        entries.sort_unstable_by_key(|entry| std::cmp::Reverse(key(entry)));
+        let list = entries;
         Ok(serde_json::Value::from(list).to_string())
     })
     .await

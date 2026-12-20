@@ -88,11 +88,13 @@ pub(super) async fn source(
 /// Save a source. `?automatic` lets the save join the newest history version.
 pub(super) async fn save(
     Extension(session): Extension<Arc<Session>>,
+    signed: super::Signed,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
     body: String,
 ) -> Result<impl IntoResponse, Failure> {
     let path = selected(&session, &headers)?;
+    super::leases::check(&session, &path, &signed)?;
     let automatic = query.as_deref() == Some("automatic");
     change(session.clone(), headers, path.clone(), move |current| {
         let meta = fs::metadata(session.root.join(&path)).map_err(error)?;
@@ -120,8 +122,17 @@ pub(super) async fn save(
             .set_permissions(meta.permissions())
             .map_err(error)?;
         temp.as_file().sync_all().map_err(error)?;
-        history::replace(&session.root, &path, &current, &text, temp, automatic)
-            .map_err(|err| error(format!("Could not save {path} with version history: {err}")))?;
+        let author = signed.map(|Extension(author)| author);
+        history::replace(
+            &session.root,
+            &path,
+            &current,
+            &text,
+            temp,
+            automatic,
+            author.as_ref(),
+        )
+        .map_err(|err| error(format!("Could not save {path} with version history: {err}")))?;
         *session.preview.lock().map_err(error)? = None;
         Ok(([(header::ETAG, revision(&text))], "Saved"))
     })
