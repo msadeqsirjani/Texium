@@ -10,6 +10,7 @@ export function EditorPage(){
     return <>
         <Header/>
         <div id="globalAlerts"/>
+        <div id="connectionAlerts"/>
         <main>
             <Sidebar/>
             <div className="split" id="sideSplit"><button className="toggler" data-action="files" title="Toggle files"><ChevronLeft/></button></div>

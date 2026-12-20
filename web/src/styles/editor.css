@@ -293,6 +293,9 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 .editorMenu .menuCheck{margin-left:auto;width:18px;height:18px;order:9}
 .editorMenu button:has(.menuCheck)>span{flex:1;text-align:left}
 /* Notifications, adapted from Overleaf. Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+.connectionNotice{display:flex;align-items:center;gap:12px}
+.connectionNotice button{height:28px;padding:0 12px;border:1px solid var(--border);border-radius:14px;font-weight:600;background:var(--panel);color:var(--ink)}
+#connectionAlerts{position:absolute;top:42px;left:0;right:0;height:0;z-index:21;display:flex;flex-direction:column;align-items:center}
 #globalAlerts{position:absolute;top:42px;left:0;right:0;height:0;z-index:20;display:flex;flex-direction:column;align-items:center;gap:4px}
 .notification{display:flex;flex:none;min-width:min(400px,94vw);padding:0 16px;border-radius:4px;text-align:left;color:#1b222c;background:#e7f0fb;border:1px solid #c3d0e3}
 .notification-icon{padding:18px 16px 0 0}

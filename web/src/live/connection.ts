@@ -2,6 +2,7 @@
 // @codemirror/collab example: push local updates, pull the others', rebase.
 import {collab,getClientID,getSyncedVersion,receiveUpdates,sendableUpdates,type Update} from "@codemirror/collab";
 import {ChangeSet,type EditorState,type Extension,type Transaction} from "@codemirror/state";
+import {connection,pause} from "./status.ts";
 
 // How the connection reaches the server, so tests can run it without a page.
 export type Api={
@@ -87,6 +88,7 @@ export class Connection{
             if(response.status===410)return this.gone();
             if(!response.ok)throw Error(await response.text());
             this.failures=0;
+            connection.reached();
             // The pull loop brings our own updates back, which confirms them.
             // When the server was ahead, it rebases them and pushes again.
         }catch{
@@ -95,8 +97,8 @@ export class Connection{
         // Unreachable or refused: keep the edits and try again later.
         if(failed&&!this.stopped){
             const delay=RETRY[Math.min(this.failures++,RETRY.length-1)];
-            clearTimeout(this.timer);
-            this.timer=setTimeout(()=>void this.push(),delay);
+            await pause(delay);
+            void this.push();
         }
     }
 
@@ -116,6 +118,7 @@ export class Connection{
                 if(!response.ok)throw Error(await response.text());
                 const {updates}:{updates:Wire[]}=await response.json();
                 this.failures=0;
+                connection.reached();
                 if(updates.length){
                     // A push may have moved the state on meanwhile. Apply only what is new.
                     const known=getSyncedVersion(this.target.state())-version;
@@ -126,8 +129,7 @@ export class Connection{
                 else this.settle();
             }catch{
                 if(this.stopped)return;
-                const delay=RETRY[Math.min(this.failures++,RETRY.length-1)];
-                await new Promise(done=>setTimeout(done,delay));
+                await pause(RETRY[Math.min(this.failures++,RETRY.length-1)]);
             }
         }
     }
