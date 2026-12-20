@@ -9,11 +9,14 @@ import {once} from "node:events";
 import {EditorState} from "@codemirror/state";
 import {chromium,type Browser} from "playwright-core";
 import {Connection,liveExtension,openDocument,type Api} from "../src/live/connection.ts";
+import {Poller} from "../src/live/poll.ts";
 
 const cwd=mkdtempSync(join(tmpdir(),"Live-"));
 const start="\\documentclass{article}\n\\begin{document}\nShared 😀 text.\n\\end{document}\n";
 writeFileSync(join(cwd,"main.tex"),start);
 writeFileSync(join(cwd,"shared.tex"),"First line\nSecond line\n");
+const many=["a","b","c","d","e","f","g","h"];
+for(const name of many)writeFileSync(join(cwd,name+".tex"),name+"\n");
 const server=spawn(resolve(process.env.TEXIUM||"../target/debug/texium"),["serve"],{cwd,stdio:["ignore","pipe","inherit"]});
 const sleep=(ms:number)=>new Promise(done=>setTimeout(done,ms));
 let browser:Browser|undefined;
@@ -24,14 +27,17 @@ try{
     const headers={Authorization:"Bearer "+url.hash.slice(1),"X-Texium-Project":"root"};
     const api:Api={
         get:route=>fetch(url.origin+"/api/"+route,{headers}),
-        post:(route,body)=>fetch(url.origin+"/api/"+route,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body})
+        post:(route,body,signal)=>fetch(url.origin+"/api/"+route,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body,signal})
     };
 
     // Three clients edit at random, each pushing as it goes.
     const opened=await openDocument(api,"main.tex");
+    const pollers:Poller[]=[];
     const clients=[0,1,2].map(()=>{
         const client={state:EditorState.create({doc:opened.text,extensions:liveExtension(opened)}),connection:undefined as unknown as Connection};
-        client.connection=new Connection(api,"main.tex",opened.epoch,{
+        const poller=new Poller(api);
+        pollers.push(poller);
+        client.connection=new Connection(api,poller,"main.tex",opened.epoch,{
             state:()=>client.state,
             apply:transaction=>{client.state=transaction.state;},
             reload:()=>{throw Error("unexpected reload");},
@@ -62,14 +68,23 @@ try{
     }
     const shared=await serverText();
     for(const client of clients)assert.equal(client.state.doc.toString(),shared,"a client did not converge");
-    for(const client of clients)client.connection.stop();
+    for(const poller of pollers)poller.stop();
     // The text reaches the disk two seconds after the first unsaved edit.
     await sleep(2600);
     assert.equal(readFileSync(join(cwd,"main.tex"),"utf8"),shared);
     console.log("Three clients with random concurrent edits converged on the server and the disk");
 
-    // Two tabs type into one file at the same time.
+    // Browsers allow six connections per site. Opening many files must not use them up.
     browser=await chromium.launch({channel:"chrome",headless:true});
+    const busy=await browser.newPage();busy.setDefaultTimeout(8000);
+    await busy.goto(url.origin+"/?project=root"+url.hash);await busy.locator(".cm-content").waitFor();
+    for(const name of many){
+        await busy.click(`#tree button[title="${name}.tex"]`);await busy.locator(`#filename[title="${name}.tex"]`).waitFor({timeout:5000});
+    }
+    await busy.close();
+    console.log("Many open files share one request");
+
+    // Two tabs type into one file at the same time.
     const tab=async()=>{
         const page=await browser!.newPage({viewport:{width:1300,height:800}});
         page.setDefaultTimeout(15000);
