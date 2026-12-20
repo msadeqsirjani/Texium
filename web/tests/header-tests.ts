@@ -73,10 +73,13 @@ try {
     await page.keyboard.press("ArrowRight");await row("Math").waitFor();await esc();
     for(const [name,action,panel] of [["File","New file","#fileDialog"],["File","New folder","#fileDialog"],["File","Upload file","#fileDialog"],
         ["File","Make a copy","#commandDialog"],["File","Version history","#history"],["File","Settings","#preferences"],
-        ["Edit","Go to line","#commandDialog"],["Insert","Table","#insertDialog"],["Insert","Comment",".reviewDraft"],["Insert","LaTeX comment","#commandDialog"],
+        ["Edit","Go to line","#commandDialog"],["Insert","Comment",".reviewDraft"],["Insert","LaTeX comment","#commandDialog"],
         ["Insert","Cross-reference","#commandDialog"],["Help","Keyboard shortcuts","#preferences"]]){
         await menu(name,action);await visible(panel);await esc();await hidden(panel);
     }
+    await menu("Insert","Table");
+    await page.waitForFunction(()=>document.querySelector("#surface .cm-content")!.textContent!.includes("\\begin{tabular}{ccc}"));
+    await menu("Edit","Undo");await page.waitForFunction(()=>!document.querySelector("#surface .cm-content")!.textContent!.includes("tabular"));
     await menu("File","Submit");await visible("#commandDialog");await esc();
     await menu("File","Word count");await visible("#commandDialog dd >> nth=0");
     assert.equal(await page.locator("#commandDialog dd").count(),7);await esc();
