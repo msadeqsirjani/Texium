@@ -1,5 +1,8 @@
 """Check accounts, sessions and request rules of `texium server` over HTTP."""
 import argparse
+import urllib.parse
+import socketserver
+import threading
 import hashlib
 import os
 import shutil
@@ -73,6 +76,52 @@ def serving(binary, data, *options, env=None):
             server.terminate()
 
 
+class Mailbox(socketserver.ThreadingTCPServer):
+    """A fake SMTP server on this machine. It keeps every message."""
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self):
+        self.messages = []
+        mailbox = self
+
+        class Session(socketserver.StreamRequestHandler):
+            def handle(self):
+                say = lambda line: self.wfile.write(line.encode() + b"\r\n")
+                say("220 fake ESMTP")
+                recipients = []
+                while line := self.rfile.readline().decode():
+                    verb = line[:4].upper()
+                    if verb in ("EHLO", "HELO"):
+                        say("250-fake")
+                        say("250 SIZE 10000000")
+                    elif verb == "RCPT":
+                        recipients.append(line.split("<", 1)[1].split(">", 1)[0])
+                        say("250 OK")
+                    elif verb == "DATA":
+                        say("354 Go ahead")
+                        data = []
+                        while (part := self.rfile.readline().decode()) not in (".\r\n", ""):
+                            data.append(part)
+                        mailbox.messages.append((recipients, "".join(data)))
+                        say("250 Queued")
+                    elif verb == "QUIT":
+                        say("221 Bye")
+                        return
+                    else:
+                        say("250 OK")
+
+        super().__init__(("127.0.0.1", 0), Session)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def wait(self, to, count=1):
+        deadline = time.monotonic() + 10
+        while len(found := [text for rcpt, text in self.messages if to in rcpt]) < count:
+            assert time.monotonic() < deadline, f"no email to {to}: {self.messages}"
+            time.sleep(0.05)
+        return found[-1]
+
+
 def link(text, page):
     return re.search(rf"(http\S+)/{page}#([0-9a-f]{{64}})", text).groups()
 
@@ -115,7 +164,7 @@ def main():
             ada = new()
             ada.request("GET", "/", 303)
             assert ada.location == "/setup"
-            assert ada.request("GET", "/api/session", 200) == {"user": None, "ready": False, "signUp": False}
+            assert ada.request("GET", "/api/session", 200) == {"user": None, "ready": False, "signUp": False, "mail": False}
             assert "<!doctype html>" in ada.request("GET", "/setup", 200)
             account = {"token": setup, "email": "Ada@Example.org", "name": "Ada Lovelace", "password": "analytical engine"}
             # Refused before anything is read: wrong host, foreign or missing origin, plain form posts.
@@ -512,6 +561,55 @@ def main():
             ada.request("PUT", "/api/admin/signup", 200, {"mode": "closed"})
             new().request("POST", "/api/register", 403, {"email": "z@example.org", "name": "Z", "password": "long enough pass"})
 
+        # With an SMTP server, Texium sends confirmations, resets, invites and activations.
+        command(binary, "start", "--data", data, "--smtp", "smtp://127.0.0.1:1", ok=False)
+        command(binary, "start", "--data", data, "--smtp", "http://mail.example.org", "--mail-from", "t@x.org", ok=False)
+        mailbox = Mailbox()
+        with serving(binary, data, "--smtp", f"smtp://127.0.0.1:{mailbox.server_address[1]}",
+                     "--mail-from", "Texium <tex@example.org>") as (output, _):
+            assert "Email goes through smtp://127.0.0.1" in output
+            origin = re.search(r"Open (http://\S+)/", output)[1]
+            address = (lambda host, port: (host, int(port)))(*origin.split("://")[1].split(":"))
+            new = lambda: Client(address, origin)
+            admin = new()
+            admin.session = ada.session
+            assert admin.request("GET", "/api/session", 200)["mail"]
+            _, signup = link(admin.request("PUT", "/api/admin/signup", 200, {"mode": "link"})["link"], "register")
+            ivy = new()
+            ivy.request("POST", "/api/register", 200, {"email": "ivy@example.org", "name": "Ivy",
+                                                       "password": "ivy's long password", "token": signup})
+            assert ivy.request("GET", "/api/session", 200)["user"]["confirmed"] is False
+            message = mailbox.wait("ivy@example.org")
+            assert "Subject: Confirm your email address" in message and "From: Texium <tex@example.org>" in message
+            _, confirm = link(message, "confirm")
+            assert ivy.request("POST", "/api/confirm", 200, {"token": confirm}) == {"email": "ivy@example.org"}
+            ivy.request("POST", "/api/confirm", 410, {"token": confirm})
+            assert ivy.request("GET", "/api/session", 200)["user"]["confirmed"] is True
+            ivy.request("POST", "/api/account/confirmation", 409, {})
+            # A confirmed address sees invites on the project list. The email names the sender.
+            thesis = admin.request("POST", "/api/projects/blank/" + urllib.parse.quote("Thèse"), 200, "")["id"]
+            sent = admin.request("POST", "/api/sharing/invites", 200, {"email": "ivy@example.org", "role": "editor"},
+                                 X_Texium_Project=thesis)
+            assert sent["emailed"]
+            message = mailbox.wait("ivy@example.org", 2)
+            assert "Subject: =?UTF-8?B?" in message and sent["link"] in message and "Ada Lovelace wants to share" in message
+            assert [i["project"] for i in ivy.request("GET", "/api/invites", 200)] == ["Thèse"]
+            # A reset link goes only to an address with an account. The answer is the same.
+            guest = new()
+            assert guest.request("POST", "/api/password/reset", 200, {"email": "nobody@example.org"}) == {"sent": True}
+            assert guest.request("POST", "/api/password/reset", 200, {"email": "IVY@example.org"}) == {"sent": True}
+            _, reset = link(mailbox.wait("ivy@example.org", 3), "reset")
+            guest.request("POST", "/api/password", 200, {"token": reset, "name": "", "password": "ivy's new password"})
+            assert not [m for rcpt, m in mailbox.messages if "nobody@example.org" in rcpt]
+            for _ in range(4):
+                guest.request("POST", "/api/password/reset", (200, 429), {"email": "nobody@example.org"})
+            guest.request("POST", "/api/password/reset", 429, {"email": "nobody@example.org"})
+            # New accounts get their activation link by email.
+            added = admin.request("POST", "/api/admin/users", 200, {"email": "jo@example.org", "name": "Jo"})
+            assert added["emailed"] and added["link"] in mailbox.wait("jo@example.org")
+            admin.request("PUT", "/api/admin/signup", 200, {"mode": "closed"})
+        mailbox.shutdown()
+
         # Sessions survive a restart. Nothing readable is stored.
         with serving(binary, data, "--url", "https://tex.example.org", "--trust-users") as (output, _):
             assert "setup" not in output and "https://tex.example.org/" in output
@@ -557,6 +655,7 @@ def main():
             print("Verified that builds read neither other projects nor the server's home")
         print("Verified storage limits and project creation rates")
         print("Verified sign-up settings, sign-up links, unconfirmed addresses and sign-up rates")
+        print("Verified confirmation, reset, invite and activation emails")
 
 
 if __name__ == "__main__":
