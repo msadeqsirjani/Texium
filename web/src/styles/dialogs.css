@@ -128,3 +128,43 @@ dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw
 .pdfbar i{margin-inline:1px}
 #zoom{gap:2px}
 }
+/* Share dialog. Adapted from Overleaf (pages/editor/share.scss). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+dialog#shareProject{width:min(600px,94vw)}
+#shareProject .shareBody{padding:16px;max-height:min(70vh,640px);overflow:auto}
+#shareProject .shareBody>.notification{margin-top:12px}
+#shareProject form.addCollaborators{margin:0 0 8px;display:grid;gap:6px}
+.addCollaborators input{width:100%}
+.addCollaborators small,.projectInvite small,.memberEmail small{color:var(--muted);font-size:13px}
+.addCollaboratorControls{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.addCollaboratorControls .choiceField{width:130px}
+#shareProject button.primary{height:36px;padding:0 16px;border-radius:18px;font-weight:600;color:white;background:var(--accent)}
+#shareProject button.primary:disabled{opacity:.5}
+#shareProject .inlineLink{padding:0;height:auto;color:var(--accent-ink);text-decoration:underline;font:inherit}
+.shareNotice{margin:8px 0 12px!important;padding:16px;text-align:center;background:var(--hover);border-radius:4px}
+.publicAccess{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 12px;padding:12px 0 16px;border-bottom:1px solid var(--line)}
+.publicAccess .chevron{padding:0 6px;height:24px;color:var(--muted)}
+.accessTokens{flex-basis:100%;display:grid;gap:8px;margin-top:4px}
+.accessToken p{margin:0 0 4px!important;color:var(--ink)!important}
+.accessToken>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 16px;background:var(--hover);border:1px solid var(--line)}
+.accessToken code{font-size:13px;overflow-wrap:anywhere}
+.accessToken button{flex:none;width:32px;height:32px;padding:0;justify-content:center;border-radius:4px}
+#shareProject form.projectMember{margin:0}
+.projectMember,.projectInvite{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:12px 4px;border-bottom:1px solid var(--line);font-size:15px}
+.projectMember:hover,.projectInvite:hover{background:var(--hover)}
+.memberEmail{display:grid;grid-template-columns:2em minmax(0,1fr);align-items:center;min-width:0;overflow-wrap:anywhere}
+.memberEmail small{display:block}
+.memberRole{color:var(--muted);text-align:right}
+.memberActions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-left:auto}
+.memberActions .choiceField{width:160px}
+.confirmChange{display:flex;gap:6px}
+.confirmChange button{height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--border);font-weight:600}
+.projectInvite>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.revokeInvite{width:32px;height:32px;padding:0;justify-content:center;color:var(--muted)}
+#shareProject footer{margin:0;padding:12px 16px;border-top:1px solid var(--line);align-items:center}
+.shareSuccess{display:flex;align-items:center;gap:6px;margin-right:auto;color:var(--ink)}
+.shareSuccess svg{color:var(--success,#1d8a4d);width:20px;height:20px}
+#shareProject .copyLink{margin:4px 0 12px}
+#shareProject .copyLink p{margin:0!important}
+#transferOwnership>p{margin:16px}
+#transferOwnership footer{margin:0;padding:12px 16px;border-top:1px solid var(--line)}
+#transferOwnership button.primary{height:38px;padding:0 16px;border-radius:6px;font-weight:600;color:white;background:var(--accent)}

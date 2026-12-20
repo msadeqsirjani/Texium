@@ -1,8 +1,10 @@
 import {dialogs} from "../ui/panels";
+import {serverMode} from "../session";
+import {permissions} from "./permissions";
 import {editEquation} from "../editor/equation";
 import {review} from "../review/review";
 import {showHistory} from "../history/history";
-import {editor, files, request, state} from "./context";
+import {editor, files, projectId, request, state} from "./context";
 import {$, main} from "./dom";
 import {compile, recompileFresh, stopBuild} from "./build";
 import {goTo} from "./documents";
@@ -59,15 +61,17 @@ export const actions = {
         else if (files.has(state.active)) saved().catch(report).then(() => showHistory(historyData()));
     },
     comments:()=>review.toggle(),
-    share: (): void => dialogs.current!.export({source:actions.export,archive:async()=>{await saved();await exportProject();},
+    // On a server, Share manages who can open the project. Locally it exports a copy.
+    share: (): void => serverMode ? dialogs.current!.share({project:projectId,name:state.project.name,role:state.project.role??"owner"}) : actions.exportCopy(),
+    exportCopy: (): void => dialogs.current!.export({source:actions.export,archive:async()=>{await saved();await exportProject();},
         review:async()=>{
             await saved();
             return new File([await (await request("review")).blob()],state.project.name+" - review.zip",{type:"application/zip"});
         },pdf:state.preview ? ()=>$("download").click() : undefined}),
     // Menus opened by a toolbar or header button.
     projectMenu:(node:HTMLElement):void=>popup(node,[item("Submit",prepareSubmission),section(),...downloads().children,
-        section(),item("Make a copy",copyProject),item("Rename",renameProject),section(),item("Project info",actions.project),
-        item("Project settings",actions.settings),item("Version history",actions.history),item("Export a copy",actions.share),item("All projects",actions.projects)]),
+        section(),item("Make a copy",copyProject),...(permissions.owner?[item("Rename",renameProject)]:[]),section(),item("Project info",actions.project),
+        item("Project settings",actions.settings),item("Version history",actions.history),item("Export a copy",actions.exportCopy),item("All projects",actions.projects)]),
     layoutMenu:(node:HTMLElement)=>popup(node,layoutMenu()),
     compiler:(node:HTMLElement):void=>{
         const option=(label:string,id:"automatic"|"compileMode"|"stopOnError",value:string|boolean)=>
@@ -83,7 +87,7 @@ export const actions = {
     mobileMenu:(node:HTMLElement):void=>{
         const groups=headerMenus();
         popup(node,[...menuNames.map(name=>branch(name,groups[name])),section(),item("Version history",actions.history),
-            item("Comments",reviewComments),item("Share",actions.share),item("Export",actions.share),item("Show in PDF",actions.locate),item("Project settings",actions.settings)]);
+            item("Comments",reviewComments),item("Share",actions.share),item("Export",actions.exportCopy),item("Show in PDF",actions.locate),item("Project settings",actions.settings)]);
     },
     math:(node:HTMLElement)=>popup(node,[{...item("Inline",()=>editEquation(editor.view,false)),icon:"inline"},
         {...item("Display",()=>editEquation(editor.view,true)),icon:"display"}]),

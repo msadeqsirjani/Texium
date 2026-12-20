@@ -4,16 +4,10 @@ import {Notification} from "../ui/notification";
 import {request,type User} from "./api";
 import {Field,Form} from "./form";
 import {AccountHeader} from "./header";
+import {CopyLink} from "../ui/copy-link";
 
 type Person={id:number;email:string;name:string;admin:boolean;suspended:boolean;activated:boolean;projects:number;seen:number|null;you:boolean};
 type Link={link:string;time:string;email:string};
-
-function CopyLink({link,time,email}:Link){
-    const [copied,setCopied]=useState(false);
-    return <div role="status"><p>Send this link to {email}. It works once, for {time}.</p>
-        <div className="accountLink"><input readOnly value={link} aria-label={"Link for "+email} onFocus={e=>e.target.select()}/>
-            <button onClick={()=>{void navigator.clipboard.writeText(link).then(()=>setCopied(true));}}>{copied?"Copied":"Copy"}</button></div></div>;
-}
 
 export function Admin(){
     const [user,setUser]=useState<User>();
@@ -54,7 +48,7 @@ export function Admin(){
                     <Field label="Email" name="email" type="email" autoComplete="off"/>
                     <Field label="Name" name="name" autoComplete="off" maxLength={80}/>
                 </Form>
-                {link&&<CopyLink {...link}/>}
+                {link&&<CopyLink link={link.link} label={"Link for "+link.email}><p>Send this link to {link.email}. It works once, for {link.time}.</p></CopyLink>}
             </section>
             <section className="accountUsers"><h2>Users</h2>
                 {people&&<table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Projects</th><th>Last login</th><th><span className="srOnly">Actions</span></th></tr></thead>

@@ -18,6 +18,10 @@ body:has(.accountPage,.accountSettings){min-height:100dvh;overflow:auto;backgrou
 .accountForm button[type=submit]{justify-self:start;height:40px;padding:0 20px;border-radius:20px;font-weight:600;background:var(--accent);color:white}
 .accountPage .accountForm button[type=submit]{justify-self:stretch}
 .accountForm button[type=submit]:enabled:hover{background:var(--accent-ink)}
+.accountPrimary{width:100%;height:40px;padding:0 20px;justify-content:center;border-radius:20px;font-weight:600;background:var(--accent);color:white}
+.accountPrimary:enabled:hover{background:var(--accent-ink)}
+.accountPrimary:disabled{opacity:.6}
+.accountCard>.notification{margin-bottom:16px}
 .accountSecondary{height:36px;padding:0 16px;border:1px solid var(--subtle);border-radius:18px;font-weight:600}
 :is(.accountPage,.accountSettings) .notification{min-width:0;margin:0}
 .accountCard .accountNote{margin:16px 0 0;font-size:14px;color:var(--muted)}
@@ -38,8 +42,8 @@ body:has(.accountPage,.accountSettings){min-height:100dvh;overflow:auto;backgrou
 .accountActions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .accountActions button{height:30px;padding:0 10px;border:1px solid var(--subtle);border-radius:15px;font-size:13px}
 .accountUsers .danger{color:var(--danger);border-color:var(--danger)}
-.accountLink{display:flex;gap:8px;align-items:center;margin-top:12px}
-.accountLink input{flex:1;min-width:0;height:36px;padding:0 8px;font:13px monospace;border:1px solid var(--subtle);border-radius:4px;background:var(--hover);color:var(--ink)}
-.accountLink button{height:36px;padding:0 14px;border:1px solid var(--subtle);border-radius:18px;font-weight:600}
+.copyLinkRow{display:flex;gap:8px;align-items:center;margin-top:12px}
+.copyLinkRow input{flex:1;min-width:0;height:36px;padding:0 8px;font:13px monospace;border:1px solid var(--subtle);border-radius:4px;background:var(--hover);color:var(--ink)}
+.copyLinkRow button{height:36px;padding:0 14px;border:1px solid var(--subtle);border-radius:18px;font-weight:600}
 .accountBadge{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;background:var(--hover);color:var(--muted)}
 .accountBadge.warn{background:#fcf1e3;color:#8f5514}
