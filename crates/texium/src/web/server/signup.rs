@@ -4,7 +4,7 @@
 //! signed up themselves do not appear on their project list.
 use super::super::{error, Failure};
 use super::{
-    accounts::{self, get_meta, new_token, record, set_meta, User},
+    accounts::{self, get_meta, new_token, record, set_meta, Purpose, User},
     http::{fields, Guest},
     now, Server,
 };
@@ -130,7 +130,8 @@ pub async fn sign_up(
     let name = accounts::clean_name(&name)?;
     // A few accounts per address and hour, so a script cannot fill the server.
     let address = server.address(peer, &headers);
-    server
+    let mailing = server.mail.is_some();
+    let (response, confirm) = server
         .clone()
         .blocking(move |server| {
             allowed(&server.db(), &token)?;
@@ -149,15 +150,32 @@ pub async fn sign_up(
             let db = server.db();
             let id = register(&db, &email, &name, &hash, now())?;
             let session = accounts::start_session(&db, id, now())?;
+            // With email, a link confirms the address.
+            let confirm = match mailing {
+                true => Some(accounts::create_link(
+                    &db,
+                    Some(id),
+                    Purpose::Confirm,
+                    now(),
+                )?),
+                false => None,
+            };
             let user = User {
                 id,
                 email,
                 name,
                 admin: false,
             };
-            Ok(server.signed_in(&user, &session))
+            Ok((
+                server.signed_in(&user, &session),
+                confirm.map(|token| (user, token)),
+            ))
         })
-        .await
+        .await?;
+    if let Some((user, token)) = confirm {
+        server.email_confirmation(&user.email, &user.name, &token);
+    }
+    Ok(response)
 }
 
 /// The sign-up setting and, when it uses one, the link to share.
@@ -207,6 +225,114 @@ pub async fn new_link(
         })
         .await?;
     setting(State(server)).await
+}
+
+pub fn confirmed(db: &Connection, user: i64) -> Result<bool, Failure> {
+    db.query_row(
+        "SELECT email_confirmed FROM users WHERE id = ?1",
+        [user],
+        |row| row.get(0),
+    )
+    .map_err(error)
+}
+
+fn no_email() -> Failure {
+    (
+        StatusCode::NOT_FOUND,
+        "Email is off on this server. Ask your administrator for a link.".into(),
+    )
+}
+
+/// Confirm an address with the link from the confirmation email.
+pub async fn confirm(State(server): State<Arc<Server>>, body: String) -> Result<String, Failure> {
+    let [token] = fields(&body, ["token"])?;
+    let user = server
+        .run(move |db| accounts::confirm_email(db, &token, now()))
+        .await?;
+    Ok(json!({"email": user.email}).to_string())
+}
+
+/// Send the confirmation email again.
+pub async fn resend(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+) -> Result<&'static str, Failure> {
+    let user = super::http::me(visitor)?.user;
+    if server.mail.is_none() {
+        return Err(no_email());
+    }
+    if !server
+        .limits
+        .take(&format!("confirm:{}", user.id), 3, 3600, now())
+    {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "We sent several emails already. Check your spam folder, or try again in an hour."
+                .into(),
+        ));
+    }
+    let id = user.id;
+    let token = server
+        .run(move |db| {
+            if confirmed(db, id)? {
+                return Err((
+                    StatusCode::CONFLICT,
+                    "Your email address is confirmed already.".into(),
+                ));
+            }
+            accounts::create_link(db, Some(id), Purpose::Confirm, now())
+        })
+        .await?;
+    server.email_confirmation(&user.email, &user.name, &token);
+    Ok("{}")
+}
+
+/// Email a reset link, or an activation link to an account without a password.
+/// The answer is the same whether or not the address has an account.
+pub async fn request_reset(
+    State(server): State<Arc<Server>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<String, Failure> {
+    let [email] = fields(&body, ["email"])?;
+    let email = accounts::clean_email(&email)?;
+    if server.mail.is_none() {
+        return Err(no_email());
+    }
+    // Overleaf allows 6 requests per address in a minute.
+    let address = server.address(peer, &headers);
+    if !server
+        .limits
+        .take(&format!("reset:{address}"), 6, 60, now())
+    {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many requests. Please wait a minute and try again.".into(),
+        ));
+    }
+    // A few emails per account and hour, so nobody can flood someone's inbox.
+    let send = server
+        .limits
+        .take(&format!("reset-email:{email}"), 3, 3600, now());
+    let origin = server.origin.clone();
+    let to = email.clone();
+    let link = server
+        .run(move |db| {
+            let Some((user, hash, suspended)) = accounts::find(db, &email)? else {
+                return Ok(None);
+            };
+            if suspended || !send {
+                return Ok(None);
+            }
+            let (link, _) = super::admin::password_link(db, &origin, user.id, hash.is_some())?;
+            Ok(Some((link, hash.is_none())))
+        })
+        .await?;
+    if let Some((link, activate)) = link {
+        server.email_password(&to, &link, activate);
+    }
+    Ok(json!({"sent": true}).to_string())
 }
 
 #[cfg(test)]

@@ -25,6 +25,13 @@ impl Server {
     }
 }
 
+fn project_name(db: &rusqlite::Connection, id: &str) -> Result<String, Failure> {
+    db.query_row("SELECT name FROM projects WHERE id = ?1", [id], |row| {
+        row.get(0)
+    })
+    .map_err(super::super::error)
+}
+
 fn json_body(body: &str) -> Result<Value, Failure> {
     serde_json::from_str(body).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid request.".into()))
 }
@@ -65,27 +72,35 @@ pub async fn invite(
             "Too many invites. Please wait a while.".into(),
         ));
     }
-    let links = server.clone();
-    server
+    let sender = user.name.clone();
+    let (invite, token, project) = server
         .run(move |db| {
             let (invite, token) = sharing::invite(db, &access.id, &user, &email, role, now())?;
-            Ok(json!({"invite": invite, "link": links.invite_link(&token)}).to_string())
+            Ok((invite, token, project_name(db, &access.id)?))
         })
-        .await
+        .await?;
+    let link = server.invite_link(&token);
+    let to = invite["email"].as_str().unwrap_or_default().to_owned();
+    let emailed = server.email_invite(&to, &sender, &project, &link);
+    Ok(json!({"invite": invite, "link": link, "emailed": emailed}).to_string())
 }
 
 pub async fn resend(
     State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
     Extension(access): Extension<Access>,
     Route(id): Route<i64>,
 ) -> Result<String, Failure> {
-    let links = server.clone();
-    server
+    let sender = me(visitor)?.user.name;
+    let (email, token, project) = server
         .run(move |db| {
             let (email, token) = sharing::resend(db, &access.id, id, now())?;
-            Ok(json!({"email": email, "link": links.invite_link(&token)}).to_string())
+            Ok((email, token, project_name(db, &access.id)?))
         })
-        .await
+        .await?;
+    let link = server.invite_link(&token);
+    let emailed = server.email_invite(&email, &sender, &project, &link);
+    Ok(json!({"email": email, "link": link, "emailed": emailed}).to_string())
 }
 
 pub async fn revoke(

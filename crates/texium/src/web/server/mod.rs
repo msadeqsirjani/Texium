@@ -4,9 +4,11 @@ mod accounts;
 mod admin;
 mod collaborators;
 mod db;
+mod emails;
 mod http;
 mod library;
 mod limits;
+mod mail;
 mod quota;
 mod sharing;
 mod signup;
@@ -38,6 +40,15 @@ use std::{
 };
 use texium_core::Sandbox;
 
+/// Where email goes. The password comes from TEXIUM_SMTP_PASSWORD, so it
+/// appears in no command line and no file of the server.
+#[derive(Debug, Eq, PartialEq)]
+pub struct Mail {
+    pub url: String,
+    pub from: String,
+    pub user: Option<String>,
+}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Command {
     Start {
@@ -47,6 +58,7 @@ pub enum Command {
         trust_users: bool,
         /// Run builds in the machine's sandbox when it has one.
         sandbox: bool,
+        mail: Option<Mail>,
     },
     AddUser {
         data: PathBuf,
@@ -75,6 +87,8 @@ struct Server {
     _lock: std::fs::File,
     /// Where builds run. None runs them as the server's own user.
     sandbox: Option<Sandbox>,
+    /// How to send email, when the server has an SMTP server.
+    mail: Option<mail::Mailer>,
     /// Scheme and authority that browsers use, such as https://tex.example.org
     origin: String,
 }
@@ -161,7 +175,15 @@ pub fn run(command: Command) -> io::Result<()> {
             url,
             trust_users,
             sandbox,
+            mail,
         } => {
+            let mail = mail
+                .map(|mail| {
+                    let password = std::env::var("TEXIUM_SMTP_PASSWORD").ok();
+                    mail::Mailer::new(&mail.url, mail.user, password, &mail.from)
+                })
+                .transpose()
+                .map_err(io::Error::other)?;
             let url = url
                 .as_deref()
                 .map(parse_url)
@@ -174,7 +196,7 @@ pub fn run(command: Command) -> io::Result<()> {
                 .flatten();
             check_exposure(&listen, url.as_ref(), trust_users, sandbox.is_some())
                 .map_err(io::Error::other)?;
-            start(&data, listen, url.map(|(origin, _)| origin), sandbox)
+            start(&data, listen, url.map(|(origin, _)| origin), sandbox, mail)
         }
         Command::AddUser { data, email, name } => {
             let (db, origin) = existing(&data)?;
@@ -235,6 +257,8 @@ fn router(server: Arc<Server>) -> Router {
         .route("/account", page.clone())
         .route("/admin", page.clone())
         .route("/register", page.clone())
+        .route("/confirm", page.clone())
+        .route("/forgot", page.clone())
         .route("/invite", page.clone())
         .route("/join", page)
         .route("/{asset}", get(assets::asset))
@@ -270,6 +294,9 @@ fn router(server: Arc<Server>) -> Router {
         )
         .route("/api/admin/signup/link", post(signup::new_link))
         .route("/api/register", post(signup::sign_up))
+        .route("/api/confirm", post(signup::confirm))
+        .route("/api/account/confirmation", post(signup::resend))
+        .route("/api/password/reset", post(signup::request_reset))
         .route("/api/projects", get(library::list).post(library::bundle))
         .route(
             "/api/projects/settings",
@@ -321,6 +348,7 @@ fn start(
     listen: SocketAddr,
     url: Option<String>,
     sandbox: Option<Sandbox>,
+    mail: Option<mail::Mailer>,
 ) -> io::Result<()> {
     let lock = db::lock(data)?;
     let database = db::open(data, true)?;
@@ -354,6 +382,10 @@ fn start(
                 "Builds run without a sandbox. They can read every file this account can read."
             ),
         }
+        match &mail {
+            Some(mail) => println!("Email goes through {}.", mail.describe()),
+            None => println!("Email is off. Copy links from the pages and send them yourself."),
+        }
         println!("Server data: {}. Press Ctrl+C to stop.", data.display());
         let server = Arc::new(Server {
             database: Mutex::new(database),
@@ -363,6 +395,7 @@ fn start(
             open: Mutex::default(),
             _lock: lock,
             sandbox,
+            mail,
             origin,
         });
         let app = router(server).into_make_service_with_connect_info::<SocketAddr>();

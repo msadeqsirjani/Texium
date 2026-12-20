@@ -45,15 +45,18 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
         // Invite pages explain themselves to visitors who are not signed in.
         (
             "GET",
-            "/login" | "/setup" | "/activate" | "/reset" | "/invite" | "/join" | "/register",
+            "/login" | "/setup" | "/activate" | "/reset" | "/invite" | "/join" | "/register"
+            | "/confirm" | "/forgot",
         )
         | ("GET" | "POST", "/api/session")
-        | ("POST", "/api/setup" | "/api/link" | "/api/password" | "/api/register") => Gate::Open,
+        | ("POST", "/api/setup" | "/api/link" | "/api/password" | "/api/register")
+        | ("POST", "/api/confirm" | "/api/password/reset") => Gate::Open,
         ("GET", "/account")
         | ("DELETE", "/api/session")
         | ("PUT", "/api/account" | "/api/account/password")
         | ("GET" | "DELETE", "/api/account/sessions")
         | ("GET", "/api/account/usage")
+        | ("POST", "/api/account/confirmation")
         | ("GET", "/api/invites")
         | ("POST", "/api/invites/{id}" | "/api/invite" | "/api/join") => Gate::SignedIn,
         ("GET", "/admin")
@@ -89,7 +92,7 @@ fn needs_json(path: &str) -> bool {
     !path.starts_with("/api/")
         || [
             "session", "setup", "link", "password", "account", "admin", "sharing", "invites",
-            "invite", "join", "register",
+            "invite", "join", "register", "confirm",
         ]
         .iter()
         .any(|name| path[5..].split('/').next() == Some(name))
@@ -340,17 +343,21 @@ pub async fn page(visitor: Guest, route: MatchedPath) -> Response {
 }
 
 pub async fn session(State(server): State<Arc<Server>>, visitor: Guest) -> Result<String, Failure> {
-    let (ready, open) = server
-        .run(|db| {
-            Ok((
-                accounts::has_users(db)?,
-                signup::mode(db)? == signup::Mode::Open,
-            ))
+    let id = visitor.0.as_ref().map(|visitor| visitor.user.id);
+    let (ready, open, confirmed) = server
+        .run(move |db| {
+            let confirmed = id.map(|id| signup::confirmed(db, id)).transpose()?;
+            let open = signup::mode(db)? == signup::Mode::Open;
+            Ok((accounts::has_users(db)?, open, confirmed))
         })
         .await?;
-    let user = visitor.0.map(|v| describe(&v.user));
-    // The login page offers to register only when anyone may.
-    Ok(json!({"user": user, "ready": ready, "signUp": open}).to_string())
+    let mut user = visitor.0.map(|v| describe(&v.user));
+    if let (Some(user), Some(confirmed)) = (&mut user, confirmed) {
+        user["confirmed"] = confirmed.into();
+    }
+    // The login page offers to register only when anyone may, and a reset by email.
+    let mail = server.mail.is_some();
+    Ok(json!({"user": user, "ready": ready, "signUp": open, "mail": mail}).to_string())
 }
 
 impl Server {

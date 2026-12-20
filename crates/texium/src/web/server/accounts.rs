@@ -31,6 +31,8 @@ pub enum Purpose {
     Setup,
     Activate,
     Reset,
+    /// Confirm the email address of someone who signed up themselves.
+    Confirm,
 }
 
 impl Purpose {
@@ -39,10 +41,11 @@ impl Purpose {
             Self::Setup => "setup",
             Self::Activate => "activate",
             Self::Reset => "reset",
+            Self::Confirm => "confirm",
         }
     }
     fn parse(name: &str) -> Option<Self> {
-        [Self::Setup, Self::Activate, Self::Reset]
+        [Self::Setup, Self::Activate, Self::Reset, Self::Confirm]
             .into_iter()
             .find(|purpose| purpose.name() == name)
     }
@@ -51,6 +54,7 @@ impl Purpose {
             Self::Setup => 24 * 60 * 60,
             Self::Activate => 7 * 24 * 60 * 60,
             Self::Reset => 60 * 60,
+            Self::Confirm => 7 * 24 * 60 * 60,
         }
     }
 }
@@ -286,10 +290,14 @@ pub fn use_link(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
     let link = read_link(&change, token, now)?;
+    if !matches!(link.purpose, Purpose::Activate | Purpose::Reset) {
+        return Err(expired());
+    }
     let user = link.user.ok_or_else(expired)?;
+    // The link reached its owner, so the address works.
     change
         .execute(
-            "UPDATE users SET password_hash = ?1, name = ?2 WHERE id = ?3",
+            "UPDATE users SET password_hash = ?1, name = ?2, email_confirmed = 1 WHERE id = ?3",
             params![password_hash, name.unwrap_or(&user.name), user.id],
         )
         .map_err(error)?;
@@ -306,6 +314,27 @@ pub fn use_link(
     record(&change, Some(user.id), action, now)?;
     change.commit().map_err(error)?;
     Ok(user.id)
+}
+
+/// Confirm an address with the link that was sent to it.
+pub fn confirm_email(db: &Connection, token: &str, now: i64) -> Result<User, Failure> {
+    let link = read_link(db, token, now)?;
+    let user = link
+        .user
+        .filter(|_| link.purpose == Purpose::Confirm)
+        .ok_or_else(expired)?;
+    db.execute(
+        "UPDATE users SET email_confirmed = 1 WHERE id = ?1",
+        [user.id],
+    )
+    .map_err(error)?;
+    db.execute(
+        "DELETE FROM one_time_tokens WHERE user_id = ?1 AND purpose = 'confirm'",
+        [user.id],
+    )
+    .map_err(error)?;
+    record(db, Some(user.id), "confirm email", now)?;
+    Ok(user)
 }
 
 pub fn rename(db: &Connection, id: i64, name: &str) -> Result<(), Failure> {

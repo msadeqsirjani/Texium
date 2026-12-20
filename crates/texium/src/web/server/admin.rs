@@ -59,13 +59,15 @@ pub async fn add(State(server): State<Arc<Server>>, body: String) -> Result<Stri
     let email = accounts::clean_email(&email)?;
     let name = accounts::clean_name(&name)?;
     let origin = server.origin.clone();
-    server
+    let to = email.clone();
+    let (link, time) = server
         .run(move |db| {
             let id = accounts::add_user(db, &email, &name, now())?;
-            let (link, time) = password_link(db, &origin, id, false)?;
-            Ok(json!({"link": link, "time": time}).to_string())
+            password_link(db, &origin, id, false)
         })
-        .await
+        .await?;
+    let emailed = server.email_password(&to, &link, true);
+    Ok(json!({"link": link, "time": time, "emailed": emailed}).to_string())
 }
 
 pub async fn link(
@@ -73,13 +75,15 @@ pub async fn link(
     Route(id): Route<i64>,
 ) -> Result<String, Failure> {
     let origin = server.origin.clone();
-    server
+    let (link, time, to, activated) = server
         .run(move |db| {
             let person = find(db, id)?;
             let (link, time) = password_link(db, &origin, id, person.activated)?;
-            Ok(json!({"link": link, "time": time}).to_string())
+            Ok((link, time, person.user.email, person.activated))
         })
-        .await
+        .await?;
+    let emailed = server.email_password(&to, &link, !activated);
+    Ok(json!({"link": link, "time": time, "emailed": emailed}).to_string())
 }
 
 fn find(db: &Connection, id: i64) -> Result<store::Person, Failure> {

@@ -109,6 +109,18 @@ ALTER TABLE users ADD COLUMN storage_limit INTEGER;
 -- People who sign up themselves have an address that nobody confirmed.
 ALTER TABLE users ADD COLUMN email_confirmed INTEGER NOT NULL DEFAULT 1;
 ",
+    "
+-- SQLite cannot change a CHECK constraint, so the table is copied.
+CREATE TABLE one_time_tokens_new (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('setup', 'activate', 'reset', 'confirm')),
+    expires_at INTEGER NOT NULL
+) STRICT;
+INSERT INTO one_time_tokens_new SELECT token_hash, user_id, purpose, expires_at FROM one_time_tokens;
+DROP TABLE one_time_tokens;
+ALTER TABLE one_time_tokens_new RENAME TO one_time_tokens;
+",
 ];
 
 fn failure(error: rusqlite::Error) -> io::Error {
