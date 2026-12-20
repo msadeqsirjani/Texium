@@ -1,5 +1,8 @@
 """Check accounts, sessions and request rules of `texium server` over HTTP."""
 import argparse
+import os
+import shutil
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -50,13 +53,14 @@ class Client:
             self.session = found[1] or None
         self.location = res.getheader("Location")
         self.etag = res.getheader("ETag")
+        self.report = res.getheader("X-Texium-Report")
         return json.loads(text) if text[:1] in "{[" and text else text
 
 
 @contextmanager
-def serving(binary, data, *options):
+def serving(binary, data, *options, env=None):
     with subprocess.Popen([binary, "server", "start", "--data", data, "--listen", "127.0.0.1:0", *options],
-                          stdout=subprocess.PIPE, text=True) as server:
+                          stdout=subprocess.PIPE, text=True, env=env) as server:
         try:
             lines = []
             while not lines or not lines[-1].startswith("Server data"):
@@ -88,7 +92,8 @@ def main():
         command(binary, "add-user", "ada@example.org", "--data", data, ok=False)
         assert not data.exists()
         for unsafe in (["--listen", "0.0.0.0:0"], ["--url", "http://tex.example.org"],
-                       ["--url", "https://tex.example.org"], ["--url", "https://tex.example.org/x", "--trust-users"]):
+                       ["--url", "https://tex.example.org", "--no-sandbox"],
+                       ["--url", "https://tex.example.org/x", "--trust-users"]):
             command(binary, "start", "--data", data, *unsafe, ok=False)
         assert not data.exists()
         (temp / "paper").mkdir()
@@ -96,7 +101,13 @@ def main():
         assert "not empty" in command(binary, "start", "--data", temp / "paper", ok=False)
         assert [p.name for p in (temp / "paper").iterdir()] == ["main.tex"]
 
-        with serving(binary, data) as (output, _):
+        # The server's home holds a secret that builds must not read.
+        home = temp / "home"
+        home.mkdir()
+        (home / "secret.tex").write_text("HOME-SECRET")
+        sandboxed = sys.platform == "darwin" or bool(shutil.which("bwrap"))
+        with serving(binary, data, env=os.environ | {"HOME": str(home)}) as (output, _):
+            assert ("Builds run in" in output) == sandboxed, output
             origin, setup = link(output, "setup")
             address = (lambda host, port: (host, int(port)))(*origin.split("://")[1].split(":"))
             new = lambda: Client(address, origin)
@@ -243,7 +254,7 @@ def main():
             local = temp / "local"
             (local / "Texium Projects/Notes").mkdir(parents=True)
             (local / "main.tex").write_text("\\documentclass{article}\\begin{document}Local\\end{document}")
-            (local / "Texium Projects/Notes/main.tex").write_text("notes")
+            (local / "Texium Projects/Notes/main.tex").write_text("NOTES-SECRET")
             (local / "Texium Projects/Notes/.secret").write_text("x")
             imported = command(binary, "import", local, "--owner", "bo@example.org", "--data", data)
             assert "Imported local" in imported and "Imported Notes" in imported, imported
@@ -357,8 +368,9 @@ def main():
             text = ada.request("GET", "/api/source", 200, **at)
             slow = text.replace("\\begin{document}", "\\begin{document}\\newcount\\ticks \\loop\\advance\\ticks by 1 \\ifnum\\ticks<60000000 \\repeat")
             ada.request("PUT", "/api/source", 200, slow, If_Match=ada.etag, **at)
+            saved = ada.etag
             with ThreadPoolExecutor(max_workers=1) as worker:
-                job = worker.submit(ada.request, "POST", "/api/build", 409, "", If_Match=ada.etag, X_Texium_Build="slow", **at)
+                job = worker.submit(ada.request, "POST", "/api/build", 409, "", If_Match=saved, X_Texium_Build="slow", **at)
                 time.sleep(1)
                 bo.request("DELETE", "/api/build/slow", 403, **at)
                 bo.request("DELETE", "/api/build/other", 404, **at)
@@ -367,6 +379,22 @@ def main():
                 canceller.session = ada.session
                 canceller.request("DELETE", "/api/build/slow", 202, **at)
                 assert job.result(timeout=10) == "Build cancelled."
+
+            # Builds see only their own project: not other projects, the server data or its home.
+            notes = next(p["id"] for p in bo.request("GET", "/api/projects", 200) if p["name"] == "Notes")
+            clean = text.replace("\\end{document}", "Sandboxed.\\end{document}")
+            ada.request("PUT", "/api/source", 200, clean, If_Match=saved, **at)
+            saved = ada.etag
+            assert ada.request("POST", "/api/build", 200, "", If_Match=saved, **at).startswith("%PDF")
+            for secret in (home / "secret.tex", data / "projects" / notes / "main.tex"):
+                spy = clean.replace("Sandboxed.", f"\\input{{{secret.resolve()}}}")
+                ada.request("PUT", "/api/source", 200, spy, If_Match=saved, **at)
+                saved = ada.etag
+                if not sandboxed:
+                    continue
+                failed = ada.request("POST", "/api/build", 422, "", If_Match=saved, **at)
+                log = ada.request("GET", f"/api/report/{ada.report}", 200, **at)["log"]
+                assert "not found" in log and "SECRET" not in log + failed, log[-600:]
 
             # Sharing links. A Viewer by link sees neither comments, history nor members.
             ada.request("PUT", "/api/sharing/links", 200, {"enabled": True}, **at)
@@ -445,6 +473,8 @@ def main():
         print("Verified private projects, administration and import")
         print("Verified invites, roles on every route, sharing links, ownership transfer and leaving")
         print("Verified comment authors, edit leases, version authors and stopping only your own build")
+        if sandboxed:
+            print("Verified that builds read neither other projects nor the server's home")
 
 
 if __name__ == "__main__":
