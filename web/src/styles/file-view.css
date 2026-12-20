@@ -1,0 +1,15 @@
+/* Asset preview, adapted from Overleaf (file-view.scss). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+#fileView{display:none}
+#editor.viewingFile>:not(#fileView,#message){display:none}
+#editor.viewingFile>#fileView{display:flex;flex:1;min-height:0;background:var(--panel)}
+.file-view{flex:1;min-width:0;overflow:auto;padding:12px;text-align:center}
+.file-view-buttons{display:flex;justify-content:center}
+.file-view-buttons button{border:1px solid var(--subtle);border-radius:16px;height:32px;padding:0 12px;font-weight:600}
+.file-view-image{height:90%;margin-top:12px}
+.file-view-image canvas{max-width:100%;max-height:100%;border:1px solid #677283;box-shadow:0 2px 3px #677283;background:white}
+.file-view-pdf{display:flex;flex-direction:column;align-items:center;width:max-content;max-width:100%;max-height:90%;overflow:auto;margin:12px auto auto;border:1px solid #677283;box-shadow:0 2px 3px #677283;background:white}
+.file-view-pdf .pdf-page{flex:none}
+.file-view-pdf .pdf-page:not(:last-of-type){border-bottom:1px solid #677283}
+.file-view .no-preview{font-size:24px;margin-top:16px;color:var(--muted)}
+.text-preview{margin-top:12px}
+.scroll-container{background:var(--panel);color:var(--ink);font:.8em/1.1 monospace;overflow:auto;border:1px solid var(--line);padding:8px 12px;text-align:left;white-space:pre}

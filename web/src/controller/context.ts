@@ -37,6 +37,8 @@ class State {
     finder!: ReturnType<typeof search>;
     suggestions!: ReturnType<typeof completion>;
     active = 0;
+    /** The asset shown in place of the editor. */
+    viewing?: string;
     busy = false;
     /** Settles when the automatic save in progress ends. */
     saving?: Promise<void>;

@@ -91,7 +91,6 @@ dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw
 #treeBar button,#outlineBar button{flex:none;padding:0;width:28px;border-radius:50%}
 #treeBar .disclosure,#outlineBar .disclosure{margin-right:auto;justify-content:start;gap:2px;font-weight:700;width:auto;flex:1 1 0;min-width:0;overflow:hidden;padding:0 4px;gap:0;border-radius:4px}
 .disclosure[aria-expanded=true] svg{transform:rotate(90deg)}
-#outline:empty::before{content:"No sections in this file";display:block;font-size:12px;color:var(--subtle);padding:6px 10px}
 @media(max-height:420px){
 #projectMenu{max-height:calc(100dvh - 140px)}
 .actionDialog .dialogTop{position:sticky;top:0;background:var(--panel);z-index:1}

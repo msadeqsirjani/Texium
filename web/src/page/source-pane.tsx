@@ -46,6 +46,7 @@ export function SourcePane(){
             <span className="crumbStatus"><span id="reviewMode"/></span></div>
         <span id="cursor" className="srOnly"/><span id="state" className="srOnly"/>
         <div id="surface"></div>
+        <div id="fileView"/>
         <div id="message" role="status" hidden>
             <button id="closeMessage" title="Dismiss error"><X/></button><div id="messageBody"/>
         </div>

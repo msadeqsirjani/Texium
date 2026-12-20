@@ -1,0 +1,17 @@
+/* File outline, adapted from Overleaf (outline.scss). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+#outline{padding:0 4px}
+#outlineBar:has(:disabled){opacity:.5}
+#outlineBar:has(:disabled)+#outline{display:none}
+#toggleOutline:disabled svg{transform:none}
+.outline-body-no-elements{text-align:center;padding:24px 24px 48px;font-size:14px}
+.outline-item-list{position:relative;list-style:none;margin:4px 0 0;padding:0 0 0 24px;display:flex;flex-direction:column;gap:4px}
+.outline-item-list::before{content:"";background:color-mix(in srgb,var(--border) 60%,transparent);top:6px;bottom:6px;width:1px;left:16px;position:absolute}
+.outline-item-list-root{padding-left:0}
+.outline-item-list-root::before{content:none}
+.outline-item-no-children{padding-left:26px}
+.outline-item-row{display:flex;overflow:hidden;white-space:nowrap}
+.outline-item-expand-collapse-btn{flex:none;width:32px;height:28px;padding:4px;margin-right:-6px;position:relative}
+.outline-item-expand-collapse-btn svg{width:17px;height:17px}
+#outline .outline-item-expand-collapse-btn svg{transform:none}
+.outline-item-link{display:block;flex:1;min-width:0;height:28px;padding:4px;font-size:14px;line-height:20px;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.outline-item-link-highlight,.outline-item-link-highlight:hover{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}

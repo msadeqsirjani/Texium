@@ -6,6 +6,8 @@ import "./styles/dashboard.css";
 import "./styles/logs.css";
 import "./styles/history.css";
 import "./styles/review.css";
+import "./styles/outline.css";
+import "./styles/file-view.css";
 import "./ui/tooltips";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";

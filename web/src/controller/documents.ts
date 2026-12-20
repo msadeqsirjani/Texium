@@ -1,45 +1,42 @@
 import {formattedGroups} from "../editor/format";
-import {renderFiles, type Change} from "../files/files";
+import {renderFileView} from "../files/file-view";
+import {clearPicked, renderFiles, type Change} from "../files/files";
+import {flatOutline, nestOutline, outlineHierarchy, type Outline} from "../outline/nest";
+import {renderOutline} from "../outline/outline";
 import {dirty, editor, files, key, projectId, request, state} from "./context";
 import {$, all, children, icon, main} from "./dom";
 import {delayedFlush, flush} from "./autosave";
 import {schedule} from "./build";
 import {button, message, report, result, status} from "./notify";
+import {showPDF} from "./pdf";
 import {popup} from "./popup";
 import {markReviews} from "./reviews";
 import type {Tree} from "./types";
 
+let sections: Outline[] = [], headings: number[] = [];
+const texFile = () => !state.viewing && /\.tex$/i.test(state.project.files[state.active]);
 function outline() {
-    $("outline").replaceChildren();
-    for(let n=0;n<=editor.lastLine();n++){
-        const match = editor.getLine(n).match(/^\s*\\(chapter|(?:sub)*section)\*?\{([^}]+)\}/);
-        if (!match) continue;
-        const node = button($("outline"), match[2], () => {
-            editor.setCursor(n, 0);
-            editor.focus();
-            if (innerWidth <= 840) main.classList.add("closed");
-        });
-        node.dataset.line = String(n);
-        const depth = match[1] === "chapter" ? 0 : 1 + (match[1].match(/sub/g) || []).length;
-        node.dataset.depth = String(depth);
-        node.style.paddingLeft = 24 * Math.max(1, depth) + "px";
-    }
+    const flat = texFile() ? flatOutline(editor.getValue()) : [];
+    sections = nestOutline(flat);
+    headings = flat.map(item => item.line);
+    $("toggleOutline").disabled = !texFile();
+}
+// Select the heading, and show it in the PDF after a double click.
+function jumpToLine(line: number, syncToPdf: boolean) {
+    editor.setCursor(line - 1, 0);
+    editor.focus();
+    if (syncToPdf) showPDF().catch(report);
+    else if (innerWidth <= 840) main.classList.add("closed");
 }
 function cursor() {
     const {line, ch} = editor.getCursor();
     const heading = editor.getLine(line).match(/^\s*\\(section|subsection|subsubsection|paragraph|subparagraph)\*?\{/);
     $("styleLabel").textContent = heading ? heading[1][0].toUpperCase()+heading[1].slice(1) : "Normal text";
+    const highlighted = headings.filter(number => number <= line+1).at(-1) ?? null;
     if(state.project){
-        const headings=all("button", $("outline")).filter(b=>Number(b.dataset.line)<=line);
-        // Show the current heading below its parents, each after a chevron.
-        const sections:string[]=[];
-        let depth=Infinity;
-        for(const heading of headings.reverse()){
-            if(Number(heading.dataset.depth)>=depth)continue;
-            depth=Number(heading.dataset.depth);
-            sections.unshift(heading.textContent!);
-        }
-        $("crumbSection").replaceChildren(...sections.flatMap(name=>[icon("crumb-chevron"),document.createTextNode(name)]));
+        renderOutline(sections, highlighted, jumpToLine);
+        $("crumbSection").replaceChildren(...outlineHierarchy(sections, highlighted ?? 0).flatMap(section=>
+            [icon("crumb-chevron"),document.createTextNode(section.title)]));
     }
     $("cursor").textContent = "Ln " + (line+1) + "   Col " + (ch+1);
     const from=editor.getCursor("from"),to=editor.getCursor("to");
@@ -48,9 +45,6 @@ function cursor() {
         const pressed=groups.some(g=>g.command===command && g.from<=from.ch && to.ch<=g.to);
         document.querySelector('.tools [data-action="'+action+'"]')!.setAttribute("aria-pressed",String(pressed));
     }
-    const nodes = children($("outline"));
-    const current = nodes.filter(n => Number(n.dataset.line) <= line).pop();
-    nodes.forEach(n => n.classList.toggle("current", n === current));
 }
 editor.on("cursorActivity", cursor);
 let refreshTimer: number | undefined;
@@ -66,6 +60,7 @@ editor.on("changes", () => {
 let opening = 0;
 export async function openFile(index: number) {
     const turn = ++opening;
+    closeFileView();
     if (!files.has(index)) {
         const response = await request("source", "GET", undefined, index);
         const doc = editor.createBuffer(await response.text());
@@ -129,8 +124,29 @@ async function closeTab(index: number,group: HTMLElement){
     if(index===state.active)openFile(Number((next.firstElementChild as HTMLElement).dataset.index)).catch(report);
     else editor.focus();
 }
+// Show an image, PDF or other asset in place of the editor.
+function viewFile(path: string) {
+    opening++;
+    state.viewing = path;
+    $("editor").classList.add("viewingFile");
+    main.classList.remove("pdfOnly");
+    const index = state.project.assets.indexOf(path);
+    renderFileView(path, async () => (await request("figure/"+index)).blob());
+    if (innerWidth <= 840) main.classList.add("closed");
+    outline();
+    cursor();
+}
+export function closeFileView() {
+    clearPicked();
+    if (!state.viewing) return;
+    state.viewing = undefined;
+    $("editor").classList.remove("viewingFile");
+    renderFileView();
+    outline();
+    cursor();
+}
 export function tree() {
-    renderFiles({project:state.project,popup,open:index=>openFile(index).catch(report),change:changeFile,report});
+    renderFiles({project:state.project,popup,open:index=>openFile(index).catch(report),view:viewFile,change:changeFile,report});
 }
 
 export const changeFile: Change = async (action, item, target, upload) => {
@@ -193,6 +209,7 @@ export const changeFile: Change = async (action, item, target, upload) => {
 };
 export async function goTo(index: number, line: number) {
     main.classList.remove("pdfOnly");
+    closeFileView();
     if (index !== state.active && !await openFile(index)) return;
     editor.setCursor(line, 0);
     editor.scrollIntoView({line, ch:0}, 100);

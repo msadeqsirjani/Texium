@@ -14,6 +14,7 @@ export type Change = (action:Action,item:string,path:string,upload?:Blob)=>Promi
 type Props = {
     project:Project;
     open:(index:number)=>void;
+    view:(path:string)=>void;
     popup:(anchor:HTMLElement,options:Record<string,()=>void>)=>void;
     change:Change;
     report?:(error:unknown)=>void;
@@ -40,7 +41,7 @@ function FileDialog({operation,change,dismiss}:{operation:Operation;change:Props
     const note = {
         create:"Create a UTF-8 source file (.tex, .bib, .sty or .cls).",
         folder:"Enter a folder name or a path inside an existing folder.",
-        upload:"Sources, PNG, JPG, PDF, SVG, EPS or CSV up to 2 MiB.",
+        upload:"Sources, PNG, JPG, GIF, PDF, SVG, EPS or CSV up to 2 MiB.",
         move:"Enter the new path from the project root. Update references in your document manually.",
         remove:"Permanently delete “"+item+"”? This cannot be undone."
     };
@@ -60,7 +61,7 @@ function FileDialog({operation,change,dismiss}:{operation:Operation;change:Props
         }}>
             <p id="fileNote">{note[action]}</p>
             {action==="upload" && <input id="fileUpload" type="file" ref={picker} aria-label="Choose file"
-                required accept=".tex,.bib,.sty,.cls,.png,.jpg,.jpeg,.pdf,.eps,.svg,.csv"
+                required accept=".tex,.bib,.sty,.cls,.png,.jpg,.jpeg,.gif,.pdf,.eps,.svg,.csv"
                 onChange={e=>setPath(prefix+(e.target.files?.[0]?.name??""))}/>}
             {action!=="remove" && <label id="pathLabel">Project path
                 <input id="filePath" ref={field} required value={path} onChange={e=>setPath(e.target.value)}
@@ -77,11 +78,16 @@ function FileDialog({operation,change,dismiss}:{operation:Operation;change:Props
     </Modal>;
 }
 
-function FileTree({project,open,popup,change,report}:Props) {
+// Opening a file from elsewhere moves the selection back to it.
+let resetPicked=()=>{};
+export const clearPicked=()=>resetPicked();
+
+function FileTree({project,open,view,popup,change,report}:Props) {
     const [operation,setOperation]=useState<Operation|null>(null);
     const [target,setTarget]=useState<string|null>(null);
     // A folder or asset can be selected without opening it. Only the selected item shows its menu button.
     const [picked,setPicked]=useState<string|null>(null);
+    useLayoutEffect(()=>{resetPicked=()=>setPicked(null);},[]);
     // Move a dragged project item into a folder, or upload files dropped from the system.
     async function drop(event:React.DragEvent,folder:string){
         event.preventDefault();
@@ -161,8 +167,8 @@ function FileTree({project,open,popup,change,report}:Props) {
             const Icon=fileIcon(item);
             return <div className={"fileRow"+(picked===item?" picked":"")} key={item} {...(index===0?{}:{...draggable(item),onContextMenu:context(item)})}>
                 <button data-index={index} title={item} onClick={()=>{
-                    setPicked(index===undefined?item:null);
-                    if(index!==undefined)open(index);
+                    if(index===undefined){setPicked(item);view(item);}
+                    else open(index);
                 }}>
                     <Icon/><span>{name}</span>
                 </button>

@@ -1,5 +1,6 @@
 import {renderMenu, type MenuItem} from "../ui/menus";
 import {$, children, main} from "./dom";
+import {closeFileView} from "./documents";
 import {layout} from "./layout";
 import {report} from "./notify";
 
@@ -36,6 +37,7 @@ export function popup(anchor:HTMLElement,options:MenuItem[]|Record<string,Run>,l
         return items.map(({run,...entry})=>entry.children?{...entry,children:prepare(entry.children)}:
             run?{...entry,run:()=>{
                 if(showEditor&&main.classList.contains("pdfOnly"))layout("split");
+                if(showEditor)closeFileView();
                 invoke(run);
             }}:entry);
     }

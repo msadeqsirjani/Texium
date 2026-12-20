@@ -145,7 +145,10 @@
   "PreviewOutline": "visibility@outline",
   "InfoOutline": "info@outline",
   "HelpOutline": "help@outline",
-  "WarningIcon": "warning"
+  "WarningIcon": "warning",
+  "AlignStart": "align_start",
+  "AlignEnd": "align_end",
+  "AlignSpaceEven": "align_space_even"
  },
  "sprite": {
   "bold": "format_bold",
