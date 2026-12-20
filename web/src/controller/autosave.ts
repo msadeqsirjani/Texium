@@ -38,7 +38,7 @@ export async function flush(automatic = true) {
     clearTimeout(flushTimeout);
     flushTimeout = undefined;
     await state.saving;
-    await flushLive();
+    await flushLive(true, !automatic);
     const saving = save(automatic);
     const settled = saving.then(() => {}, () => {});
     state.saving = settled;

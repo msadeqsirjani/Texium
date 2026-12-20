@@ -1,3 +1,5 @@
+import {followProject} from "./events";
+import {showConnectionNotice} from "../live/connection-notice";
 import {applyRole,permissions} from "./permissions";
 import {completion} from "../editor/completion";
 import {dialogs} from "../ui/panels";
@@ -39,6 +41,8 @@ try {
     attachReview();
     await openFile(0);
     refreshReviews().catch(report);
+    showConnectionNotice($("connectionAlerts"));
+    void followProject();
     window.addEventListener("focus",()=>refreshReviews().catch(report));
     const requestedFile=new URLSearchParams(location.search).get("file");
     const requestedIndex=state.project.files.indexOf(requestedFile ?? "");

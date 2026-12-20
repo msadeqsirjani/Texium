@@ -5,7 +5,7 @@ import {renderFileView} from "../files/file-view";
 import {clearPicked, renderFiles, type Change} from "../files/files";
 import {flatOutline, nestOutline, outlineHierarchy, type Outline} from "../outline/nest";
 import {renderOutline} from "../outline/outline";
-import {dirty, editor, files, projectId, request, state} from "./context";
+import {clientId, dirty, editor, files, projectId, request, state} from "./context";
 import {$, all, children, icon, main} from "./dom";
 import {delayedFlush, flush} from "./autosave";
 import {authorization} from "../session";
@@ -162,7 +162,7 @@ export const changeFile: Change = async (action, item, target, upload) => {
         throw Error("Enter a project path without hidden files or empty segments.");
     }
     const method = {create:"PUT",upload:"PUT",folder:"POST",move:"PATCH",remove:"DELETE"}[action];
-    const headers: Record<string, string> = {...authorization(), "X-Texium-Project":projectId, "X-Texium-Tree":String(state.project.generation)};
+    const headers: Record<string, string> = {...authorization(), "X-Texium-Project":projectId, "X-Texium-Tree":String(state.project.generation), "X-Texium-Client":clientId};
     const index = state.project.files.indexOf(item);
     const file = files.get(index);
     state.busy = true;
@@ -177,32 +177,10 @@ export const changeFile: Change = async (action, item, target, upload) => {
         const response = await fetch(url,{method,headers,body:action==="move"?target:upload});
         if (!response.ok) throw Error(await response.text());
         const next: Tree = await response.json();
-        // Rebind existing CodeMirror documents, including unsaved edits and undo history.
-        const positions = new Map(next.files.map((name,i)=>[name,i]));
-        const remap = state.project.files.map(name=>{
-            if (action==="move" && (name===item || name.startsWith(item+"/"))) name=target+name.slice(item.length);
-            return positions.get(name);
-        });
-        const previous = [...files];
-        const selected = remap[state.active] ?? 0;
-        opening++;
-        files.clear();
-        $("tabs").replaceChildren();
-        for (const [i,file] of previous) {
-            const moved = remap[i];
-            if (moved !== undefined) files.set(moved,file);
-        }
-        Object.assign(state.project,next);
         if (action === "move" || action === "remove") state.panels.moveMain(item, action === "move" ? target : "");
-        state.syncId = null;
-        state.editNumber++;
-        result("Preview needs a build","pending");
-        message("");
-        tree();
-        for (const [i,file] of files) if(!file.closed)addTab(i);
-        const destination = ["create","upload"].includes(action) ? positions.get(target) : undefined;
-        await openFile(selected);
-        if (destination !== undefined) await openFile(destination).catch(report);
+        await applyTree(next, name => action==="move" && (name===item || name.startsWith(item+"/")) ? target+name.slice(item.length) : name);
+        const destination = ["create","upload"].includes(action) ? next.files.indexOf(target) : -1;
+        if (destination >= 0) await openFile(destination).catch(report);
     } finally {
         state.busy = false;
         status();
@@ -210,6 +188,30 @@ export const changeFile: Change = async (action, item, target, upload) => {
         if (dirty()) schedule();
     }
 };
+/** Show a new file tree. Open files keep their edits and undo history under their
+ * new positions; `rename` maps old paths to new ones after a move. */
+export async function applyTree(next: Tree, rename: (name: string) => string = name => name) {
+    const positions = new Map(next.files.map((name,i)=>[name,i]));
+    const remap = state.project.files.map(name=>positions.get(rename(name)));
+    const previous = [...files];
+    const selected = remap[state.active] ?? 0;
+    opening++;
+    files.clear();
+    $("tabs").replaceChildren();
+    for (const [i,file] of previous) {
+        const moved = remap[i];
+        if (moved !== undefined) files.set(moved,file);
+        else file.live?.stop();
+    }
+    Object.assign(state.project,next);
+    state.syncId = null;
+    state.editNumber++;
+    result("Preview needs a build","pending");
+    message("");
+    tree();
+    for (const [i,file] of files) if(!file.closed)addTab(i);
+    await openFile(selected);
+}
 export async function goTo(index: number, line: number) {
     main.classList.remove("pdfOnly");
     closeFileView();

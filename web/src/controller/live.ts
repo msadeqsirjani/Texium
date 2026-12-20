@@ -2,11 +2,12 @@
 // server's text, so this replaces saving whole files.
 import {Connection,liveExtension,openDocument,type Api} from "../live/connection";
 import {authorization} from "../session";
-import {editor, files, projectId, state} from "./context";
+import {clientId, editor, files, projectId, state} from "./context";
 import {report, status} from "./notify";
 import type {OpenFile} from "./types";
 
-const headers=()=>({...authorization(),"X-Texium-Project":projectId});
+const headers=()=>({...authorization(),"X-Texium-Project":projectId,"X-Texium-Client":clientId});
+export const liveApi=()=>api;
 const api:Api={
     get:route=>fetch("/api/"+route,{headers:headers()}),
     post:(route,body)=>fetch("/api/"+route,{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body})
@@ -51,12 +52,13 @@ async function reload(old:OpenFile){
     }catch(error){report(error);}
 }
 
-/** Send every live edit to the server and, unless told not to, have it write them to disk now. */
-export async function flushLive(write=true){
+/** Send every live edit to the server and, unless told not to, have it write them to
+ * disk now. A `version` write starts a new history version, as a restore does. */
+export async function flushLive(write=true,version=false){
     const live=[...files.values()].filter(file=>file.live);
     if(!live.length)return;
     await Promise.all(live.map(file=>file.live!.flush()));
     if(!write)return;
-    const response=await api.post("live/write","{}");
+    const response=await api.post("live/write",JSON.stringify({version}));
     if(!response.ok)throw Error(await response.text()||response.statusText);
 }
