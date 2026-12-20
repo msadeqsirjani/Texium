@@ -360,8 +360,14 @@ Owners share a project with **Share** in the editor, as in Overleaf:
 
 Editors change files and compiler settings. Reviewers read and comment.
 Viewers read, compile and download. The server checks the role on every
-request, so a change takes effect at once. Live editing by two people in the
-same file is not available yet. See the [plan](docs/accounts-and-sharing.md).
+request, so a change takes effect at once.
+
+One person at a time edits a file. Others who open it read it, see each save as
+it happens, and can edit once the first person closes it. Comments, suggestions
+and history versions show who wrote them, and only authors change their own
+comments. Live editing by several people in one file is not available yet.
+
+To run a server for a group, follow the [deployment guide](docs/deployment.md).
 
 ```sh
 texium server start --data /path/to/server-data

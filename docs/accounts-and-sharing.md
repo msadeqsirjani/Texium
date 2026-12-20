@@ -1,6 +1,17 @@
 # Plan: accounts and project sharing
 
-Status: milestones 1 to 3 (A1–A7, B1–B7, C5) are done. Working together (M4) is next.
+Status: all four milestones are done. Next is a sandbox for builds, so that the
+server can open sign-up to people it does not trust.
+
+Changes made while building milestone 4:
+
+- A lease belongs to a person, not a browser tab. Two tabs of one person rely on
+  the existing revision check.
+- Builds take one slot per processor and stop after 3 minutes. A build that
+  waits more than 3 minutes for a slot is refused.
+- The owner may delete any comment. Messages from before accounts have no
+  author id, so only the owner deletes them.
+- Saves still wait while a build of the same project runs.
 
 Changes made while building milestone 3:
 
