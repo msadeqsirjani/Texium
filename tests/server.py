@@ -435,12 +435,20 @@ def main():
             # Only the person who started a build stops it. The file is edited live by now,
             # so builds compile whatever the server has: "If-Match: *".
             text = ada.request("GET", "/api/source", 200, **at)
-            slow = text.replace("\\begin{document}", "\\begin{document}\\newcount\\ticks \\loop\\advance\\ticks by 1 \\ifnum\\ticks<60000000 \\repeat")
+            slow = text.replace("\\begin{document}", "\\begin{document}\\newcount\\ticks \\loop\\advance\\ticks by 1 \\ifnum\\ticks<300000000 \\repeat")
             ada.request("PUT", "/api/source", 200, slow, If_Match=ada.etag, **at)
             saved = ada.etag
             with ThreadPoolExecutor(max_workers=1) as worker:
                 job = worker.submit(ada.request, "POST", "/api/build", 409, "", If_Match="*", X_Texium_Build="slow", **at)
                 time.sleep(1)
+                # Live edits reach the disk while TeX runs.
+                live = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+                push(bo, live["version"], [units(live["text"]), [0, "\n% During the build"]])
+                deadline = time.monotonic() + 6
+                while "During the build" not in (data / "projects" / made / "main.tex").read_text():
+                    assert time.monotonic() < deadline and not job.done()
+                    time.sleep(0.1)
+                assert not job.done()
                 bo.request("DELETE", "/api/build/slow", 403, **at)
                 bo.request("DELETE", "/api/build/other", 404, **at)
                 Client(address, origin, "texium").request("DELETE", "/api/build/slow", 401, **at)
@@ -501,6 +509,26 @@ def main():
             ada.request("GET", "/api/project", 404, **at)
             bo.request("DELETE", f"/api/sharing/members/{people['ada@example.org']['id']}", 404, **at)
             assert all(p["id"] != made for p in ada.request("GET", "/api/projects", 200))
+
+            # Changes to the project reach open editors as events, but not the tab that made them.
+            since = dee.request("GET", "/api/live/events", 200, **at)["next"]
+            generation = bo.request("GET", "/api/project", 200, **at)["generation"]
+            bo.request("PUT", "/api/files/notes.tex", 200, "", X_Texium_Tree=str(generation), X_Texium_Client="botab", **at)
+            bo.request("PUT", f"/api/projects/{made}", 200, meta | {"displayName": "Thesis renamed"})
+            bo.request("PUT", f"/api/sharing/members/{people['dee@example.org']['id']}", 200, {"role": "editor"}, **at)
+            news = dee.request("GET", f"/api/live/events?since={since}", 200, **at)
+            kinds = [(e["type"], e.get("client")) for e in news["events"]]
+            assert kinds == [("tree", "botab"), ("rename", None), ("access", None)], kinds
+            assert news["events"][1]["name"] == "Thesis renamed"
+            bo.request("GET", "/api/comments", 200, **at)
+            comments = bo.etag
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                waiting = worker.submit(dee.request, "GET", f"/api/live/events?since={news['next']}", 200, **at)
+                time.sleep(0.5)
+                assert not waiting.done()
+                bo.request("PUT", "/api/comments", 200, "[]", If_Match=comments, **at)
+                assert waiting.result(timeout=5)["events"][0]["type"] == "comments"
+            assert dee.request("GET", "/api/live/events?since=999999", 200, **at)["reload"]
 
             # Storage counts against the owner. A full account can delete, but not add.
             assert ada.request("GET", "/api/admin/limits", 200) == {"storage": 1 << 30}
