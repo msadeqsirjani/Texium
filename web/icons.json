@@ -55,6 +55,7 @@
   "Layers": "layers",
   "Lightbulb": "lightbulb",
   "Link": "add_link",
+  "Logout": "logout",
   "List": "format_list_bulleted",
   "ListOrdered": "format_list_numbered",
   "ListTree": "toc",
