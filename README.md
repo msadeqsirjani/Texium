@@ -345,8 +345,23 @@ Texium runs in two ways:
 - `texium server` is a web app for several people. Each person signs in and has
   their own projects, which the server stores in its data folder.
 
-Sharing projects between accounts is not available yet. It follows the
-[plan](docs/accounts-and-sharing.md).
+Owners share a project with **Share** in the editor, as in Overleaf:
+
+- **Invite** people by email as Editor, Reviewer or Viewer. Texium sends no
+  email, so copy the invite link and send it yourself. An invite works once,
+  for 30 days. It also waits on the invited person's project list.
+- **Link sharing** gives one link that lets people edit and one that lets them
+  view. Anyone with an account who opens a link joins the project. Turning link
+  sharing off stops the links and removes access for those who joined by link.
+  People who view through a link see neither comments nor history.
+- Change a member's role, remove them, or make them the owner. The previous
+  owner stays as an Editor. Members leave a project from the trash on their
+  project list.
+
+Editors change files and compiler settings. Reviewers read and comment.
+Viewers read, compile and download. The server checks the role on every
+request, so a change takes effect at once. Live editing by two people in the
+same file is not available yet. See the [plan](docs/accounts-and-sharing.md).
 
 ```sh
 texium server start --data /path/to/server-data

@@ -1,6 +1,16 @@
 # Plan: accounts and project sharing
 
-Status: milestones 1 (A1–A6) and 2 (A7, B1, B2, B7) are done. Sharing is next.
+Status: milestones 1 to 3 (A1–A7, B1–B7, C5) are done. Working together (M4) is next.
+
+Changes made while building milestone 3:
+
+- Sharing links follow Overleaf's two links: one to edit and one to view. Owners
+  turn link sharing on and off. Turning it off keeps the links, which work again
+  when it is back on. Viewers by link get the `Restricted` role.
+- Invite and link pages use the URL fragment, so tokens stay out of server logs.
+  Signing in from them returns to the same page.
+- Reviewers read and comment. They cannot suggest changes until C3 adds leases.
+- Members who joined by link are not listed in the share dialog, as in Overleaf.
 
 Changes made while building milestone 2:
 
