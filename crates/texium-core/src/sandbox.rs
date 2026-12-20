@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// A build may use this much memory and write files up to this size.
+#[cfg(unix)]
 const MEMORY: u64 = 4 << 30;
+#[cfg(unix)]
 const FILE_SIZE: u64 = 1 << 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
