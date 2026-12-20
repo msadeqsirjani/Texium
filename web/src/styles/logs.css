@@ -1,0 +1,44 @@
+/* Logs replace the PDF preview while open, with level tabs, entry cards and output actions. */
+#viewer:has(#report:not([hidden])) :is(#pdf,#review){display:none!important}
+#report{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:0}
+.logTabs{display:flex;align-items:stretch;background:var(--panel);border-bottom:1px solid var(--line);padding:0 4px;min-height:36px;overflow-x:auto;scrollbar-width:none}
+.logTabs button{height:auto;border-radius:0;border-bottom:3px solid transparent;padding:6px 8px;gap:6px;color:var(--muted);font-size:14px}
+.logTabs button:hover{background:none;color:var(--ink)}
+.logTabs button.active{color:var(--ink);border-bottom-color:var(--accent)}
+.logCount:empty{display:none}
+.logCount{background:var(--surface);border-radius:10px;min-width:20px;padding:0 6px;font-size:12px;line-height:20px;text-align:center}
+.logTabs #closeReport{margin-left:auto;border:0;align-self:center;height:28px;width:28px;padding:0;border-radius:4px}
+.filters{padding:8px 8px 0;gap:8px}
+.filters .choiceField{flex:1;min-width:0}
+.filters .choiceTrigger{font-size:13px;height:30px;gap:4px;padding:0 8px}
+.filters input{flex:1;min-width:0;height:30px}
+#summary{padding:4px 12px 0}
+#output{flex:1;overflow:auto;padding:4px;display:flex;flex-direction:column;gap:4px;line-height:1.5;font-size:14px}
+#output>pre{background:var(--panel);border-radius:4px;padding:8px;margin:0;font:12px/1.5 Monaco,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.logEntry{background:var(--panel);border-radius:4px;padding:8px;margin:0}
+.logHead{display:flex;align-items:flex-start;gap:8px}
+.logTitle{flex:1;min-width:0;font-weight:600;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.logEntry.error .logTitle{color:var(--danger)}
+.logEntry.warning .logTitle{color:#8f5514}
+.logEntry.info .logTitle{color:#366cbf}
+:root[data-dark=true] .logEntry.warning .logTitle{color:#fcc483}
+:root[data-dark=true] .logEntry.info .logTitle{color:#97b6e5}
+.logFile{flex:none;height:20px;padding:0;color:#366cbf;font-size:13px;text-decoration:underline;text-underline-offset:2px}
+:root[data-dark=true] .logFile{color:#97b6e5}
+span.logFile{text-decoration:none;color:var(--subtle)}
+.logBody{margin:8px 0 0;padding-top:8px;border-top:1px solid var(--line);font:12px/1.5 Monaco,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
+.logActions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:8px;border-top:1px solid var(--line);background:var(--surface)}
+.logActions button{height:30px;padding:0 10px;border:1px solid var(--border);border-radius:4px;background:var(--panel);font-size:13px;gap:6px}
+.logActions button:hover{background:var(--hover)}
+.logActions svg{width:20px;height:20px}
+.logEmpty{margin:0;padding:12px 8px;color:var(--muted)}
+#viewer{position:relative}
+#logsButton{position:relative}
+#issues{position:absolute;top:-2px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--danger);color:white;font:600 11px/16px "Noto Sans",system-ui,sans-serif;text-align:center;pointer-events:none}
+#issues[data-level=warning]{background:#de8014}
+.logTabs #closeReport{position:sticky;right:0;background:var(--panel);box-shadow:-8px 0 8px var(--panel)}
+.logFile svg{width:20px;height:20px;margin-right:4px}
+/* Stripes mark a PDF that is older than the source. */
+#viewer:has(#result[data-kind=pending]):has(#pdf canvas) .group .primary:enabled{background-image:linear-gradient(45deg,#ffffff26 25%,transparent 25%,transparent 50%,#ffffff26 50%,#ffffff26 75%,transparent 75%,transparent);background-size:16px 16px;animation:stale 2s linear infinite}
+@keyframes stale{from{background-position:16px 0}to{background-position:0 0}}
+@media(prefers-reduced-motion:reduce){#viewer .group .primary{animation:none!important}}

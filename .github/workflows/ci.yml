@@ -28,10 +28,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-recommended texlive-luatex texlive-xetex texlive-pictures fonts-lmodern poppler-utils
+          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-recommended texlive-luatex texlive-xetex texlive-pictures texlive-fonts-recommended fonts-lmodern poppler-utils bubblewrap
+          # Ubuntu limits user namespaces, which the build sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: cargo build --release --locked
       - run: python3 -m unittest discover -s tests -p "test_*.py"
       - run: python3 tests/web.py --texium target/release/texium
+      - run: python3 tests/server.py --texium target/release/texium
       - run: python3 tests/repository.py --texium target/release/texium
       - run: python3 tests/compatibility.py --texium target/release/texium
       - run: python3 tests/documents.py --texium target/release/texium --local-inputs

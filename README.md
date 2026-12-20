@@ -48,37 +48,380 @@ engine shell escape. Use trusted documents and runtime sources.
 
 ## Local web editor
 
-Run `texium serve` in a trusted project containing `main.tex`. Open the
-private URL printed in the terminal. Each session uses a random port on
-127.0.0.1 and a new access key. Keep the URL private. Stop the server with
-Ctrl+C.
+Run `texium serve` in a trusted folder and open the private URL printed in
+the terminal. Each session uses a random port on 127.0.0.1 and a new access
+key. Keep the URL private. Stop the server with Ctrl+C.
 
-Use Ctrl+S or ⌘S to save. Ctrl+Enter or ⌘Enter saves changes and compiles
+### Projects and ZIP files
+
+Texium opens the project dashboard. Click a title to open the editor.
+Click the Texium logo to return. Search by title, owner
+or tag. Hover over a row or use Tab to reach its actions, including copy,
+star, ZIP download and PDF compilation. Select one project and open **More** to
+rename it. Select several projects or Shift-click a range to tag, archive, move
+to Trash or download together.
+Open the tag menu above the list to search and change several tags. A dash
+means some of the selected projects have that tag. Click it once to tag all,
+again to remove it from all, or a third time to keep the original assignments.
+Choose **Apply** to save the changes or press Escape to discard them.
+Bulk downloads contain one ZIP per project and support up to 100 projects
+and 32 MiB of archives.
+Use **Restore** under **Archived projects** or **Trash** to
+return them to **All projects**. These actions leave project files in place.
+Texium stores the organization settings in each project's `.texium/dashboard.json`.
+Create colored tags with **+** beside **Project tags**. Select the pencil
+beside a tag to rename, recolor or remove it. The workspace stores the tag
+list and display name in `.texium/library.json`. **Library** opens the
+bibliography files in active projects. **Shared with you** lists imported
+ZIPs for which you entered an owner in **Shared by**. These are local copies.
+
+Open **New project** and choose **Blank project**, **Research article** or **Report** to start a
+project. Texium creates a folder under `Texium Projects/` in the directory
+where you ran the server. Run the server from that same directory to see
+those projects again. The dashboard lists the starting project and direct
+subfolders of `Texium Projects/` that contain `main.tex`. **Last modified**
+uses the latest modification time among the project's sources and assets.
+
+Use **Share → Download project ZIP** to save the indexed sources, folders
+and assets. Build output, settings, history, package manifests and lockfiles
+are excluded. Keep a separate copy of those files for reproducible builds.
+
+To comment, select text and choose **Add comment** below the selection, or
+use **Insert → Comment** or **Ctrl/⌘ + Alt + M**. Without a selection, the
+comment applies to the cursor line. The **Review** panel opens beside the
+source. Type the comment and press Enter or choose **Comment**. Shift+Enter
+adds a new line. Each thread sits beside its quoted text and moves with it
+while you edit and scroll. Commented text is highlighted in yellow.
+
+Use **Reply…** under a thread to answer it. The check mark resolves a thread.
+The ⋮ menu edits or deletes a message. Deleting the first message deletes
+the whole thread after confirmation. **Overview** lists the open threads of
+every file. Select a file and line there to jump to the quote. The inbox
+button in the panel header lists resolved threads, where you can reopen or
+delete them. Select the review icon in the left rail to open or close the
+panel. When the panel is closed, small markers beside commented lines open
+it again. Threads anchor to the quoted text and line number, so a thread
+whose quote was removed appears only in **Overview**.
+
+Comments and replies are stored in `.texium/comments.json`. They use your
+dashboard profile name.
+
+The mode switcher at the right of the breadcrumb row chooses how edits apply.
+**Editing** changes the document directly. **Reviewing** records your edits
+as suggestions: added text is highlighted and deleted text stays visible,
+struck through. Each suggestion appears in the Review panel beside its line.
+Select the check mark to accept it or the cross to reject it, which removes
+the added text or restores the deleted text. **Viewing** makes the editor
+read-only. Texium remembers the mode for each project in this browser.
+Suggestions are stored in `.texium/changes.json` with the text they cover,
+so they survive reloads. If the file changes outside the editor and a
+suggestion's text can no longer be found, Texium drops that suggestion.
+
+**Share → Download review ZIP** includes all discussions, including resolved
+threads. **Share via device** uses the system share sheet where supported.
+Import the ZIP through **New project → Upload project ZIP**. This creates an
+independent copy. Changes do not sync between copies. Keep the private
+server URL to yourself.
+
+Choose light, dark or system mode on the dashboard or in **Settings → Appearance**.
+Texium saves the choice in `.texium/theme` and updates open tabs on the same origin. The PDF
+page retains its print colors.
+
+Use **Copy project** on a dashboard row to duplicate its saved sources and
+assets. Copies start with fresh settings and history, and automatic compilation
+is off until you enable it.
+
+**New project → Upload project ZIP** creates a new project and leaves automatic compilation off.
+Use trusted archives with `main.tex` at the root. Only the source and asset
+formats listed below are supported. The limits are 1,000 entries, 2 MiB per
+file and 32 MiB each for the archive and the total extracted data. Hidden
+paths, symbolic links and paths outside the project are rejected.
+
+### Editing and compilation
+
+Edits save automatically two seconds after you start typing. If a file stays
+unsaved for 15 seconds, a warning names it. Ctrl+Enter or ⌘Enter (also Ctrl+S or ⌘S) saves changes and compiles
 with the project default or the engine selected in the toolbar. Compilation
 uses the same local settings as `texium build`, including any opt-in
-automatic package installation. Opening the editor triggers an initial compile. The last successful PDF
-remains visible after a failed build. Use the page and zoom controls to
-navigate, or download the PDF. Share exports a copy of the PDF or current source.
+automatic package installation. The editor compiles on open by default. The last successful PDF
+remains visible after a failed or cancelled build. During compilation, click
+**Stop** to interrupt LaTeX. An ongoing package operation finishes first.
+The next compile forces a fresh LaTeX pass. Use the page and zoom controls to
+navigate, or download the PDF. Share saves a copy of the PDF or current source.
+
+To find a source line in the PDF, select the right arrow between the editor and
+the preview, choose **View → Show in PDF**, or press Ctrl+Alt+J (⌘+Option+J on
+macOS). A green marker briefly highlights the corresponding location.
+The left arrow opens the source of the first line of text in view. Double-click
+text in the PDF to open the nearest source line, including lines in included
+files. These jumps use the `synctex` command on PATH.
+Compile after editing and close the comparison before jumping.
 
 Use Ctrl+K or ⌘K to jump to a file, section, label or bibliography key.
-Switch tabs to keep multiple edits open. Select **Live** to save and compile
-after a 1.2-second typing pause. Live starts off each session. When LaTeX
-reports a project file and line number, click the error link to jump there.
+Use the arrows beside line numbers to fold LaTeX sections and environments.
+Click a folded marker to expand it. Matching brackets are highlighted at
+the cursor. **Settings → Editor** lets you disable folding or enable automatic
+bracket pairing. Pairing starts off.
+The file outline below the file tree lists headings and Beamer frames. Use the
+arrow beside a heading to collapse it. Double-click a heading to show it in the
+PDF as well. The editor shows a breadcrumb path above the source. Choose **View → Show
+editor tabs** to show a tab for each open file. Use the × button or
+middle-click to close a tab. Reopening a tab in
+the same session retains its undo history. The last tab stays open. Turn on
+**Auto compile** in the menu beside **Recompile** to compile
+after a typing pause (1.2 seconds by default). The settings gear opens
+project preferences for editing, builds and preview. Changes persist in
+`.texium/editor.json`. Open the project title menu and choose **Project info**
+for file and runtime details. The arrow beside **Recompile** opens automatic
+compilation, the compile mode and error handling. Stripes on **Recompile** mean
+that the PDF does not include your latest edits.
 
-After two successful builds, select **Compare** to review the previous and
+The file tree shows a ⋮ menu on the selected item. You can also right-click an
+item to rename, move or delete it. Formatting buttons that do not fit move into
+the **…** button at the end of the toolbar.
+
+**Settings → Compiler** selects the **Main document** from the `.tex` files
+at the project root. Builds, word counts and conversions use it. The project
+must still contain `main.tex`. **Compile mode → Fast (draft)** passes the
+`draft` option to `graphicx`, so LaTeX draws boxes in place of images. Turn
+off **Stop on first error** to see the PDF that LaTeX produces despite
+errors. The PDF may then be incomplete. The arrow beside **Recompile** also offers **Recompile from
+scratch**. The logs pane has **Clear cached files** and **Other logs and
+files**, which downloads a log, auxiliary file or PDF from `.texium/build`. Clearing
+removes that folder for all engines and is refused during a build.
+
+Compiler errors that name a project file and line appear as red markers in
+the editor gutter until the next build. **Code check** marks unclosed or
+mismatched environments, unmatched braces and unclosed math while you type.
+Environments named `code`, environments whose names end in `code`,
+`example`, `listing` or `verbatim` after a prefix, such as `ltxexample`,
+and environments declared with `\DefineVerbatimEnvironment` or
+`\lstnewenvironment` are skipped. Code check ignores definitions such as
+`\newcommand` and text between `\iffalse` and `\fi`. Turn it off in
+**Settings → Editor** if a macro package produces false reports.
+The same pane offers browser spell checking for several languages and Vim or
+Emacs keybindings. Spell checking uses the browser's dictionaries and flags
+LaTeX commands as words. **Settings → Appearance** sets the theme, an editor
+font size from 10 to 24 pixels (12 by default), the Monaco or Lucida font
+family and a compact, normal or wide line height. Earlier font sizes and line
+spacings that are not in these lists return to the defaults.
+
+Use the **File**, **Edit**, **Insert**, **View**, **Format** and **Help**
+menus across the top. On a phone, open **…** to reach the same menus.
+Hover or click a row with a right arrow to open its submenu. Use the arrow
+keys to move between commands and Escape to go back one level. Press
+Ctrl+Shift+P or ⌘+Shift+P to search the command palette.
+
+- **File → Word count** uses TeXcount. **File → Download** offers the
+  source ZIP, last compiled PDF, current file, Word, Markdown and HTML.
+  Conversions use Pandoc and may omit images or custom formatting.
+  Multi-file conversions use `latexpand` to expand included sources.
+  Word count, project copies and conversions save pending edits first.
+- **File → Submit** prepares downloads for manual submission through a
+  publisher’s website. The project title menu also lets you make a copy
+  or rename the project in Texium while keeping its folder name.
+- **Insert → Math** offers inline and display math. **Insert → Figure**
+  accepts an upload, a project file, a copy from another active project
+  or a direct HTTPS URL. URL import contacts the chosen site without
+  credentials and requires a server that permits cross-origin access.
+  **Insert → LaTeX comment** adds a percent-prefixed comment above the selected line.
+- **View** controls the layout, tabs, breadcrumbs and equation previews
+  on hover in Code Editor. Choose **PDF zoom** for page sizing or
+  **Presentation mode** for full-screen slides. Press Escape to exit.
+
+Type a backslash and two letters for command suggestions. Inside braces,
+Texium suggests environments, labels, citation keys and paths for supported
+commands such as `\begin`, `\ref`, `\cite`, `\input` and `\includegraphics`.
+Use the arrow keys to choose a match, Tab or Enter to insert it, and Escape
+to dismiss the list. **Edit → Show suggestions** or Ctrl+Space opens it
+manually. Turn off **Automatic suggestions** in the Editor settings to use
+only manual completion. Suggestions and Quick Jump include unsaved edits.
+Reload to refresh indexed files changed outside the editor.
+
+Use Ctrl+F or ⌘F for the active file, or add Shift to search all indexed
+sources. The sidebar lists up to 500 matches, including unsaved edits.
+Replace one match or use **All in file** for every match in the active file.
+
+Select the logs button beside **Recompile** to replace the preview with the
+logs pane. A red badge counts errors and an orange badge counts warnings. A
+failed build opens the pane and the next successful build closes it again.
+Use **All logs**, **Errors**, **Warnings** and **Info** to filter entries,
+and **Raw logs** to read the full log of the latest build. Download the log (up to 2 MiB) with the download button.
+When LaTeX reports a project file and line number, select the file link on
+the entry to jump there.
+
+Open **File → Version history** or click the clock in the header to review
+the project history. The list on the right shows the saves of every file,
+newest first. The file tree on the left marks the file that the selected
+version edited. Select another file to see it as it was at that moment, or
+use the file menu on a small screen. Each changed save keeps the previous
+source in `.texium/history`. Automatic saves within five minutes form one
+version, unless you label it or another program changes the file. The last 200 versions per project-relative path
+survive server restarts. Renaming a source leaves its history at the old path.
+History stays on disk after deletion and is visible again if you reuse the path.
+
+Each entry on the right is a file as a save left it. The document shows
+that version in full. Text the save added is highlighted in green and text
+it removed is struck through in red. Use the arrows at the bottom to move
+between changes. **Oldest kept version** is a file before its oldest
+recorded save. Use the ⋮ menu on an entry to label, download or restore that
+version, and **Labels** to list labelled versions. To compare two versions,
+select one and use the compare icon on another. Labels follow the same
+200-version retention limit. **Restore this version** saves the restored text
+as a new version, and you can undo it in the editor. Select **Back to editor** or press
+Escape to return.
+
+After two successful builds, open the menu beside **Recompile** and select
+**Compare with previous PDF** to review the previous and
 current PDFs. The overlay shows removed ink in rose and added ink in teal.
 Use Before and After to read overlapping text. The changed-pages button
 cycles through pages with visible differences at the comparison resolution.
 The browser keeps the two most recent successful PDFs for this session.
 
-The file tree lists regular .tex, .bib, .sty and .cls files at startup.
-The editor accepts UTF-8 files up to 2 MiB each. Save writes all edited files.
-Visual Editor displays bold, italic, emphasis, section and subsection commands
-inline. Other commands retain their LaTeX syntax. If a save detects an external change,
-copy your edits before reloading and merge them with the file on disk.
+In **File tree**, use the file, folder or upload buttons to create a source
+file or folder, or upload a file up to 2 MiB. A narrow sidebar groups these
+actions under **+**. The editor opens UTF-8 `.tex`, `.bib`, `.sty` and `.cls`
+files. PNG, JPG, JPEG, GIF, SVG, EPS, PDF and CSV assets appear in the tree.
+Select an image, PDF or CSV file to preview or download it.
+Use **…** beside an item to move, rename or delete it. Enter a path relative
+to the project root to move an item. You can also drag an item onto a folder,
+or onto empty space in the tree to move it to the root. Drop files from your
+computer onto the tree or a folder to upload them. Update LaTeX references manually.
+Texium protects `main.tex` and only deletes empty folders. Reload after changing the file tree outside the editor.
+
+The **Normal text** menu formats a selected phrase or the current line as a
+heading. Choose **Normal text** again to remove a heading command.
+Visual Editor displays nested single-line headings, bold, italic, emphasis,
+underline and monospace commands inline. In simple itemize and enumerate
+environments, Visual Editor shows list markers. Press Enter to continue an
+item or Enter again on an empty final item to leave the list. Other commands
+retain their LaTeX syntax. Select a formatted phrase and choose its style
+again to remove it.
+
+Choose **Insert → Equation** to start with a blank expression or the
+selected text. Enter the expression without delimiters, choose **Inline**
+or **Display**, then press Ctrl+Enter or ⌘+Enter to apply it. Click a
+formula in Visual Editor to edit it. Edits preserve the original delimiters
+unless you switch modes.
+
+The local KaTeX preview handles common single-line expressions and display
+math with opening and closing delimiters on separate lines. Unsupported
+expressions stay visible as source. Use **Recompile** to check the PDF
+with your project's TeX packages and macros.
+
+Use **Format** or the toolbar’s list button to turn selected lines into a
+bulleted or numbered list. Reapply the same list style to the selected
+environment to unwrap it. The table button in the toolbar inserts a table of up to 10 rows and 10
+columns. **Insert → Table** inserts a 3×3 table.
+
+Visual Editor shows every `tabular` as a table. Double-click a cell, or select it
+and press Enter, to edit its LaTeX. Press Tab or an arrow key to move between
+cells, and hold Shift to select several. The toolbar above a selected table sets
+the caption, borders, alignment and column width. It also merges cells and
+inserts or deletes rows and columns. Select a row or column with the handles at
+its edge. Copy and paste work with spreadsheet cells. A fixed column width needs
+`\usepackage{array}`, and the Booktabs style needs `\usepackage{booktabs}`.
+A table that the editor cannot show stays as source with a notice above it.
+
+**Insert → Figure** uses a PNG, JPEG or PDF from the file tree and requires
+`\usepackage{graphicx}` in the preamble. Click a Texium-generated figure
+in Visual Editor to change its file, width or caption. If a file is missing,
+choose another project image or upload the missing file. Local previews
+support files up to 2 MiB and show the first page of a PDF. Use Code Editor
+for custom figure layouts. Inserting a figure replaces any selection.
+Captions accept plain text.
+
+If a save detects an external change, Texium stops saving that file and keeps the version on disk.
+Copy your edits before reloading and merge them with the file on disk.
 The server runs with your local account's permissions. Use trusted documents
 only and keep the listener private. It has no compilation sandbox or remote
 user management.
+
+## Server with accounts
+
+Texium runs in two ways:
+
+- `texium serve` opens the projects of one folder for one person on this computer.
+- `texium server` is a web app for several people. Each person signs in and has
+  their own projects, which the server stores in its data folder.
+
+Owners share a project with **Share** in the editor, as in Overleaf:
+
+- **Invite** people by email as Editor, Reviewer or Viewer. Texium sends no
+  email, so copy the invite link and send it yourself. An invite works once,
+  for 30 days. It also waits on the invited person's project list.
+- **Link sharing** gives one link that lets people edit and one that lets them
+  view. Anyone with an account who opens a link joins the project. Turning link
+  sharing off stops the links and removes access for those who joined by link.
+  People who view through a link see neither comments nor history.
+- Change a member's role, remove them, or make them the owner. The previous
+  owner stays as an Editor. Members leave a project from the trash on their
+  project list.
+
+Editors change files and compiler settings. Reviewers read and comment.
+Viewers read, compile and download. The server checks the role on every
+request, so a change takes effect at once.
+
+One person at a time edits a file. Others who open it read it, see each save as
+it happens, and can edit once the first person closes it. Comments, suggestions
+and history versions show who wrote them, and only authors change their own
+comments. Live editing by several people in one file is not available yet.
+
+To run a server for a group, follow the [deployment guide](docs/deployment.md).
+
+```sh
+texium server start --data /path/to/server-data
+```
+
+The first start prints a link for creating the administrator account. The data
+folder must be new or empty. Run these commands on the same computer, also while
+the server runs:
+
+```sh
+texium server add-user ada@example.org --name "Ada Lovelace" --data /path/to/server-data
+texium server reset-password ada@example.org --data /path/to/server-data
+```
+
+Each prints a link to send to that person. A link works once: 24 hours for
+setup, 7 days for activation and 1 hour for a reset. With an SMTP server, the
+server also emails activation, reset, invite and confirmation links. See
+[Email](docs/deployment.md#email).
+Sessions end after five days without a visit.
+
+Administrators can also add, suspend and restore users, make new links, set
+storage limits, and choose who may sign up on the **Manage users** page
+(`/admin`). Sign-up is closed at first. It can use a sign-up link that the
+administrator shares, or be open to everyone where builds run in a sandbox. A person who owns projects cannot be deleted.
+Suspend the account instead.
+
+To copy projects that you made with `texium serve`, give the folder and the owner.
+Texium copies the project in that folder and those in its `Texium Projects`
+folder, with their history. The originals stay as they are:
+
+```sh
+texium server import ~/papers --owner ada@example.org --data /path/to/server-data
+```
+
+The server listens on `127.0.0.1:8040`. To reach it from other computers, put a
+proxy with HTTPS in front of it and pass its address:
+
+```sh
+texium server start --data /path/to/server-data --url https://tex.example.org
+```
+
+The proxy must keep the `Host` header and add the visitor's address to
+`X-Forwarded-For`.
+
+LaTeX documents can read files on the machine that compiles them. The server
+runs builds in a sandbox that shows them only their own project: bubblewrap on
+Linux, the system sandbox on macOS. Without one, the server refuses other
+computers unless you pass `--trust-users`. See the
+[deployment guide](docs/deployment.md#build-sandbox).
+
+`texium.db` in the data folder holds the accounts and the list of projects.
+The project files are in `projects/`. It stores passwords as Argon2id
+hashes, and sessions and links as SHA-256 hashes. Stop the server before you copy
+the folder for a backup.
 
 ## Portable runtime
 
@@ -322,6 +665,54 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 ```
 
+The React dashboard and CodeMirror 6 editor live in `web/`, built with Vite.
+Cargo embeds the production build from `crates/texium/src/web/dist`, so a
+normal Rust build and the running editor work without Node.js. A build script
+turns that folder into a fixed list of served files.
+
+The front end is organised by feature under `web/src`: `ui` for shared
+dialogs, menus and icons, `page` for the editor layout and settings,
+`dashboard` for the project list, `editor` for the
+CodeMirror source editor, code check and tracked changes, `files`, `history`
+and `review` for their panels, `controller` for the modules that wire the
+editor page, and `styles` for one stylesheet per area. Browser tests live in
+`web/tests`, and build scripts in `web/scripts`. On the Rust side,
+`crates/texium/src/web` keeps one module per API area.
+
+For front-end work, run the dev server. It starts `texium serve` in the given
+project folder, then a Vite server on `http://127.0.0.1:5173` that forwards
+`/api` requests to it. Open the printed URL. Style sheets and React components
+update in place. Changes to other modules, such as the editor controller,
+reload the page. Rebuild and restart the dev server after Rust changes.
+
+```sh
+npm ci --prefix web
+cargo build --locked
+npm run dev --prefix web -- /path/to/project
+```
+
+All front-end code, tests and build scripts are strict TypeScript. Node.js 22.6
+or newer runs the scripts directly. `npm run check --prefix web` checks types
+without building.
+
+Before committing, rebuild the embedded bundle and run the checks. The browser
+tests require Chrome, TeX Live with `texcount` and `latexpand`, and Pandoc with
+`--sandbox` support.
+
+```sh
+npm run build --prefix web
+cargo build --locked
+npm test --prefix web
+python3 tests/web.py --texium target/debug/texium
+python3 tests/server.py --texium target/debug/texium
+```
+
+Icons come from Material Symbols Rounded at the settings hosted LaTeX editors
+use. `web/icons.json` maps each component to a symbol. To add one, extract its
+glyph with `python3 web/scripts/symbols.py FILLED.woff2 UNFILLED.woff2 web/icons.json
+web/scripts/symbols.json`, using the two font files from
+`services/web/frontend/fonts/material-symbols` in the Overleaf repository. This needs fontTools and brotli.
+
 ## Compatibility and benchmarks
 
 To measure dependency coverage against a local TeX Live installation, run
@@ -402,5 +793,13 @@ unavailable in a restricted environment, set both `TEXMFVAR` and
 `TEXMFCACHE` to the same writable directory before running builds or
 comparisons.
 
+## License
+
+Texium is licensed under the [GNU Affero General Public License, version 3](LICENSE).
+Parts of the web editor are adapted from
+[Overleaf Community Edition](https://github.com/overleaf/overleaf), which uses the
+same license. See [NOTICE](NOTICE) for attribution. If you distribute Texium, or
+let others use a modified version over a network, offer them its source code.
+
 See the
-[upstream review](docs/upstreams.md) for the integration and licensing status.
+[upstream review](docs/upstreams.md) for the status of every component.

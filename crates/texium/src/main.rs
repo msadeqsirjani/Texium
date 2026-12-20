@@ -166,6 +166,9 @@ fn run(command: CliCommand) -> Result<(), RunError> {
             println!("Runtime ready at {}", result.display());
         }
         CliCommand::Serve => web::serve().map_err(|err| RunError::Packages(err.to_string()))?,
+        CliCommand::Server(command) => {
+            web::server::run(command).map_err(|error| RunError::Packages(error.to_string()))?;
+        }
         CliCommand::Doctor => {
             let runtime = Runtime::load(Path::new("."))
                 .map_err(|error| RunError::Packages(format!("{error:#}")))?;

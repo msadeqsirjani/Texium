@@ -1,0 +1,17 @@
+Texium
+Licensed under the GNU Affero General Public License, version 3 only.
+See the LICENSE file for the full text.
+
+Parts of the web editor in web/src and the history grouping in
+crates/texium/src/web/history.rs are adapted from Overleaf Community Edition:
+
+    Copyright (c) Overleaf, 2014-2025.
+    https://github.com/overleaf/overleaf
+    GNU Affero General Public License, version 3
+
+Each adapted file names Overleaf in a comment. Overleaf is a trademark of its
+owner. Texium is not affiliated with or endorsed by Overleaf, and it does not
+include the Overleaf name as a brand or the Overleaf logo.
+
+Other bundled software keeps its own license. See docs/upstreams.md and
+crates/texium/src/web/dist/dashboard.js.LEGAL.txt.

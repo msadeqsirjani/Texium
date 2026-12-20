@@ -1,0 +1,170 @@
+/* Shared React dialogs */
+dialog.actionDialog,#fileDialog{width:min(456px,94vw);padding:24px;border:0;border-radius:12px;box-shadow:0 18px 72px #14233e40;font-size:14px}
+.actionDialog::backdrop{background:#0d183965}
+.actionDialog .dialogTop{margin:0 0 18px;gap:12px}
+.actionDialog h2{font-size:21px;letter-spacing:-.35px}
+.actionDialog form{float:none}
+.actionDialog p{color:var(--muted);line-height:1.55;overflow-wrap:anywhere;margin:12px 0}
+.actionDialog label,#pathLabel{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;font-weight:550}
+.actionDialog input,#filePath,#fileUpload{width:100%;min-width:0;font:inherit;font-weight:400;padding:11px 12px;border:1px solid var(--border);border-radius:6px}
+.actionDialog input[type=file]::file-selector-button{font:inherit;border:none;border-radius:4px;padding:6px 10px;margin-right:10px;background:var(--hover);color:var(--ink);cursor:pointer}
+.actionDialog footer,#fileForm footer{display:flex;justify-content:flex-end;gap:10px;margin:22px 0 0}
+.actionDialog footer button,#fileForm footer button{height:38px;padding:0 16px;border-radius:6px;font-weight:600}
+.actionDialog footer button[type=button]{border:1px solid var(--border)}
+#newProject button[type=submit]{border-radius:6px}
+.actionDialog [role=alert],#projects [role=alert]{color:var(--danger);overflow-wrap:anywhere}
+#details{display:grid;gap:10px;white-space:normal}
+#details button{border:1px solid var(--line);background:var(--panel);height:52px;color:var(--ink);padding:0 14px;gap:12px;justify-content:start;border-radius:7px}
+#details button:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+#details svg:last-child{margin-left:auto;color:var(--accent)}
+@media(max-width:480px){
+dialog.actionDialog,#fileDialog{padding:18px}
+.actionDialog input,#fileUpload,#filePath,.libraryTools input{font-size:16px}
+}
+#jump{padding:10px 14px;border-radius:12px}
+#jump .dialogTop{gap:6px;padding-left:6px}
+#matches button span{overflow:hidden;text-overflow:ellipsis}
+#matches small{max-width:45%;flex-shrink:0}
+#matches p{margin:12px;color:var(--muted)}
+#preferences .fact strong{overflow-wrap:anywhere;text-align:right}
+#preferences .pane kbd{display:inline;white-space:nowrap}
+
+/* Editor controls */
+.tools{height:32px;padding-inline:0 6px;font-size:14px}
+.tools .toggle{border-radius:20px;background:var(--line);padding:2px;height:26px}
+.tools .toggle button{height:22px;gap:0;border-radius:20px;font-size:14px;font-weight:400;padding:0 8px}
+.tools .toggle .active,#versions .active{background:var(--accent);color:white;box-shadow:none}
+#outlineBar{border-top:5px solid var(--line)}
+#tree{flex:1.05}
+#tabs button{padding-inline:10px}
+#tabs button.active{background:var(--surface)}
+#viewer .pdfbar{column-gap:3px}
+#page{height:24px}
+@media(min-width:1101px) and (max-width:1250px){#menus button{padding-inline:6px}#title{max-width:18vw}}
+@media(max-width:840px){#title{max-width:40vw;left:44%}}
+/* Dialog frame and form rows */
+#preferences{font-size:14px}
+#preferences>.dialogTop,.actionDialog>.dialogTop{border-bottom:1px solid var(--line);margin:0;padding:12px 16px;min-height:56px}
+#preferences h2,.actionDialog h2{font-size:20px;font-weight:550}
+#categories button{font-size:14px;height:34px;padding:0 9px;border-radius:4px;gap:7px}
+#categories button.active{color:var(--accent-ink);background:var(--accent-soft)}
+#preferences .pane{padding:10px 18px}
+#preferences .pane label{border:0;line-height:1.45;padding-block:8px}
+#preferences .pane small{display:block;color:var(--muted);font-size:13px}
+#preferences .pane input[type=checkbox]:checked{background:var(--accent)}
+#preferences #resetPrefs{border:1px solid var(--subtle);border-radius:20px;color:var(--ink);font-weight:600;padding-inline:12px}
+dialog.actionDialog,#fileDialog{border-radius:5px;padding:0;width:min(550px,94vw)}
+.actionDialog form,.actionDialog #details,#confirmMove>p,#confirmMove>ul,#info>p,#dashboardInfo>p{margin:16px;overflow-wrap:anywhere}
+.actionDialog footer,#fileForm footer,#confirmMove footer{border-top:1px solid var(--line);margin:24px -16px -16px;padding:14px 16px}
+#confirmMove footer,#dashboardInfo footer{margin:24px 0 0}
+.actionDialog footer button,#fileForm footer button,#newProject button[type=submit]{border-radius:22px;height:36px}
+.actionDialog footer button[type=button]{border-color:var(--subtle)}
+#confirmMove .danger{color:white;background:var(--danger)}
+.actionDialog input,#filePath,#fileUpload{border-color:var(--subtle);border-radius:4px;padding:9px}
+@media(max-width:620px){
+#categories button{font-size:12px;padding:0 2px;height:28px}
+#preferences .pane{padding:6px 12px}
+#preferences .pane small{font-size:12px}
+}
+
+.projectTitle button[aria-pressed=true]{background:transparent}
+.controls .toggle{border-radius:18px}
+.controls .toggle button{border-radius:16px}
+.controls .toggle .active{background:var(--accent);color:white}
+#matches button.current,#popup button:hover{color:var(--accent-ink);background:var(--accent-soft)}
+
+/* Keep menu targets and labels aligned even when panels are resized. */
+#projectMenu,#popup{border-radius:7px;padding:5px;box-shadow:0 6px 20px #182b2226;border:1px solid var(--line)}
+#projectMenu{max-width:calc(100vw - 28px);max-height:calc(100dvh - 158px);overflow:auto}
+#projectMenu button,#popup button{font-size:14px;font-weight:450;min-height:36px;gap:10px}
+#popup{max-width:calc(100vw - 12px);min-width:min(205px,calc(100vw - 12px))}
+#popup button{white-space:normal;text-align:left;height:auto;padding:7px 12px}
+#projectMenu button:is(:focus-visible,:hover),#popup button:is(:focus-visible,:hover){background:var(--accent-soft);color:var(--accent-ink);outline-offset:-2px}
+#newButton[aria-expanded=true]{background:var(--accent-ink)}
+#newButton svg,.disclosure svg{transition:transform .12s ease}
+#newButton svg:first-child{transform:none}
+#projectDialog .tagChoices{display:flex;gap:6px;flex-wrap:wrap;max-height:100px;overflow:auto}
+.tagChoices button{border:1px solid var(--border);border-radius:16px;padding:0 10px;max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:30px}
+.tagChoices svg{width:20px}
+#treeBar,#outlineBar{padding-inline:5px}
+#addSlot{display:flex}
+#treeBar button,#outlineBar button{flex:none;padding:0;width:28px;border-radius:50%}
+#treeBar .disclosure,#outlineBar .disclosure{margin-right:auto;justify-content:start;gap:2px;font-weight:700;width:auto;flex:1 1 0;min-width:0;overflow:hidden;padding:0 4px;gap:0;border-radius:4px}
+.disclosure[aria-expanded=true] svg{transform:rotate(90deg)}
+@media(max-height:420px){
+#projectMenu{max-height:calc(100dvh - 140px)}
+.actionDialog .dialogTop{position:sticky;top:0;background:var(--panel);z-index:1}
+}
+
+/* Custom comboboxes */
+.choiceField{display:inline-flex;min-width:0;max-width:100%;vertical-align:middle}
+.pane .choiceField{width:182px;max-width:52%}
+.choiceTrigger{justify-content:space-between;gap:12px;width:100%;min-width:0;height:36px;padding:0 11px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--ink);font-size:14px;font-weight:500;box-shadow:0 1px 2px #15281b09}
+.choiceTrigger>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.choiceTrigger>svg{width:20px;height:20px;color:var(--muted)}
+.choiceTrigger:hover:enabled{border-color:var(--subtle);background:var(--surface)}
+.choiceTrigger[aria-expanded=true]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.choiceTrigger[aria-expanded=true] svg{color:var(--accent)}
+.choiceList:popover-open,#projectMenu,#popup{border:1px solid var(--line);border-radius:11px;background:var(--panel);color:var(--ink);box-shadow:0 10px 32px #15281b1c,0 2px 6px #15281b0a;padding:5px}
+.choiceList:popover-open{display:block;position:fixed;inset:auto;margin:0;overflow:auto;overscroll-behavior:contain;white-space:normal;font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.choiceList [role=option],#projectMenu button,#popup button{display:flex;align-items:center;gap:10px;min-height:37px;padding:8px 11px;border-radius:7px;cursor:pointer}
+.choiceList [role=option]{justify-content:space-between;overflow-wrap:anywhere}
+.choiceList [role=option][data-active=true],.choiceList [role=option]:hover{background:var(--hover)}
+.choiceList [aria-selected=true],#popup [aria-checked=true]{color:var(--accent-ink);font-weight:600;background:var(--accent-soft)}
+.choiceList [aria-disabled=true]{opacity:.55;cursor:default}
+.choiceList small{display:block;padding:8px 11px 4px;font-weight:600;color:var(--muted)}
+.choiceList svg,#popup svg{width:20px;height:20px}
+#popup [aria-checked=true] svg{margin-left:auto}
+#popup button svg:first-child{color:var(--accent-ink)}
+.mobileViews .choiceField{max-width:48vw}
+.mobileViews .choiceTrigger{height:40px}
+#viewer .group .primary{height:30px;font-size:12.5px;font-weight:600;line-height:1;letter-spacing:0}
+#viewer #compile{width:auto;min-width:96px;padding:0 12px 0 15px}
+#viewer .group .primary+button{width:30px;padding:0 3px 0 0;border-left-color:#ffffff50}
+@container preview (421px <= width <= 490px){
+#viewer .pdfbar{padding-inline:5px;column-gap:2px}
+.pdfbar .right{gap:1px}
+.pdfbar :is(button:not(.primary),a){padding-inline:1px}
+.pdfbar i{margin-inline:1px}
+#zoom{gap:2px}
+}
+/* Share dialog. Adapted from Overleaf (pages/editor/share.scss). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+dialog#shareProject{width:min(600px,94vw)}
+#shareProject .shareBody{padding:16px;max-height:min(70vh,640px);overflow:auto}
+#shareProject .shareBody>.notification{margin-top:12px}
+#shareProject form.addCollaborators{margin:0 0 8px;display:grid;gap:6px}
+.addCollaborators input{width:100%}
+.addCollaborators small,.projectInvite small,.memberEmail small{color:var(--muted);font-size:13px}
+.addCollaboratorControls{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.addCollaboratorControls .choiceField{width:130px}
+#shareProject button.primary{height:36px;padding:0 16px;border-radius:18px;font-weight:600;color:white;background:var(--accent)}
+#shareProject button.primary:disabled{opacity:.5}
+#shareProject .inlineLink{padding:0;height:auto;color:var(--accent-ink);text-decoration:underline;font:inherit}
+.shareNotice{margin:8px 0 12px!important;padding:16px;text-align:center;background:var(--hover);border-radius:4px}
+.publicAccess{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 12px;padding:12px 0 16px;border-bottom:1px solid var(--line)}
+.publicAccess .chevron{padding:0 6px;height:24px;color:var(--muted)}
+.accessTokens{flex-basis:100%;display:grid;gap:8px;margin-top:4px}
+.accessToken p{margin:0 0 4px!important;color:var(--ink)!important}
+.accessToken>div{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 6px 6px 16px;background:var(--hover);border:1px solid var(--line)}
+.accessToken code{font-size:13px;overflow-wrap:anywhere}
+.accessToken button{flex:none;width:32px;height:32px;padding:0;justify-content:center;border-radius:4px}
+#shareProject form.projectMember{margin:0}
+.projectMember,.projectInvite{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;padding:12px 4px;border-bottom:1px solid var(--line);font-size:15px}
+.projectMember:hover,.projectInvite:hover{background:var(--hover)}
+.memberEmail{display:grid;grid-template-columns:2em minmax(0,1fr);align-items:center;min-width:0;overflow-wrap:anywhere}
+.memberEmail small{display:block}
+.memberRole{color:var(--muted);text-align:right}
+.memberActions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-left:auto}
+.memberActions .choiceField{width:160px}
+.confirmChange{display:flex;gap:6px}
+.confirmChange button{height:30px;padding:0 12px;border-radius:15px;border:1px solid var(--border);font-weight:600}
+.projectInvite>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.revokeInvite{width:32px;height:32px;padding:0;justify-content:center;color:var(--muted)}
+#shareProject footer{margin:0;padding:12px 16px;border-top:1px solid var(--line);align-items:center}
+.shareSuccess{display:flex;align-items:center;gap:6px;margin-right:auto;color:var(--ink)}
+.shareSuccess svg{color:var(--success,#1d8a4d);width:20px;height:20px}
+#shareProject .copyLink{margin:4px 0 12px}
+#shareProject .copyLink p{margin:0!important}
+#transferOwnership>p{margin:16px}
+#transferOwnership footer{margin:0;padding:12px 16px;border-top:1px solid var(--line)}
+#transferOwnership button.primary{height:38px;padding:0 16px;border-radius:6px;font-weight:600;color:white;background:var(--accent)}

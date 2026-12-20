@@ -1,0 +1,87 @@
+/* Version history: file tree, document with highlighted changes and change list. */
+#history{position:fixed;z-index:50;inset:40px 0 0;width:100vw;height:calc(100dvh - 40px);max-width:none;max-height:none;padding:0;margin:0;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--panel);color:var(--ink);font:14px/1.43 "Noto Sans",system-ui,sans-serif}
+#history::backdrop{background:transparent}
+#history[open]{display:grid;grid-template-columns:240px minmax(0,1fr) 320px;grid-template-rows:minmax(0,1fr)}
+.historyFiles{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+.historyPanelHeader{display:flex;align-items:center;height:40px;padding:0 8px;border-bottom:1px solid var(--line)}
+.historyPanelHeader .dialogClose{margin:0;height:28px;padding:0 8px;gap:6px;border-radius:4px;font-size:14px;color:var(--ink)}
+.historyPanelTitle{margin:0;padding:6px 12px 2px;font-size:14px;font-weight:700;line-height:28px}
+.historyFileList{flex:1;overflow:auto;padding:0 4px 8px}
+.historyFileList>*{display:flex;align-items:center;gap:6px;width:100%;height:28px;justify-content:start;border-radius:4px;white-space:nowrap}
+.historyFileList span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.historyFileList svg{width:20px;height:20px;flex:none}
+.historyFolder{color:var(--muted)}
+.historyFileList button[aria-current=true]{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.historyBadge{margin-left:auto;padding:0 6px;border-radius:10px;background:var(--hover);color:var(--muted);font-size:12px;font-weight:400;line-height:18px}
+.historyMobile{display:none}
+.historyCenter{display:flex;flex-direction:column;min-height:0;min-width:0;position:relative;background:var(--panel)}
+.historyToolbar{display:flex;align-items:center;gap:8px;height:40px;flex:none;padding:0 8px;border-bottom:1px solid var(--line);font-size:14px;white-space:nowrap}
+.historyDatetime{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.historyDatetime time{font-weight:700}
+.historyFileInfo{flex:1;text-align:right;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#restore{height:28px;padding:0 12px;border:1px solid var(--border);border-radius:4px;background:var(--panel);font-size:14px}
+#restore:not(:disabled):hover{background:var(--hover)}
+.versionNote{color:var(--muted);margin:8px 12px;overflow-wrap:anywhere;white-space:normal}
+.historyDocument{flex:1;overflow:auto;font:12px/1.6 Monaco,Menlo,"Ubuntu Mono",Consolas,monospace;padding-bottom:56px}
+.historyLine{display:grid;grid-template-columns:48px minmax(0,1fr);min-height:19.2px}
+.historyLineNumber{background:var(--gutter);color:var(--gutter-ink);text-align:right;padding-right:10px;user-select:none}
+.historyLine code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:0 8px}
+.historyLine ins.added{text-decoration:none;background:#c8e8d3;border-radius:2px}
+.historyLine del.removed{color:#b83a33;background:#f9e0de;text-decoration:line-through;border-radius:2px}
+:root[data-dark=true] .historyLine ins.added{background:#1e6b41;color:#fff}
+:root[data-dark=true] .historyLine del.removed{background:#4a2629;color:#f5beba}
+.historyNavigation{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:2px;border-radius:16px;background:var(--panel);box-shadow:0 2px 6px #1b222c33;font-size:13px}
+.historyNavigation span{padding:0 4px;white-space:nowrap}
+.historyNavigation button{width:28px;height:28px;padding:0;border-radius:14px}
+.historyRail{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--panel)}
+.historySwitch{display:flex;margin:0;padding:6px 16px;height:40px;border:0;box-sizing:border-box}
+.historySwitch legend{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.historySwitch button{flex:1;height:28px;border-radius:0;border:1px solid var(--border);font-size:14px;color:var(--ink);background:var(--panel)}
+.historySwitch button:first-of-type{border-radius:4px 0 0 4px}
+.historySwitch button:last-of-type{border-radius:0 4px 4px 0;border-left:0}
+.historySwitch button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink);font-weight:600;border-color:var(--accent)}
+.historySwitch button:last-of-type[aria-pressed=true]{border-left:1px solid var(--accent);margin-left:-1px}
+.timeline{overflow:auto;flex:1;min-height:0}
+.historyDay{position:sticky;top:0;z-index:1;margin:0;padding:12px 16px 4px;background:var(--panel);color:var(--muted);font-size:14px;font-weight:400;line-height:20px}
+.revision{position:relative;border-left:4px solid transparent}
+.revision[data-selected=true]{background:var(--accent-soft);border-left-color:var(--accent)}
+.revision:not([data-selected=true]):hover{background:var(--surface)}
+#history .revisionPick{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;height:auto;padding:8px 76px 8px 12px;border-radius:0;text-align:left;white-space:normal;font-size:14px;line-height:20px}
+#history .revisionPick:hover{background:none}
+.revisionTime{color:var(--ink)}
+.historyLabel{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:0 8px;border:1px solid var(--border);border-radius:12px;background:var(--panel);font-size:13px;overflow-wrap:anywhere}
+.historyLabel svg{width:16px;height:16px}
+.revisionChange{color:var(--ink);overflow-wrap:anywhere}
+.revisionChange span{color:var(--muted)}
+.revisionUser{display:flex;align-items:center;gap:4px;color:var(--muted)}
+.revisionUser i{width:8px;height:8px;border-radius:2px;background:hsl(140,70%,40%)}
+.removeLabel{position:absolute;top:34px;right:8px;width:24px;height:24px;padding:0;border-radius:12px}
+.removeLabel svg{width:16px;height:16px}
+.versionMenu{position:absolute;top:6px;right:8px;display:flex}
+/* Versions inside a compared range. */
+.revision:is([data-position=upperSelected],[data-position=lowerSelected],[data-position=withinSelected]){background:var(--surface);border-left-color:var(--accent)}
+.versionMenu>button{width:30px;height:30px;padding:0;border-radius:4px}
+.versionActions{position:absolute;right:0;top:32px;z-index:5;min-width:210px;padding:4px;border-radius:4px;background:var(--panel);box-shadow:0 4px 12px #1b222c33;display:flex;flex-direction:column}
+.versionActions button{justify-content:start;width:100%;height:36px;padding:0 12px;font-size:14px}
+.historyModal{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:#1b222c80}
+.historyModal .labelEdit{display:flex;flex-direction:column;gap:12px;width:min(420px,92vw);padding:20px;border-radius:8px;background:var(--panel);box-shadow:0 12px 40px #1b222c55}
+.historyModal h3{margin:0;font-size:18px}
+.historyModal p{margin:0;color:var(--muted)}
+.historyModal input{height:36px;padding:0 10px;border:1px solid var(--border);border-radius:4px;font:inherit}
+.historyModal footer{display:flex;justify-content:flex-end;gap:8px}
+.historyModal footer button{height:32px;padding:0 14px;border-radius:4px;border:1px solid var(--border);font-size:14px}
+.historyModal footer button[type=submit]{background:var(--accent);border-color:var(--accent);color:#fff}
+#history [role=alert]{color:var(--danger)}
+@media(max-width:840px){
+#history[open]{grid-template-columns:minmax(0,1fr);grid-template-rows:44px minmax(0,1fr) min(38dvh,300px)}
+.historyFiles{display:none}
+.historyMobile{display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--line)}
+.historyMobile .choiceField{flex:1;min-width:0}
+.historyMobile .historyBack{width:32px;height:32px;padding:0;margin:0}
+.historyRail{border-left:0;border-top:1px solid var(--line)}
+.historyToolbar{font-size:13px}
+.historyFileInfo{display:none}
+}
+#history aside{position:static;inset:auto;width:auto;z-index:auto;box-shadow:none}
+#history .historyPanelHeader .dialogClose{position:static;inset:auto;width:auto;margin:0}
+.historyDocument{background:linear-gradient(to right,var(--gutter) 48px,transparent 48px)}

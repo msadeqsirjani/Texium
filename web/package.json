@@ -1,0 +1,52 @@
+{
+  "name": "texium-editor",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/material.ts && npm run check && vite build && node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/licenses.ts",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/header-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/dashboard-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/review-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/editor-options-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/autosave-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/explore-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/table-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/account-tests.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tests/mail-tests.ts",
+    "test:review": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/review-tests.ts",
+    "test:dashboard": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/dashboard-tests.ts",
+    "test:header": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/header-tests.ts",
+    "test:options": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/editor-options-tests.ts",
+    "test:autosave": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/autosave-tests.ts",
+    "test:explore": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/explore-tests.ts",
+    "test:table": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/table-tests.ts",
+    "test:account": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/account-tests.ts",
+    "test:mail": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/mail-tests.ts",
+    "dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning dev.ts",
+    "check": "tsc --noEmit && tsc -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@fontsource-variable/noto-sans": "^5.3.1",
+    "@lezer/highlight": "^1.2.5",
+    "@replit/codemirror-emacs": "^6.1.0",
+    "@replit/codemirror-vim": "^6.4.0",
+    "diff": "^8.0.4",
+    "katex": "^0.19.1",
+    "pdfjs-dist": "4.10.38",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.55.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.4"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}

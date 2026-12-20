@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::web::server::Command;
 use texium_core::{BuildMode, Engine, DEFAULT_SOURCE};
 
 pub(crate) const HELP: &str = "\
@@ -20,6 +21,11 @@ Usage:
   texium runtime upgrade [DIRECTORY]
   texium runtime import|export DIRECTORY
   texium serve
+  texium server start --data DIR [--listen ADDRESS] [--url URL] [--trust-users] [--no-sandbox]
+                      [--smtp URL --mail-from ADDRESS [--smtp-user NAME]]
+  texium server add-user EMAIL --data DIR [--name NAME]
+  texium server reset-password EMAIL --data DIR
+  texium server import DIRECTORY --owner EMAIL --data DIR
   texium doctor
   texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|makeindex|kpsewhich> [ARGS...]
   texium <latex|tex|pdftex|xetex|luatex> [ARGS...]
@@ -29,6 +35,7 @@ Usage:
 
 SOURCE defaults to main.tex. --engine overrides the Texium.toml setting.
 ENGINE is pdflatex (default), xelatex, or lualatex.
+serve opens an editor for one person. server is a web app with accounts and projects.
 --locked requires a matching package lock and disables automatic additions.
 Use -- before a path beginning with a hyphen.";
 
@@ -52,6 +59,7 @@ pub(crate) enum CliCommand {
     Export(PathBuf),
     Runtime(RuntimeAction),
     Serve,
+    Server(Command),
     Doctor,
 }
 
@@ -79,6 +87,7 @@ impl CliCommand {
                         | "build"
                         | "watch"
                         | "serve"
+                        | "server"
                         | "doctor"
                         | "add"
                         | "tree"
@@ -156,9 +165,93 @@ impl CliCommand {
                 _ => Err("usage: texium runtime install|verify|upgrade [DIR]|rollback|import DIR|export DIR".into()),
             },
             Some("serve") if args.is_empty() => Ok(Self::Serve),
+            Some("server") => server_args(args).map(Self::Server),
             Some("doctor") if args.is_empty() => Ok(Self::Doctor),
             _ => Err("invalid command or arguments; run texium --help".into()),
         }
+    }
+}
+
+fn server_args(args: &[OsString]) -> Result<Command, String> {
+    const USAGE: &str = "usage: texium server start|add-user EMAIL|reset-password EMAIL|import DIRECTORY --data DIR; run texium --help";
+    let (verb, rest) = args.split_first().ok_or(USAGE)?;
+    let (mut data, mut target, mut name, mut owner) = (None, None, None, None);
+    let (mut listen, mut url, mut trust_users, mut sandbox) = (None, None, false, true);
+    let (mut smtp, mut smtp_user, mut mail_from) = (None, None, None);
+    let mut rest = rest.iter();
+    let text = |value: &OsString| value.to_str().map(str::to_owned).ok_or(USAGE);
+    while let Some(arg) = rest.next() {
+        let mut value = || {
+            rest.next()
+                .ok_or(format!("{} needs a value", arg.display()))
+        };
+        match arg.to_str() {
+            Some("--data") => data = Some(PathBuf::from(value()?)),
+            Some("--listen") => listen = Some(text(value()?)?),
+            Some("--url") => url = Some(text(value()?)?),
+            Some("--name") => name = Some(text(value()?)?),
+            Some("--owner") => owner = Some(text(value()?)?),
+            Some("--trust-users") => trust_users = true,
+            Some("--no-sandbox") => sandbox = false,
+            Some("--smtp") => smtp = Some(text(value()?)?),
+            Some("--smtp-user") => smtp_user = Some(text(value()?)?),
+            Some("--mail-from") => mail_from = Some(text(value()?)?),
+            _ if !arg.as_encoded_bytes().starts_with(b"-") && target.is_none() => {
+                target = Some(arg.clone())
+            }
+            _ => return Err(USAGE.into()),
+        }
+    }
+    let data = data.ok_or("choose a folder for the server data with --data DIR")?;
+    // Options that belong to another command are mistakes, not extras.
+    let serving = listen.is_some()
+        || url.is_some()
+        || trust_users
+        || !sandbox
+        || smtp.is_some()
+        || smtp_user.is_some()
+        || mail_from.is_some();
+    match (verb.to_str(), target) {
+        (Some("start"), None) if name.is_none() && owner.is_none() => {
+            let listen = listen.unwrap_or_else(|| "127.0.0.1:8040".into());
+            let listen = listen.parse().map_err(|_| {
+                format!("invalid --listen {listen}: use an address such as 127.0.0.1:8040")
+            })?;
+            let mail = match (smtp, mail_from) {
+                (Some(url), Some(from)) => Some(crate::web::server::Mail {
+                    url,
+                    from,
+                    user: smtp_user,
+                }),
+                (None, None) if smtp_user.is_none() => None,
+                _ => return Err("email needs both --smtp URL and --mail-from ADDRESS".into()),
+            };
+            Ok(Command::Start {
+                data,
+                listen,
+                url,
+                trust_users,
+                sandbox,
+                mail,
+            })
+        }
+        (Some("add-user"), Some(email)) if !serving && owner.is_none() => Ok(Command::AddUser {
+            data,
+            email: text(&email)?,
+            name,
+        }),
+        (Some("reset-password"), Some(email)) if !serving && name.is_none() && owner.is_none() => {
+            Ok(Command::ResetPassword {
+                data,
+                email: text(&email)?,
+            })
+        }
+        (Some("import"), Some(path)) if !serving && name.is_none() => Ok(Command::Import {
+            data,
+            path: path.into(),
+            owner: owner.ok_or("choose who gets the projects with --owner EMAIL")?,
+        }),
+        _ => Err(USAGE.into()),
     }
 }
 
@@ -226,6 +319,55 @@ mod tests {
                 mode: BuildMode::Once,
             }
         );
+    }
+
+    #[test]
+    fn server_commands() {
+        let parse = |text: &str| {
+            CliCommand::parse(&text.split(' ').map(OsString::from).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            parse("server start --data d").unwrap(),
+            CliCommand::Server(Command::Start {
+                data: "d".into(),
+                listen: "127.0.0.1:8040".parse().unwrap(),
+                url: None,
+                trust_users: false,
+                sandbox: true,
+                mail: None,
+            })
+        );
+        assert_eq!(
+            parse("server add-user a@b.org --name Ada --data d").unwrap(),
+            CliCommand::Server(Command::AddUser {
+                data: "d".into(),
+                email: "a@b.org".into(),
+                name: Some("Ada".into()),
+            })
+        );
+        assert_eq!(
+            parse("server import paper --owner a@b.org --data d").unwrap(),
+            CliCommand::Server(Command::Import {
+                data: "d".into(),
+                path: "paper".into(),
+                owner: "a@b.org".into(),
+            })
+        );
+        for bad in [
+            "server",
+            "server import paper --data d",
+            "server start --data d --owner a@b.org",
+            "server start",
+            "server start --data",
+            "server start a@b.org --data d",
+            "server start --data d --listen here",
+            "server add-user --data d",
+            "server add-user a@b.org c@d.org --data d",
+            "server reset-password a@b.org --data d --trust-users",
+            "server stop --data d",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

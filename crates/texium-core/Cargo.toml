@@ -3,6 +3,7 @@ name = "texium-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
@@ -14,3 +15,6 @@ tar = { version = "0.4", default-features = false }
 tempfile = "3"
 toml_edit = "0.22"
 xz2 = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
