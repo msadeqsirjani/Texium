@@ -662,9 +662,9 @@ python3 tests/server.py --texium target/debug/texium
 
 Icons come from Material Symbols Rounded at the settings hosted LaTeX editors
 use. `web/icons.json` maps each component to a symbol. To add one, extract its
-glyph with `python3 web/scripts/symbols.py FONT.woff2 web/icons.json
-web/scripts/symbols.json` using the variable font from the `material-symbols`
-package. This needs fontTools and brotli.
+glyph with `python3 web/scripts/symbols.py FILLED.woff2 UNFILLED.woff2 web/icons.json
+web/scripts/symbols.json`, using the two font files from
+`services/web/frontend/fonts/material-symbols` in the Overleaf repository. This needs fontTools and brotli.
 
 ## Compatibility and benchmarks
 
