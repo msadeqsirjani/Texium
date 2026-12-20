@@ -178,7 +178,7 @@ by `web/scripts/material.ts` from `web/icons.json`. All five browser suites pass
 - [ ] Add project CRUD, file trees, templates, bibliography files and archive import/export. Round-trip a multi-file paper and reject archive paths outside the project.
 - [ ] Integrate the source editor and PDF viewer. Link diagnostics to source locations and keep the last successful preview visible after a failed edit.
 - [ ] Extend `texium serve` with remote submission with explicit user selection, status streaming and artifact retrieval. Compare the same locked paper across both adapters.
-- [ ] Implement `texium server start`, authenticated project access, storage and job scheduling. Test authorization at every file and artifact boundary.
+- [ ] Implement `texium server start`, authenticated project access, storage and job scheduling. See the [plan](accounts-and-sharing.md). Test authorization at every file and artifact boundary.
 - [ ] Before accepting untrusted documents, isolate workers and enforce CPU, memory, time, filesystem and network limits. Test denied access, quotas and cleanup. Local TeX input isolation alone is insufficient.
 - [ ] Package a self-hosted deployment with Docker, persistent storage, health checks, metrics, backups and a rehearsed restore.
 
