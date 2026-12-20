@@ -1,7 +1,7 @@
 // Who the page acts for. `texium serve` puts a session key in the URL, which
 // stays in this tab. `texium server` uses a cookie that scripts cannot read.
 export const serverMode=document.documentElement.dataset.mode==="server";
-export const accountPage=/^\/(?:login|setup|activate|reset|account|admin|invite|join)$/.test(location.pathname);
+export const accountPage=/^\/(?:login|setup|activate|reset|account|admin|invite|join|register)$/.test(location.pathname);
 
 // Account links keep their own one-time token in the same place.
 const opened=accountPage||serverMode?"":location.hash.slice(1);

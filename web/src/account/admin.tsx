@@ -5,9 +5,10 @@ import {request,type User} from "./api";
 import {Field,Form} from "./form";
 import {AccountHeader} from "./header";
 import {CopyLink} from "../ui/copy-link";
+import {SignUp} from "./signup";
 import {DefaultLimits,StorageCell,StorageEditor,type Storage} from "./limits";
 
-type Person={id:number;email:string;name:string;admin:boolean;suspended:boolean;activated:boolean;projects:number;seen:number|null;you:boolean;storage:Storage};
+type Person={id:number;email:string;name:string;admin:boolean;suspended:boolean;activated:boolean;projects:number;seen:number|null;you:boolean;storage:Storage;confirmed:boolean};
 type Link={link:string;time:string;email:string};
 
 export function Admin(){
@@ -52,13 +53,15 @@ export function Admin(){
                 </Form>
                 {link&&<CopyLink link={link.link} label={"Link for "+link.email}><p>Send this link to {link.email}. It works once, for {link.time}.</p></CopyLink>}
             </section>
+            <SignUp/>
             <DefaultLimits changed={()=>void load()}/>
             <section className="accountUsers"><h2>Users</h2>
                 {people&&<table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Projects</th><th>Storage</th><th>Last login</th><th><span className="srOnly">Actions</span></th></tr></thead>
                     <tbody>{people.map(person=><Fragment key={person.id}><tr data-email={person.email}>
                         <td>{person.name}{person.you&&" (you)"}</td><td>{person.email}</td>
                         <td>{person.suspended?<span className="accountBadge warn">Suspended</span>:!person.activated?<span className="accountBadge warn">Not activated</span>:"Active"}
-                            {person.admin&&<> <span className="accountBadge">Admin</span></>}</td>
+                            {person.admin&&<> <span className="accountBadge">Admin</span></>}
+                            {!person.confirmed&&<> <span className="accountBadge" title="This person signed up themselves. Nobody confirmed the email address.">Signed up</span></>}</td>
                         <td>{person.projects}</td><td><StorageCell storage={person.storage}/></td><td>{time(person.seen)}</td>
                         <td><div className="accountActions">
                             <button onClick={()=>setEditing(editing===person.id?undefined:person.id)}>Storage limit</button>

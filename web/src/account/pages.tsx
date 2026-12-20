@@ -21,12 +21,28 @@ function NewPassword(){
 const enter=()=>location.replace(returnAfterLogin()??"/"+location.search);
 
 function Login(){
+    const [open,setOpen]=useState(false);
+    useEffect(()=>{void request<{signUp:boolean}>("session").then(session=>setOpen(session.signUp),()=>{});},[]);
     return <Card title="Log in">
         <Form action="Log in" busy="Logging in" submit={async({email,password})=>{await request("session","POST",{email,password});enter();}}>
             <Field label="Email" name="email" type="email" autoComplete="username" autoFocus/>
             <Field label="Password" name="password" type="password" autoComplete="current-password"/>
         </Form>
         <p className="accountNote">Forgot your password? Ask your administrator for a reset link.</p>
+        {open&&<p className="accountNote">Don’t have an account? <a href="/register">Register</a></p>}
+    </Card>;
+}
+
+// Sign up, when the server is open or with a sign-up link in the fragment.
+function Register(){
+    const [token]=useState(()=>location.hash.slice(1));
+    return <Card title="Register">
+        <Form action="Register" busy="Registering" submit={async({email,name,password})=>{await request("register","POST",{email,name,password,token});enter();}}>
+            <Field label="Email" name="email" type="email" autoComplete="username" autoFocus/>
+            <Field label="Name" name="name" autoComplete="name" maxLength={80}/>
+            <NewPassword/>
+        </Form>
+        <p className="accountNote">Already have an account? <a href="/login">Log in</a></p>
     </Card>;
 }
 
@@ -149,6 +165,7 @@ export function AccountPages(){
         case "/admin":return <Admin/>;
         case "/invite":return <JoinPage kind="invite"/>;
         case "/join":return <JoinPage kind="join"/>;
+        case "/register":return <Register/>;
         default:return <Login/>;
     }
 }

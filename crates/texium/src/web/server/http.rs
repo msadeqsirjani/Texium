@@ -333,7 +333,7 @@ pub async fn home(
 /// Account pages. Their scripts read one-time tokens from the URL fragment,
 /// which browsers never send to the server.
 pub async fn page(visitor: Guest, route: MatchedPath) -> Response {
-    if visitor.0.is_some() && route.as_str() == "/login" {
+    if visitor.0.is_some() && matches!(route.as_str(), "/login" | "/register") {
         return Redirect::to("/").into_response();
     }
     assets::page("system", true).into_response()

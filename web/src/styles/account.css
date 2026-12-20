@@ -54,3 +54,11 @@ body:has(.accountPage,.accountSettings){min-height:100dvh;overflow:auto;backgrou
 .storageEditor input{width:140px;height:32px;padding:0 8px;border:1px solid var(--subtle);border-radius:4px;background:var(--panel);color:var(--ink)}
 .storageEditor button{height:32px;padding:0 12px;border:1px solid var(--subtle);border-radius:16px;font-weight:600}
 .storageEditor button[type=submit]{background:var(--accent);border-color:var(--accent);color:white}
+.accountSignUp{margin-bottom:16px}
+.accountSignUp fieldset{border:0;padding:0;margin:0 0 12px;display:grid;gap:10px}
+.signUpChoice{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.signUpChoice input{margin-top:4px;accent-color:var(--accent)}
+.signUpChoice span{display:grid}
+.signUpChoice small{color:var(--muted);font-size:13px}
+.signUpChoice:has(input:disabled){cursor:default;opacity:.7}
+.accountSignUp .copyLink{margin-bottom:12px}
