@@ -68,6 +68,9 @@ export async function compare() {
 $("closeReview").onclick = compare;
 
 export const viewer = $("pdf");
+// The space the pages were last fitted to.
+let renderedSize = "";
+const size = () => viewer.clientWidth + "x" + viewer.clientHeight;
 let clearSpot: number | undefined;
 function checkPreview() {
     if (state.busy) throw Error("Wait for the build or save to finish.");
@@ -158,6 +161,7 @@ viewer.addEventListener("keydown",event=>{
 export async function render() {
     if (!state.pdf || !viewer.clientWidth) return;
     const version = ++rendering;
+    renderedSize = size();
     const {pdf, previous = pdf} = state;
     const documentView = state.comparing && versionView === "before" ? previous : pdf;
     const alternate = documentView === previous ? pdf : previous;
@@ -263,6 +267,8 @@ $("zoom").onclick = () => popup($("zoom"), [
 ]);
 let resizeTimer: number | undefined;
 new ResizeObserver(() => {
+    // New pages can resize the content box without changing the space for them.
+    if (size() === renderedSize) return;
     clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => {editor.refresh();render().catch(report);},120);
 }).observe(viewer);

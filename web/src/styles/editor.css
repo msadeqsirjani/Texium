@@ -93,7 +93,8 @@ main:is(.solo,.pdfOnly,.focusMode) .syncControls{display:none}
 #viewer{background:var(--hover);container:preview / inline-size}
 #page{width:34px;text-align:center;border:1px solid var(--border);border-radius:3px;padding:3px}
 #pdf.located::after{content:"";pointer-events:none;position:absolute;left:var(--spot-x);top:var(--spot-y);transform:translate(-50%,-50%);width:28px;height:18px;border:2px solid var(--accent);background:#007a3d40;border-radius:5px;box-shadow:0 0 0 3px #ffffffad}
-#pdf{position:relative;overflow:auto;flex:1;padding:10px 16px}
+/* A scrollbar that comes and goes would change the fitted zoom, which would toggle it again. */
+#pdf{position:relative;overflow:auto;scrollbar-gutter:stable;flex:1;padding:10px 16px}
 #pdf canvas{display:block;background:white;box-shadow:0 1px 9px #1c232b55;margin:0 auto 15px}
 #empty{text-align:center;padding-top:38%;color:var(--muted)}
 #message,#find{padding:8px;background:var(--hover);white-space:pre-wrap;overflow-wrap:anywhere}

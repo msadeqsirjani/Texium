@@ -49,6 +49,17 @@ try {
     await click(".projectTitle a");
     await page.waitForSelector("#pdf canvas",{timeout:35000});
     await visible("#compile:enabled");
+    // A fitted zoom must settle: scrollbars that come and go once re-rendered the pages in a loop.
+    for(const width of [1440,1180,900]){
+        await page.setViewportSize({width,height:900});await page.waitForTimeout(600);
+        const renders=await page.evaluate(()=>new Promise<number>(done=>{
+            let count=0;const watch=new MutationObserver(()=>count++);
+            watch.observe(document.getElementById("pdf")!,{childList:true});
+            setTimeout(()=>{watch.disconnect();done(count);},1500);
+        }));
+        assert.equal(renders,0,"PDF pages re-rendered "+renders+" times at "+width+"px");
+    }
+    await page.setViewportSize({width:1440,height:860});await page.waitForTimeout(300);
     assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("[id]")].map(e=>e.id).filter((id,i,a)=>a.indexOf(id)!==i)),[]);
     await click(".logo");
     await visible(".projectTitle a");
