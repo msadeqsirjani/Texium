@@ -337,6 +337,45 @@ The server runs with your local account's permissions. Use trusted documents
 only and keep the listener private. It has no compilation sandbox or remote
 user management.
 
+## Server with accounts (in development)
+
+`texium server` lets several people sign in to one Texium. It has accounts only
+so far. Projects and sharing follow the [plan](docs/accounts-and-sharing.md). Use
+`texium serve` to edit projects until then.
+
+```sh
+texium server start --data /path/to/server-data
+```
+
+The first start prints a link for creating the administrator account. The data
+folder must be new or empty. Run these commands on the same computer, also while
+the server runs:
+
+```sh
+texium server add-user ada@example.org --name "Ada Lovelace" --data /path/to/server-data
+texium server reset-password ada@example.org --data /path/to/server-data
+```
+
+Each prints a link to send to that person. Texium sends no email itself. A link
+works once: 24 hours for setup, 7 days for activation and 1 hour for a reset.
+Sessions end after five days without a visit.
+
+The server listens on `127.0.0.1:8040`. To reach it from other computers, put a
+proxy with HTTPS in front of it and pass its address:
+
+```sh
+texium server start --data /path/to/server-data --url https://tex.example.org --trust-users
+```
+
+The proxy must keep the `Host` header and add the visitor's address to
+`X-Forwarded-For`. `--trust-users` is required because LaTeX documents can read
+files on the server and Texium has no sandbox yet. Give accounts only to people
+you trust.
+
+`texium.db` in the data folder holds the accounts. It stores passwords as Argon2id
+hashes, and sessions and links as SHA-256 hashes. Stop the server before you copy
+the folder for a backup.
+
 ## Portable runtime
 
 Run `texium runtime install` beside the main document. Texium downloads the
@@ -618,6 +657,7 @@ npm run build --prefix web
 cargo build --locked
 npm test --prefix web
 python3 tests/web.py --texium target/debug/texium
+python3 tests/server.py --texium target/debug/texium
 ```
 
 Icons come from Material Symbols Rounded at the settings hosted LaTeX editors

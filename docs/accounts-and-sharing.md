@@ -1,6 +1,15 @@
 # Plan: accounts and project sharing
 
-Status: proposed. No code is written yet.
+Status: milestone 1 (A1–A6) is done. Projects and sharing are next.
+
+Changes made while building milestone 1:
+
+- The server takes command-line options. `config.toml` arrives with SMTP, its first
+  setting that does not fit an option.
+- `texium server add-user` and `reset-password` print links, so accounts work before
+  the admin page exists.
+- The password reset page has no request form yet, because it needs email.
+- The server has no project routes at all until B1 checks membership.
 
 ## 1. Goal and scope
 

@@ -9,7 +9,8 @@ dependency reviews.
 The local editor uses the Rust `zip` crate with Deflate support for project archives.
 It uses Axum and Tokio (MIT) for HTTP and asynchronous
 execution. It uses getrandom (MIT OR Apache-2.0) for session keys and
-reuses sha2 and tempfile for revision checks and staged writes. The CLI embeds PDF.js 4.10.38 and
+reuses sha2 and tempfile for revision checks and staged writes. The server with accounts uses `rusqlite` (MIT), which bundles
+SQLite (public domain), and `argon2` (MIT OR Apache-2.0) for password hashes. The CLI embeds PDF.js 4.10.38 and
 selected Material Symbols Rounded icons (Apache-2.0) from `@material-symbols/svg-400`. Their licenses
 are in `crates/texium/src/web/vendor/`. `web/scripts/material.ts` builds the icons listed in `web/icons.json` from glyphs
 that `web/scripts/symbols.py` extracts from the Material Symbols Rounded variable font. The project
