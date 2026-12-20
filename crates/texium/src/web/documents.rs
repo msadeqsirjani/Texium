@@ -49,10 +49,14 @@ pub(super) fn describe(
 
 pub(super) async fn preferences(
     Extension(session): Extension<Arc<Session>>,
+    headers: HeaderMap,
     body: String,
 ) -> Result<StatusCode, Failure> {
     check_preferences(&body)?;
     save_preferences(&session, &body)?;
+    session
+        .events
+        .emit(serde_json::json!({"type": "settings"}), Some(&headers));
     Ok(StatusCode::NO_CONTENT)
 }
 

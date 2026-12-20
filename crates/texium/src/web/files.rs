@@ -324,6 +324,10 @@ fn apply(
         // Editors of a moved or deleted file load it again under its new name.
         super::live::forget(session, &named);
     }
+    session.events.emit(
+        serde_json::json!({"type": "tree", "generation": next.generation}),
+        Some(headers),
+    );
     next.files[1..].sort();
     next.assets.sort();
     next.folders.sort();

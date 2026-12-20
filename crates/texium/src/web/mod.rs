@@ -59,6 +59,8 @@ struct Session {
     /// Files that people edit live, by path.
     live: live::Documents,
     epochs: std::sync::atomic::AtomicU64,
+    /// Changes that every open editor of the project should see.
+    events: live::Events,
 }
 
 impl Session {
@@ -75,6 +77,7 @@ impl Session {
             preview: Mutex::default(),
             live: Mutex::default(),
             epochs: std::sync::atomic::AtomicU64::default(),
+            events: live::Events::default(),
         })
     }
     fn title(&self) -> Option<String> {
@@ -105,6 +108,7 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/live/push", post(live::push))
         .route("/api/live/pull", get(live::pull))
         .route("/api/live/write", post(live::write_now))
+        .route("/api/live/events", get(live::events))
         .route(
             "/api/files/{*path}",
             put(files::update)

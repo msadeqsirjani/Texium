@@ -82,6 +82,7 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             | "/api/figures"
             | "/api/live/document"
             | "/api/live/pull"
+            | "/api/live/events"
             | "/api/figure/{index}"
             | "/api/source"
             | "/api/output"

@@ -32,6 +32,9 @@ pub struct Document {
     /// A write to disk is waiting to run.
     pub scheduled: bool,
     pub changed: Arc<Notify>,
+    /// When someone last read or changed it, and how many wait for updates.
+    pub touched: std::time::Instant,
+    pub pullers: usize,
 }
 
 pub enum Pushed {
@@ -53,6 +56,8 @@ impl Document {
             dirty: false,
             scheduled: false,
             changed: Arc::new(Notify::new()),
+            touched: std::time::Instant::now(),
+            pullers: 0,
         }
     }
 

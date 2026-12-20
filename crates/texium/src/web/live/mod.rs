@@ -3,9 +3,11 @@
 //! disk two seconds after the first unsaved update. See docs/live-collaboration.md.
 mod changes;
 mod document;
+mod events;
 
 pub(super) use changes::replace_all;
 use document::{Document, Pushed, Update};
+pub(super) use events::{wait as events, Events};
 
 use super::{error, history, read_source, revision, Failure, Session, Signed};
 use axum::{extract::RawQuery, http::StatusCode, Extension};
@@ -77,10 +79,19 @@ fn source_path(session: &Session, path: &str) -> Result<String, Failure> {
         .ok_or((StatusCode::NOT_FOUND, "Unknown file".into()))
 }
 
+/// Documents nobody has used for this long leave memory once they are on disk.
+const IDLE: Duration = Duration::from_secs(10 * 60);
+
 /// The live document of a file, read from disk the first time.
 fn open(session: &Session, path: &str) -> Result<Arc<Mutex<Document>>, Failure> {
     let mut documents = session.live.lock().map_err(error)?;
+    documents.retain(|_, document| {
+        document.lock().map_or(true, |d| {
+            d.dirty || d.pullers > 0 || d.touched.elapsed() < IDLE
+        })
+    });
     if let Some(document) = documents.get(path) {
+        document.lock().map_err(error)?.touched = std::time::Instant::now();
         return Ok(document.clone());
     }
     let disk = read_source(session.root.join(path)).map_err(error)?;
@@ -154,6 +165,7 @@ pub(super) async fn push(
     let document = existing(&session, &path, epoch)?;
     let pushed = {
         let mut document = document.lock().map_err(error)?;
+        document.touched = std::time::Instant::now();
         let pushed = document.push(version, updates, author).map_err(invalid)?;
         if document.dirty && !document.scheduled {
             document.scheduled = true;
@@ -180,6 +192,7 @@ pub(super) async fn pull(
         .ok_or_else(|| invalid("Invalid request."))?;
     let path = source_path(&session, query.get("path").map_or("", String::as_str))?;
     let document = existing(&session, &path, epoch)?;
+    let _waiting = Puller::new(&document)?;
     let notify = document.lock().map_err(error)?.changed.clone();
     let waiting = notify.notified();
     tokio::pin!(waiting);
@@ -202,6 +215,28 @@ pub(super) async fn pull(
     Ok(answer(&updates))
 }
 
+/// Counts a waiting pull while it lasts, so its document stays in memory.
+struct Puller(Arc<Mutex<Document>>);
+
+impl Puller {
+    fn new(document: &Arc<Mutex<Document>>) -> Result<Self, Failure> {
+        let mut locked = document.lock().map_err(error)?;
+        locked.pullers += 1;
+        locked.touched = std::time::Instant::now();
+        drop(locked);
+        Ok(Self(document.clone()))
+    }
+}
+
+impl Drop for Puller {
+    fn drop(&mut self) {
+        if let Ok(mut document) = self.0.lock() {
+            document.pullers -= 1;
+            document.touched = std::time::Instant::now();
+        }
+    }
+}
+
 fn answer(updates: &[Arc<Update>]) -> String {
     let list: Vec<Value> = updates
         .iter()
@@ -218,7 +253,7 @@ fn schedule(session: Arc<Session>, path: String, delay: Duration) {
             let Ok(_writer) = writing.writer.try_lock() else {
                 return true;
             };
-            if let Err((_, message)) = write(&writing, &file) {
+            if let Err((_, message)) = write(&writing, &file, true) {
                 eprintln!("Could not save {file}: {message}");
             }
             false
@@ -233,7 +268,8 @@ fn schedule(session: Arc<Session>, path: String, delay: Duration) {
 }
 
 /// Write one live document to disk. The caller holds the session's writer.
-fn write(session: &Session, path: &str) -> Result<(), Failure> {
+/// `automatic` lets the write join the newest history version.
+fn write(session: &Session, path: &str, automatic: bool) -> Result<(), Failure> {
     let Some(document) = session.live.lock().map_err(error)?.get(path).cloned() else {
         return Ok(());
     };
@@ -266,7 +302,7 @@ fn write(session: &Session, path: &str) -> Result<(), Failure> {
         &current,
         &next,
         temp,
-        true,
+        automatic,
         &document.authors,
     )
     .map_err(error)?;
@@ -280,12 +316,15 @@ fn write(session: &Session, path: &str) -> Result<(), Failure> {
 /// Write the live documents now, when an editor leaves or saves on purpose.
 pub(super) async fn write_now(
     Extension(session): Extension<Arc<Session>>,
+    body: String,
 ) -> Result<&'static str, Failure> {
+    // `{"version": true}` starts a new history version, as a restore does.
+    let fresh = serde_json::from_str::<Value>(&body).is_ok_and(|value| value["version"] == true);
     tokio::task::spawn_blocking(move || {
         // A build can hold the writer for a while. Wait for it, up to a point.
         for _ in 0..100 {
             if let Ok(_writer) = session.writer.try_lock() {
-                return write_all(&session);
+                return write_every(&session, !fresh);
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -301,6 +340,10 @@ pub(super) async fn write_now(
 
 /// Write every live document, for example before a build. The caller holds the writer.
 pub(super) fn write_all(session: &Session) -> Result<(), Failure> {
+    write_every(session, true)
+}
+
+fn write_every(session: &Session, automatic: bool) -> Result<(), Failure> {
     let paths: Vec<String> = session
         .live
         .lock()
@@ -309,7 +352,7 @@ pub(super) fn write_all(session: &Session) -> Result<(), Failure> {
         .cloned()
         .collect();
     for path in paths {
-        match write(session, &path) {
+        match write(session, &path, automatic) {
             Err((StatusCode::CONFLICT, _)) => {}
             other => other?,
         }

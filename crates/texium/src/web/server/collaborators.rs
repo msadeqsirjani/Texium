@@ -123,12 +123,14 @@ pub async fn change_member(
     Route(user): Route<i64>,
     body: String,
 ) -> Result<&'static str, Failure> {
+    let project = access.id.clone();
     let by = me(visitor)?.user.id;
     let [role] = fields(&body, ["role"])?;
     let role = parse_role(&role)?;
     server
         .run(move |db| sharing::set_role(db, &access.id, user, role, by, now()))
         .await?;
+    server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }
 
@@ -138,10 +140,12 @@ pub async fn remove_member(
     Extension(access): Extension<Access>,
     Route(user): Route<i64>,
 ) -> Result<&'static str, Failure> {
+    let project = access.id.clone();
     let by = me(visitor)?.user.id;
     server
         .run(move |db| sharing::remove(db, &access.id, user, by, now()))
         .await?;
+    server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }
 
@@ -151,6 +155,7 @@ pub async fn leave(
     Extension(visitor): Guest,
     Extension(access): Extension<Access>,
 ) -> Result<&'static str, Failure> {
+    let project = access.id.clone();
     let user = me(visitor)?.user.id;
     if access.role == Role::Owner {
         return Err((
@@ -161,6 +166,7 @@ pub async fn leave(
     server
         .run(move |db| sharing::remove(db, &access.id, user, user, now()))
         .await?;
+    server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }
 
@@ -170,6 +176,7 @@ pub async fn transfer(
     Extension(access): Extension<Access>,
     body: String,
 ) -> Result<&'static str, Failure> {
+    let project = access.id.clone();
     let by = me(visitor)?.user.id;
     let to = json_body(&body)?["user"]
         .as_i64()
@@ -178,6 +185,7 @@ pub async fn transfer(
         .clone()
         .blocking(move |server| sharing::transfer(&mut server.db(), &access.id, to, by, now()))
         .await?;
+    server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }
 
@@ -187,6 +195,7 @@ pub async fn links(
     Extension(access): Extension<Access>,
     body: String,
 ) -> Result<&'static str, Failure> {
+    let project = access.id.clone();
     let by = me(visitor)?.user.id;
     let on = json_body(&body)?["enabled"]
         .as_bool()
@@ -194,6 +203,7 @@ pub async fn links(
     server
         .run(move |db| sharing::set_link_sharing(db, &access.id, on, by, now()))
         .await?;
+    server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }
 
