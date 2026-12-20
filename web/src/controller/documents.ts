@@ -1,4 +1,4 @@
-import {leaseOpened} from "./lease";
+import {openLive} from "./live";
 import {permissions} from "./permissions";
 import {formattedGroups} from "../editor/format";
 import {renderFileView} from "../files/file-view";
@@ -52,6 +52,7 @@ function cursor() {
 editor.on("cursorActivity", cursor);
 let refreshTimer: number | undefined;
 editor.on("changes", () => {
+    files.get(state.active)?.live?.changed();
     status();
     state.editNumber++;
     result("Preview needs a build", "pending");
@@ -65,10 +66,9 @@ export async function openFile(index: number) {
     const turn = ++opening;
     closeFileView();
     if (!files.has(index)) {
-        const response = await request("source", "GET", undefined, index);
-        const doc = editor.createBuffer(await response.text());
-        if (turn !== opening) return;
-        files.set(index, {doc, revision: response.headers.get("etag"), generation: doc.text});
+        const file = await openLive(index);
+        if (turn !== opening) {file.live?.stop();return;}
+        files.set(index, file);
     }
     const file = files.get(index)!;
     file.closed=false;
@@ -80,7 +80,6 @@ export async function openFile(index: number) {
     tab.scrollIntoView({block:"nearest",inline:"nearest"});
     state.active = index;
     editor.open(file.doc);
-    leaseOpened(index);
     markReviews();
     const path = state.project.files[index].split("/");
     $("filename").textContent = path.pop()!;

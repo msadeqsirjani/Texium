@@ -307,4 +307,3 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 html[data-write=false] :is(#editor .tools .toolGroup,#moreTools,#toolOverflow,.reviewChange .reviewActions){display:none!important}
 html[data-comment=false] :is(.reviewTooltip,.reviewEntry .reviewActions,.reviewReply,.reviewResolvedTop button,.reviewDraft){display:none!important}
 html[data-review=false] :is(.rail [data-action=comments],header [data-action=history]){display:none!important}
-.leaseNotice{padding:6px 12px;font-size:13px;background:var(--hover);color:var(--ink);border-bottom:1px solid var(--line)}

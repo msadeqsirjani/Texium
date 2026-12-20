@@ -16,7 +16,9 @@ export type OpenFile = {doc: SourceBuffer; revision: string | null; generation: 
     /** When the oldest unsaved edit was made. */
     unsavedSince?: number;
     /** The server refused this file, so automatic saving waits for the user. */
-    blocked?: boolean};
+    blocked?: boolean;
+    /** The connection that shares this file's edits with the server. */
+    live?: import("../live/connection").Connection};
 export type Files = Map<number, OpenFile>;
 export type BuildData = {log: string; engine: string; ms: number; truncated: boolean};
 export type ProjectEntry = {
