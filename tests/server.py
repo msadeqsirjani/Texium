@@ -115,7 +115,7 @@ def main():
             ada = new()
             ada.request("GET", "/", 303)
             assert ada.location == "/setup"
-            assert ada.request("GET", "/api/session", 200) == {"user": None, "ready": False}
+            assert ada.request("GET", "/api/session", 200) == {"user": None, "ready": False, "signUp": False}
             assert "<!doctype html>" in ada.request("GET", "/setup", 200)
             account = {"token": setup, "email": "Ada@Example.org", "name": "Ada Lovelace", "password": "analytical engine"}
             # Refused before anything is read: wrong host, foreign or missing origin, plain form posts.
@@ -467,12 +467,58 @@ def main():
                 dee.request("POST", f"/api/projects/blank/Draft{n}", 200, "")
             assert "Wait a minute" in dee.request("POST", "/api/projects/blank/Draft20", 429, "")
 
+            # Sign-up is closed until an administrator opens it.
+            fay = new()
+            account = {"email": "fay@example.org", "name": "Fay", "password": "fay's long password"}
+            assert "closed" in fay.request("POST", "/api/register", 403, account)
+            bo.request("PUT", "/api/admin/signup", 403, {"mode": "link"})
+            assert ada.request("GET", "/api/admin/signup", 200) == {"mode": "closed", "sandboxed": sandboxed}
+            ada.request("PUT", "/api/admin/signup", 400, {"mode": "everyone"})
+            setting = ada.request("PUT", "/api/admin/signup", 200, {"mode": "link"})
+            _, signup = link(setting["link"], "register")
+            assert not fay.request("GET", "/api/session", 200)["signUp"]
+            fay.request("POST", "/api/register", 403, account)
+            assert ada.request("POST", "/api/admin/signup/link", 200, {})["link"] != setting["link"]
+            fay.request("POST", "/api/register", 410, account | {"token": signup})
+            _, signup = link(ada.request("GET", "/api/admin/signup", 200)["link"], "register")
+            fay.request("POST", "/api/register", 400, account | {"token": signup, "password": "short"})
+            fay.request("POST", "/api/register", 409, account | {"token": signup, "email": "ADA@example.org"})
+            # An invite to Fay's address waits until someone vouches for it. Its link still works.
+            spec = ada.request("POST", "/api/projects/blank/Spec", 200, "")["id"]
+            invited = ada.request("POST", "/api/sharing/invites", 200, {"email": "fay@example.org", "role": "viewer"},
+                                  X_Texium_Project=spec)
+            assert fay.request("POST", "/api/register", 200, account | {"token": signup}) == {
+                "email": "fay@example.org", "name": "Fay", "admin": False}
+            assert fay.request("GET", "/api/session", 200)["user"]["email"] == "fay@example.org"
+            assert fay.request("GET", "/api/invites", 200) == []
+            fay.request("POST", f"/api/invites/{invited['invite']['id']}", 410, {})
+            fay.request("POST", "/api/invite", 200, {"token": invited["link"].split("#")[1], "accept": True})
+            assert fay.request("GET", "/api/project", 200, X_Texium_Project=spec)["role"] == "viewer"
+            person = next(p for p in ada.request("GET", "/api/admin/users", 200) if p["email"] == "fay@example.org")
+            assert not person["confirmed"] and person["storage"]["limit"] == 1 << 30
+            # Anyone may sign up only where builds run in a sandbox.
+            if sandboxed:
+                ada.request("PUT", "/api/admin/signup", 200, {"mode": "open"})
+                assert new().request("GET", "/api/session", 200)["signUp"]
+                gil = new()
+                gil.request("POST", "/api/register", 200, {"email": "gil@example.org", "name": "Gil", "password": "gil's long password"})
+                for n in range(5):
+                    new().request("POST", "/api/register", (200, 429),
+                                  {"email": f"s{n}@example.org", "name": "S", "password": "spammer password"})
+                assert "Too many accounts" in new().request("POST", "/api/register", 429,
+                    {"email": "late@example.org", "name": "L", "password": "late long password"})
+            else:
+                assert "bubblewrap" in ada.request("PUT", "/api/admin/signup", 409, {"mode": "open"})
+            ada.request("PUT", "/api/admin/signup", 200, {"mode": "closed"})
+            new().request("POST", "/api/register", 403, {"email": "z@example.org", "name": "Z", "password": "long enough pass"})
+
         # Sessions survive a restart. Nothing readable is stored.
         with serving(binary, data, "--url", "https://tex.example.org", "--trust-users") as (output, _):
             assert "setup" not in output and "https://tex.example.org/" in output
         with sqlite3.connect(data / "texium.db") as db:
             stored = "\n".join(db.iterdump())
-            assert stored.count("$argon2id$v=19$m=19456,t=2,p=1$") == 3
+            hashes = db.execute("SELECT COUNT(*) FROM users WHERE password_hash IS NOT NULL").fetchone()[0]
+            assert stored.count("$argon2id$v=19$m=19456,t=2,p=1$") == hashes >= 4
             assert not [secret for secret in secrets if secret in stored]
             actions = [row[0] for row in db.execute("SELECT action FROM audit ORDER BY id")]
             assert {"set up server", "add user", "activate account", "change password", "reset password", "sign in",
@@ -510,6 +556,7 @@ def main():
         if sandboxed:
             print("Verified that builds read neither other projects nor the server's home")
         print("Verified storage limits and project creation rates")
+        print("Verified sign-up settings, sign-up links, unconfirmed addresses and sign-up rates")
 
 
 if __name__ == "__main__":
