@@ -1,6 +1,20 @@
 # Plan: live collaboration
 
-Status: planned. Builds on [accounts and sharing](accounts-and-sharing.md).
+Status: L1 and L2 are done. Presence (L3) is next. Builds on
+[accounts and sharing](accounts-and-sharing.md).
+
+Changes made while building L1 and L2:
+
+- Edit leases are gone, in L1 already: they stopped the second person from typing.
+- "Saved" means that the server has every edit. History, exports, file actions
+  and leaving the editor ask the server to write to disk first.
+- A change on disk outside the editor still wins: the editor loads it and says so.
+- Builds hold the project's writer only while they write live edits and read the
+  settings, so edits reach the disk during a build. Builds read whatever the
+  server has (`If-Match: *`).
+- Project events use one long poll per tab: file tree, shared settings,
+  comments, renames and role changes.
+- Live documents nobody uses for 10 minutes leave memory once they are on disk.
 
 ## 1. Goal and scope
 

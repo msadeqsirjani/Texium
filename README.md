@@ -362,10 +362,14 @@ Editors change files and compiler settings. Reviewers read and comment.
 Viewers read, compile and download. The server checks the role on every
 request, so a change takes effect at once.
 
-One person at a time edits a file. Others who open it read it, see each save as
-it happens, and can edit once the first person closes it. Comments, suggestions
-and history versions show who wrote them, and only authors change their own
-comments. Live editing by several people in one file is not available yet.
+Several people can edit one file at the same time, and each sees the others'
+edits within a second. The server keeps the text and writes it to the file two
+seconds after the first unsaved edit. "Saved" in the editor means that the
+server has your edits. New files, shared settings, comments, renames and role
+changes reach every open editor without a reload. If the connection drops, the
+editor keeps your edits, shows "Lost Connection", and sends them when it is back.
+Comments, suggestions and history versions show who wrote them, and only authors
+change their own comments. Two tabs of `texium serve` also edit live.
 
 To run a server for a group, follow the [deployment guide](docs/deployment.md).
 
