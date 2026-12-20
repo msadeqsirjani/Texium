@@ -93,6 +93,7 @@ pub struct Build {
     pdf: PathBuf,
     engine: Engine,
     options: CompileOptions,
+    sandbox: Option<crate::Sandbox>,
 }
 
 impl Build {
@@ -140,11 +141,18 @@ impl Build {
             pdf,
             engine,
             options: CompileOptions::default(),
+            sandbox: None,
         })
     }
 
     pub fn with_options(mut self, options: CompileOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Run TeX in a sandbox that sees only this project.
+    pub fn with_sandbox(mut self, sandbox: crate::Sandbox) -> Self {
+        self.sandbox = Some(sandbox);
         self
     }
 
@@ -269,6 +277,11 @@ impl Build {
         environment
             .apply(&mut command)
             .map_err(BuildError::Packages)?;
+        if let Some(sandbox) = &self.sandbox {
+            command = sandbox
+                .wrap(command, &self.root)
+                .map_err(BuildError::Launch)?;
+        }
         check_cancel(cancel)?;
         // Leave an invalid fingerprint on interruption so the next run uses -g.
         let mark_pending = force || cancel.is_some();
