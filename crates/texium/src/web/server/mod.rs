@@ -34,6 +34,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
+use texium_core::Sandbox;
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum Command {
@@ -42,6 +43,8 @@ pub enum Command {
         listen: SocketAddr,
         url: Option<String>,
         trust_users: bool,
+        /// Run builds in the machine's sandbox when it has one.
+        sandbox: bool,
     },
     AddUser {
         data: PathBuf,
@@ -68,6 +71,8 @@ struct Server {
     open: Mutex<HashMap<String, Arc<Session>>>,
     /// Held while the server runs, so no second one uses the same data.
     _lock: std::fs::File,
+    /// Where builds run. None runs them as the server's own user.
+    sandbox: Option<Sandbox>,
     /// Scheme and authority that browsers use, such as https://tex.example.org
     origin: String,
 }
@@ -126,6 +131,7 @@ fn check_exposure(
     listen: &SocketAddr,
     url: Option<&(String, String)>,
     trust: bool,
+    sandboxed: bool,
 ) -> Result<(), String> {
     let remote = url.is_some_and(|(_, host)| {
         host != "localhost" && !host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
@@ -139,8 +145,8 @@ fn check_exposure(
                 .into(),
         );
     }
-    if !trust {
-        return Err("LaTeX documents can read files on this machine, and Texium has no sandbox yet. Pass --trust-users if you trust everyone who will have an account".into());
+    if !trust && !sandboxed {
+        return Err("LaTeX documents can read files on this machine, and builds have no sandbox here. Install bubblewrap, or pass --trust-users if you trust everyone who will have an account".into());
     }
     Ok(())
 }
@@ -152,14 +158,21 @@ pub fn run(command: Command) -> io::Result<()> {
             listen,
             url,
             trust_users,
+            sandbox,
         } => {
             let url = url
                 .as_deref()
                 .map(parse_url)
                 .transpose()
                 .map_err(io::Error::other)?;
-            check_exposure(&listen, url.as_ref(), trust_users).map_err(io::Error::other)?;
-            start(&data, listen, url.map(|(origin, _)| origin))
+            // Builds must not read the files of the server's account either.
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            let sandbox = sandbox
+                .then(|| Sandbox::detect(home.into_iter().collect()))
+                .flatten();
+            check_exposure(&listen, url.as_ref(), trust_users, sandbox.is_some())
+                .map_err(io::Error::other)?;
+            start(&data, listen, url.map(|(origin, _)| origin), sandbox)
         }
         Command::AddUser { data, email, name } => {
             let (db, origin) = existing(&data)?;
@@ -282,16 +295,23 @@ fn router(server: Arc<Server>) -> Router {
         .layer(axum::Extension(compile::Limits {
             slots: Arc::new(tokio::sync::Semaphore::new(build_slots())),
             seconds: BUILD_SECONDS,
+            sandbox: server.sandbox.clone(),
         }))
         .layer(middleware::from_fn_with_state(server.clone(), http::guard))
         .with_state(server)
 }
 
-fn start(data: &std::path::Path, listen: SocketAddr, url: Option<String>) -> io::Result<()> {
+fn start(
+    data: &std::path::Path,
+    listen: SocketAddr,
+    url: Option<String>,
+    sandbox: Option<Sandbox>,
+) -> io::Result<()> {
     let lock = db::lock(data)?;
     let database = db::open(data, true)?;
     // Builds change the working directory, so every path must be absolute.
     let data = data.canonicalize()?;
+    let sandbox = sandbox.map(|sandbox| sandbox.hide(&data));
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen).await?;
         let origin = match url {
@@ -308,6 +328,15 @@ fn start(data: &std::path::Path, listen: SocketAddr, url: Option<String>) -> io:
             println!("Create the administrator account. This link works once, for 24 hours:");
             println!("{origin}/setup#{token}");
         }
+        match &sandbox {
+            Some(sandbox) => println!(
+                "Builds run in {}. They see only their own project.",
+                sandbox.name()
+            ),
+            None => println!(
+                "Builds run without a sandbox. They can read every file this account can read."
+            ),
+        }
         println!("Server data: {}. Press Ctrl+C to stop.", data.display());
         let server = Arc::new(Server {
             database: Mutex::new(database),
@@ -316,6 +345,7 @@ fn start(data: &std::path::Path, listen: SocketAddr, url: Option<String>) -> io:
             data,
             open: Mutex::default(),
             _lock: lock,
+            sandbox,
             origin,
         });
         let app = router(server).into_make_service_with_connect_info::<SocketAddr>();
@@ -354,7 +384,7 @@ mod tests {
         let open = "0.0.0.0:8040".parse().unwrap();
         let check = |listen: &SocketAddr, url: Option<&str>, trust| {
             let url = url.map(|url| parse_url(url).unwrap());
-            check_exposure(listen, url.as_ref(), trust).is_ok()
+            check_exposure(listen, url.as_ref(), trust, false).is_ok()
         };
         assert!(check(&local, None, false));
         assert!(check(&local, Some("http://localhost:8040"), false));
@@ -362,6 +392,11 @@ mod tests {
         assert!(!check(&local, Some("http://tex.example.org"), true));
         assert!(!check(&local, Some("https://tex.example.org"), false));
         assert!(check(&local, Some("https://tex.example.org"), true));
+        // A sandbox replaces trust, but not HTTPS.
+        let url = parse_url("https://tex.example.org").unwrap();
+        assert!(check_exposure(&open, Some(&url), false, true).is_ok());
+        let plain = parse_url("http://tex.example.org").unwrap();
+        assert!(check_exposure(&open, Some(&plain), false, true).is_err());
         assert!(check(&open, Some("https://tex.example.org"), true));
     }
 }

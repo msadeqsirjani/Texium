@@ -84,6 +84,8 @@ pub(super) struct Limits {
     pub(super) slots: Arc<tokio::sync::Semaphore>,
     /// A build that runs longer is stopped.
     pub(super) seconds: u64,
+    /// Where TeX runs, when the machine has a sandbox.
+    pub(super) sandbox: Option<texium_core::Sandbox>,
 }
 
 pub(super) async fn cancel_build(
@@ -133,7 +135,9 @@ pub(super) async fn build(
     // Wait for a free slot, then stop the build when its time is up.
     let timed_out = Arc::new(AtomicBool::new(false));
     let mut _slot = None;
+    let mut sandbox = None;
     if let Some(Extension(limits)) = limits {
+        sandbox = limits.sandbox.clone();
         let waiting = tokio::time::timeout(
             std::time::Duration::from_secs(limits.seconds),
             limits.slots.acquire_owned(),
@@ -164,6 +168,10 @@ pub(super) async fn build(
             let job = Build::from_project(&session.root.join(&settings.main), engine)
                 .map_err(error)?
                 .with_options(settings.options);
+            let job = match sandbox {
+                Some(sandbox) => job.with_sandbox(sandbox),
+                None => job,
+            };
             let start = std::time::Instant::now();
             let started = std::time::SystemTime::now();
             *session.preview.lock().map_err(error)? = None;

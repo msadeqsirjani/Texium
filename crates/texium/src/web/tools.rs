@@ -14,19 +14,29 @@ use std::{
 
 pub(super) async fn document(
     Extension(session): Extension<Arc<Session>>,
+    limits: Option<Extension<super::compile::Limits>>,
     Path(format): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Failure> {
-    tokio::task::spawn_blocking(move || run_document_tool(&session, &format, &headers))
-        .await
-        .map_err(error)?
+    let sandbox = limits.and_then(|Extension(limits)| limits.sandbox);
+    tokio::task::spawn_blocking(move || {
+        run_document_tool(&session, &format, &headers, sandbox.as_ref())
+    })
+    .await
+    .map_err(error)?
 }
 
+// Texcount and latexpand follow \input to any path, so a server runs them in its sandbox.
 fn run_document_tool(
     session: &Session,
     format: &str,
     headers: &HeaderMap,
+    sandbox: Option<&texium_core::Sandbox>,
 ) -> Result<Response, Failure> {
+    let confine = |command: Command| match sandbox {
+        Some(sandbox) => sandbox.wrap(command, &session.root).map_err(error),
+        None => Ok(command),
+    };
     let _writer = session.writer.try_lock().map_err(|_| {
         (
             StatusCode::CONFLICT,
@@ -48,6 +58,7 @@ fn run_document_tool(
     };
     let mut command = Command::new(program);
     let mut warnings = false;
+    let mut stdin = None;
     command.current_dir(&session.root);
     if format == "count" {
         command.args([
@@ -64,16 +75,14 @@ fn run_document_tool(
         }
         // Pandoc's sandbox cannot resolve included source files itself.
         if source.contains("\\input") || source.contains("\\include{") {
-            let expanded = Command::new("latexpand")
-                .current_dir(&session.root)
-                .arg(&main)
-                .output()
-                .map_err(|e| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        format!("Multi-file conversion requires latexpand. {e}"),
-                    )
-                })?;
+            let mut expand = Command::new("latexpand");
+            expand.current_dir(&session.root).arg(&main);
+            let expanded = confine(expand)?.output().map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("Multi-file conversion requires latexpand. {e}"),
+                )
+            })?;
             if !expanded.status.success()
                 || expanded.stdout.is_empty()
                 || expanded.stdout.len() > super::projects::MAX_ARCHIVE
@@ -88,10 +97,14 @@ fn run_document_tool(
             let mut input = tempfile::tempfile().map_err(error)?;
             input.write_all(&expanded.stdout).map_err(error)?;
             input.rewind().map_err(error)?;
-            command.stdin(input);
+            stdin = Some(input);
         } else {
             command.arg(&main);
         }
+    }
+    let mut command = confine(command)?;
+    if let Some(input) = stdin {
+        command.stdin(input);
     }
     let output = command.output().map_err(|e| {
         (

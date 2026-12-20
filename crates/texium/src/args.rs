@@ -21,7 +21,7 @@ Usage:
   texium runtime upgrade [DIRECTORY]
   texium runtime import|export DIRECTORY
   texium serve
-  texium server start --data DIR [--listen ADDRESS] [--url URL] [--trust-users]
+  texium server start --data DIR [--listen ADDRESS] [--url URL] [--trust-users] [--no-sandbox]
   texium server add-user EMAIL --data DIR [--name NAME]
   texium server reset-password EMAIL --data DIR
   texium server import DIRECTORY --owner EMAIL --data DIR
@@ -175,7 +175,7 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
     const USAGE: &str = "usage: texium server start|add-user EMAIL|reset-password EMAIL|import DIRECTORY --data DIR; run texium --help";
     let (verb, rest) = args.split_first().ok_or(USAGE)?;
     let (mut data, mut target, mut name, mut owner) = (None, None, None, None);
-    let (mut listen, mut url, mut trust_users) = (None, None, false);
+    let (mut listen, mut url, mut trust_users, mut sandbox) = (None, None, false, true);
     let mut rest = rest.iter();
     let text = |value: &OsString| value.to_str().map(str::to_owned).ok_or(USAGE);
     while let Some(arg) = rest.next() {
@@ -190,6 +190,7 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
             Some("--name") => name = Some(text(value()?)?),
             Some("--owner") => owner = Some(text(value()?)?),
             Some("--trust-users") => trust_users = true,
+            Some("--no-sandbox") => sandbox = false,
             _ if !arg.as_encoded_bytes().starts_with(b"-") && target.is_none() => {
                 target = Some(arg.clone())
             }
@@ -198,7 +199,7 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
     }
     let data = data.ok_or("choose a folder for the server data with --data DIR")?;
     // Options that belong to another command are mistakes, not extras.
-    let serving = listen.is_some() || url.is_some() || trust_users;
+    let serving = listen.is_some() || url.is_some() || trust_users || !sandbox;
     match (verb.to_str(), target) {
         (Some("start"), None) if name.is_none() && owner.is_none() => {
             let listen = listen.unwrap_or_else(|| "127.0.0.1:8040".into());
@@ -210,6 +211,7 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
                 listen,
                 url,
                 trust_users,
+                sandbox,
             })
         }
         (Some("add-user"), Some(email)) if !serving && owner.is_none() => Ok(Command::AddUser {
@@ -310,6 +312,7 @@ mod tests {
                 listen: "127.0.0.1:8040".parse().unwrap(),
                 url: None,
                 trust_users: false,
+                sandbox: true,
             })
         );
         assert_eq!(
