@@ -224,6 +224,8 @@ mod tests {
             .collect()
     }
 
+    // Bubblewrap exists only on Linux, and its arguments use Unix paths.
+    #[cfg(unix)]
     #[test]
     fn bubblewrap_hides_data_and_opens_the_project() {
         let project = tempfile::tempdir().unwrap();
