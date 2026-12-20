@@ -96,6 +96,33 @@ try{
     const disk=readFileSync(join(cwd,"shared.tex"),"utf8");
     assert(disk.includes("left side")&&disk.includes("right side"),disk);
     console.log("Two tabs typing at once share one text");
+
+    // A file made elsewhere appears in the open tabs at once.
+    const project=await (await api.get("project")).json();
+    const created=await fetch(url.origin+"/api/files/later.tex",{method:"PUT",
+        headers:{...headers,"X-Texium-Tree":String(project.generation)},body:"Made elsewhere\n"});
+    assert.equal(created.status,200,await created.text());
+    await left.locator('#tree button[title="later.tex"]').waitFor({timeout:5000});
+    await right.locator('#tree button[title="later.tex"]').waitFor({timeout:5000});
+    // So do the settings that the project shares.
+    const preferences={...(await (await api.get("project")).json()).preferences,compileMode:"draft"};
+    const saved=await fetch(url.origin+"/api/preferences",{method:"PUT",headers,body:JSON.stringify(preferences)});
+    assert.equal(saved.status,204);
+    for(let i=0;i<50&&await left.inputValue("#compileMode")!=="draft";i++)await sleep(100);
+    assert.equal(await left.inputValue("#compileMode"),"draft");
+    console.log("New files and shared settings reach open tabs");
+
+    // Without a connection, edits wait. "Try Now" sends them once it is back.
+    await right.route("**/api/live/**",route=>route.abort());
+    await right.locator(".cm-line",{hasText:"Second line"}).click();await right.keyboard.press("End");
+    await right.keyboard.type(" offline");
+    await right.getByText("Lost Connection").waitFor({timeout:15000});
+    await right.getByText(/Reconnecting in \d+ secs\./).waitFor();
+    await right.unroute("**/api/live/**");
+    await right.getByRole("button",{name:"Try Now"}).click();
+    await right.getByText("Lost Connection").waitFor({state:"hidden",timeout:15000});
+    await left.locator(".cm-content",{hasText:"Second line offline"}).waitFor({timeout:15000});
+    console.log("Lost connection notice and reconnecting passed");
 }finally{
     await browser?.close();
     server.kill();
