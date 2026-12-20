@@ -46,7 +46,8 @@ export function JumpDialog({options,dismiss}:{options:JumpOptions;dismiss:()=>vo
             value={query} onChange={event=>{setQuery(event.target.value);setChoice(0);}}
             onKeyDown={event=>{
                 if(!rows.length)return;
-                if(event.key==="Enter")choose(rows[choice]);
+                // The editor takes focus at once, so keep this key press out of the document.
+                if(event.key==="Enter"){event.preventDefault();choose(rows[choice]);}
                 if(event.key==="ArrowUp"||event.key==="ArrowDown"){
                     event.preventDefault();
                     setChoice((choice+(event.key==="ArrowUp"?-1:1)+rows.length)%rows.length);
