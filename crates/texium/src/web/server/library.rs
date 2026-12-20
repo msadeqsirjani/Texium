@@ -36,6 +36,13 @@ impl Server {
             session.events.emit(event, None);
         }
     }
+    /// Someone lost a project: their cursor disappears with them.
+    pub(super) fn depart(&self, id: &str, user: i64) {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(session) = open.get(id) {
+            session.presence.forget(user);
+        }
+    }
     fn folder(&self, id: &str) -> PathBuf {
         self.data.join("projects").join(id)
     }

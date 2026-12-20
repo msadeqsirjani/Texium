@@ -1,9 +1,9 @@
 //! One long poll per tab brings everything new: updates to its open files and
 //! project events. Browsers allow six connections per site, so a request per
 //! file would leave none for anything else.
-use super::{existing, invalid};
-use crate::web::{Failure, Session};
-use axum::Extension;
+use super::{client, existing, invalid};
+use crate::web::{policy::Role, Failure, Session, Signed};
+use axum::{http::HeaderMap, Extension};
 use serde_json::{json, Map, Value};
 use std::{
     sync::Arc,
@@ -20,6 +20,10 @@ struct Known {
     since: Option<u64>,
     /// Path, epoch and version of each open file.
     files: Vec<(String, u64, u64)>,
+    /// The last state of who is here that it saw, or null for none yet. Leaving
+    /// it out asks for no people. Visitors who joined through a viewing link get
+    /// none either, as in Overleaf.
+    presence: Option<Option<u64>>,
 }
 
 fn parse(body: &str) -> Result<(Known, bool), Failure> {
@@ -36,8 +40,12 @@ fn parse(body: &str) -> Result<(Known, bool), Failure> {
             .collect::<Result<_, Failure>>()?,
         _ => return Err(wrong()),
     };
-    let since = value["since"].as_u64();
-    Ok((Known { since, files }, value["wait"] != false))
+    let known = Known {
+        since: value["since"].as_u64(),
+        files,
+        presence: value.get("presence").map(Value::as_u64),
+    };
+    Ok((known, value["wait"] != false))
 }
 
 /// Updates for each file that has some. `gone` tells the tab to load it again.
@@ -69,29 +77,40 @@ fn updates(session: &Session, files: &[(String, u64, u64)]) -> Map<String, Value
 /// The news for a tab, and whether there is any.
 fn look(session: &Session, known: &Known) -> (Value, bool) {
     let files = updates(session, &known.files);
-    let Some(since) = known.since else {
-        let next = session.events.current();
-        return (json!({"next": next, "events": [], "files": files}), true);
+    let mut news = !files.is_empty() || known.since.is_none();
+    // Without `since`, a tab has just loaded the project and starts from here.
+    let (next, events, reload) = match known.since.map(|since| session.events.since(since)) {
+        None => (session.events.current(), Vec::new(), false),
+        Some(None) => (session.events.current(), Vec::new(), true),
+        Some(Some((next, events))) => (next, events, false),
     };
-    let Some((next, events)) = session.events.since(since) else {
-        let next = session.events.current();
-        let answer = json!({"next": next, "events": [], "files": files, "reload": true});
-        return (answer, true);
-    };
-    let news = !files.is_empty() || !events.is_empty();
-    (
-        json!({"next": next, "events": events, "files": files}),
-        news,
-    )
+    news |= reload || !events.is_empty();
+    let mut answer = json!({"next": next, "events": events, "files": files, "reload": reload});
+    // After the files, so each cursor is in a text that the tab has or gets next.
+    if let Some((revision, people)) = known.presence.and_then(|at| session.presence.news(at)) {
+        answer["presence"] = revision.into();
+        answer["people"] = people.into();
+        news = true;
+    }
+    (answer, news)
 }
 
 /// Answers at once when the tab lacks something, and otherwise waits for news.
 /// `"wait": false` never waits, which suits tabs in the background.
 pub(in crate::web) async fn poll(
     Extension(session): Extension<Arc<Session>>,
+    signed: Signed,
+    headers: HeaderMap,
     body: String,
 ) -> Result<String, Failure> {
-    let (known, wait) = parse(&body)?;
+    let (mut known, wait) = parse(&body)?;
+    let user = signed.as_ref().map(|Extension(author)| author.id);
+    if signed.is_some_and(|Extension(author)| author.role == Role::Restricted) {
+        known.presence = None;
+    }
+    if let Some(client) = client(&headers) {
+        session.presence.seen(client, user);
+    }
     let end = tokio::time::Instant::now() + WAIT;
     loop {
         let news = session.events.news.notified();

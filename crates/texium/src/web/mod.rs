@@ -62,6 +62,7 @@ struct Session {
     epochs: std::sync::atomic::AtomicU64,
     /// Changes that every open editor of the project should see.
     events: live::Events,
+    presence: live::Presence,
 }
 
 impl Session {
@@ -79,6 +80,7 @@ impl Session {
             live: Mutex::default(),
             epochs: live::first_epoch(),
             events: live::Events::default(),
+            presence: live::Presence::default(),
         })
     }
     fn title(&self) -> Option<String> {
@@ -108,6 +110,8 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/live/document", get(live::document))
         .route("/api/live/push", post(live::push))
         .route("/api/live/poll", post(live::poll))
+        .route("/api/live/cursor", post(live::cursor))
+        .route("/api/live/leave", post(live::leave))
         .route("/api/live/write", post(live::write_now))
         .route(
             "/api/files/{*path}",

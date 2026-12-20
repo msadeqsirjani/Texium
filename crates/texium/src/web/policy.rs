@@ -99,7 +99,8 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             | "/api/history/{id}"
             | "/api/history/labels",
         ) => Review,
-        ("POST", "/api/build" | "/api/live/poll") | ("DELETE", "/api/build/{id}") => Read,
+        ("POST", "/api/live/poll" | "/api/live/cursor" | "/api/live/leave") => Read,
+        ("POST", "/api/build") | ("DELETE", "/api/build/{id}") => Read,
         ("PUT", "/api/comments") => Comment,
         (
             "PUT",

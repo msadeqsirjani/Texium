@@ -12,7 +12,7 @@ const KEEP: usize = 200;
 #[derive(Default)]
 pub(in crate::web) struct Events {
     log: Mutex<(u64, VecDeque<(u64, Value)>)>,
-    /// Wakes every waiting tab: for events, and for updates to live files.
+    /// Wakes every waiting tab: for events, updates to live files and cursors.
     pub(super) news: Notify,
 }
 

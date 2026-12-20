@@ -145,6 +145,7 @@ pub async fn remove_member(
     server
         .run(move |db| sharing::remove(db, &access.id, user, by, now()))
         .await?;
+    server.depart(&project, user);
     server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }
@@ -166,6 +167,7 @@ pub async fn leave(
     server
         .run(move |db| sharing::remove(db, &access.id, user, user, now()))
         .await?;
+    server.depart(&project, user);
     server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }

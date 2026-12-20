@@ -5,14 +5,20 @@ mod changes;
 mod document;
 mod events;
 mod poll;
+mod presence;
 
 pub(super) use changes::replace_all;
 use document::{Document, Pushed, Update};
 pub(super) use events::Events;
 pub(super) use poll::poll;
+pub(super) use presence::Presence;
 
 use super::{error, history, read_source, revision, Failure, Session, Signed};
-use axum::{extract::RawQuery, http::StatusCode, Extension};
+use axum::{
+    extract::RawQuery,
+    http::{HeaderMap, StatusCode},
+    Extension,
+};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -71,6 +77,14 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The tab behind a request.
+fn client(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get("x-texium-client")
+        .and_then(|value| value.to_str().ok())
+        .filter(|client| !client.is_empty() && client.len() <= 64)
+}
+
 /// The indexed source file that a request names. Live requests name files by
 /// path, so a change to the file tree does not break them.
 fn source_path(session: &Session, path: &str) -> Result<String, Failure> {
@@ -120,6 +134,64 @@ fn existing(session: &Session, path: &str, epoch: u64) -> Result<Arc<Mutex<Docum
     Ok(document)
 }
 
+/// Move the cursors in a file along with its updates after `version`. The caller
+/// holds the document, so cursors and text never disagree.
+fn shift_cursors(session: &Session, path: &str, document: &Document, version: u64) {
+    let updates = document.since(version).unwrap_or_default();
+    session
+        .presence
+        .shift(path, document.version(), |position| {
+            moved(&updates, position)
+        });
+}
+
+fn moved(updates: &[Arc<Update>], position: usize) -> usize {
+    updates.iter().fold(position, |position, update| {
+        changes::map_position(&update.changes, position)
+    })
+}
+
+/// Where someone's cursor is, when they move it without typing.
+pub(super) async fn cursor(
+    Extension(session): Extension<Arc<Session>>,
+    signed: Signed,
+    headers: HeaderMap,
+    body: String,
+) -> Result<StatusCode, Failure> {
+    let wrong = || invalid("Invalid request.");
+    let value: Value = serde_json::from_str(&body).map_err(|_| wrong())?;
+    let number = |key: &str| value[key].as_u64().ok_or_else(wrong);
+    let client = client(&headers).ok_or_else(wrong)?;
+    let path = source_path(&session, value["path"].as_str().unwrap_or_default())?;
+    let document = existing(&session, &path, number("epoch")?)?;
+    {
+        let document = document.lock().map_err(error)?;
+        let missed = document.since(number("version")?).ok_or_else(gone)?;
+        let position =
+            moved(&missed, number("position")? as usize).min(changes::utf16_len(document.text()));
+        let author = signed.map(|Extension(author)| (author.id, author.name));
+        session
+            .presence
+            .place(client, author, &path, position, document.version());
+    }
+    session.events.news.notify_waiters();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A tab closes. Others stop seeing it at once.
+pub(super) async fn leave(
+    Extension(session): Extension<Arc<Session>>,
+    signed: Signed,
+    headers: HeaderMap,
+) -> StatusCode {
+    if let Some(client) = client(&headers) {
+        let user = signed.map(|Extension(author)| author.id);
+        session.presence.leave(client, user);
+        session.events.news.notify_waiters();
+    }
+    StatusCode::NO_CONTENT
+}
+
 /// The text and version of a file, to start editing it.
 pub(super) async fn document(
     Extension(session): Extension<Arc<Session>>,
@@ -144,6 +216,7 @@ pub(super) async fn document(
 pub(super) async fn push(
     Extension(session): Extension<Arc<Session>>,
     signed: Signed,
+    headers: HeaderMap,
     body: String,
 ) -> Result<String, Failure> {
     let value: Value = serde_json::from_str(&body).map_err(|_| invalid("Invalid request."))?;
@@ -183,7 +256,17 @@ pub(super) async fn push(
             ));
         }
         document.touched = std::time::Instant::now();
-        let pushed = document.push(version, updates, author).map_err(invalid)?;
+        let pushed = document
+            .push(version, updates, author.clone())
+            .map_err(invalid)?;
+        if let Pushed::Accepted(now) = pushed {
+            shift_cursors(&session, &path, &document, version);
+            // The cursor of the person who typed comes after their own edit.
+            if let (Some(client), Some(at)) = (client(&headers), value["cursor"].as_u64()) {
+                let at = (at as usize).min(changes::utf16_len(document.text()));
+                session.presence.place(client, author, &path, at, now);
+            }
+        }
         if document.dirty && !document.scheduled {
             document.scheduled = true;
             schedule(session.clone(), path, WRITE_DELAY);
@@ -345,6 +428,7 @@ pub(super) fn replace(
     document
         .push(version, vec![update], author)
         .map_err(invalid)?;
+    shift_cursors(session, path, &document, version);
     if document.dirty && !document.scheduled {
         document.scheduled = true;
         schedule(session.clone(), path.to_owned(), WRITE_DELAY);

@@ -80,6 +80,31 @@ pub fn apply(text: &str, changes: &Value) -> Result<String, String> {
     Ok(out)
 }
 
+/// Where a position of the old text is in the new one. Text inserted right at the
+/// position goes after it, as with CodeMirror's `mapPos`.
+pub fn map_position(changes: &Value, position: usize) -> usize {
+    let (mut old, mut new) = (0, 0);
+    for part in parse(changes).unwrap_or_default() {
+        match part {
+            Part::Keep(units) => {
+                if position < old + units {
+                    return new + (position - old);
+                }
+                old += units;
+                new += units;
+            }
+            Part::Replace { delete, insert } => {
+                if position < old + delete || (position == old && delete == 0) {
+                    return new;
+                }
+                old += delete;
+                new += utf16_len(&insert);
+            }
+        }
+    }
+    new
+}
+
 /// A change set that replaces all of `old` with `new`, for changes made outside
 /// the editor, such as restoring a version.
 pub fn replace_all(old: &str, new: &str) -> Value {
@@ -111,6 +136,10 @@ mod tests {
         assert!(apply("abc", &json!([4])).is_err());
         assert!(apply("abc", &json!({"a": 1})).is_err());
         assert!(apply("abc", &json!([[1, 2]])).is_err());
+        // Positions before, at, inside and after changes.
+        let changes = json!([2, [0, "é😀"], 2, [3, "x"], 1]);
+        let mapped: Vec<_> = (0..=8).map(|p| map_position(&changes, p)).collect();
+        assert_eq!(mapped, [0, 1, 2, 6, 7, 7, 7, 8, 9]);
         let all = replace_all("old\ntext", "new\nwords");
         assert_eq!(apply("old\ntext", &all).unwrap(), "new\nwords");
     }
