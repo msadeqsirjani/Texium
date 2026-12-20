@@ -1,7 +1,7 @@
 // Live editing of one file with the server as the authority, after the
 // @codemirror/collab example: push local updates, pull the others', rebase.
 import {collab,getSyncedVersion,receiveUpdates,sendableUpdates} from "@codemirror/collab";
-import {ChangeSet,type EditorState,type Extension,type Transaction} from "@codemirror/state";
+import {ChangeSet,type EditorState,type Extension,type Text,type Transaction} from "@codemirror/state";
 import type {Poller} from "./poll.ts";
 import {connection,pause} from "./status.ts";
 
@@ -14,8 +14,9 @@ export type Api={
 export type Target={
     state:()=>EditorState;
     apply:(transaction:Transaction)=>void;
-    /** The server started the file again, for example after a change on disk. */
-    reload:()=>void;
+    /** The server started the file again, for example after a change on disk.
+     * `confirmed` is the last text it had, and `unsent` the edits made since. */
+    reload:(confirmed:Text,unsent:ChangeSet)=>void;
     /** Every local update reached the server. */
     synced:()=>void;
 };
@@ -47,8 +48,10 @@ export class Connection{
     private epoch:number;
     private target:Target;
     private poller:Poller;
+    private confirmed:Text;
     constructor(api:Api,poller:Poller,path:string,epoch:number,target:Target){
         this.api=api;this.poller=poller;this.path=path;this.epoch=epoch;this.target=target;
+        this.confirmed=target.state().doc;
         poller.add(this);
     }
     stop(){this.stopped=true;clearTimeout(this.timer);this.poller.remove(this);}
@@ -106,7 +109,8 @@ export class Connection{
     private gone(){
         if(this.stopped)return;
         this.stop();
-        this.target.reload();
+        const unsent=sendableUpdates(this.target.state()).reduce((all,update)=>all.compose(update.changes),ChangeSet.empty(this.confirmed.length));
+        this.target.reload(this.confirmed,unsent);
     }
 
     /** Where this file stands, for the next poll. */
@@ -116,8 +120,9 @@ export class Connection{
     async receive(news:News){
         if(this.stopped)return;
         if("gone" in news)return this.gone();
-        this.target.apply(receiveUpdates(this.target.state(),news.updates.map(update=>(
-            {changes:ChangeSet.fromJSON(update.changes),clientID:update.clientID}))));
+        const updates=news.updates.map(update=>({changes:ChangeSet.fromJSON(update.changes),clientID:update.clientID}));
+        for(const {changes} of updates)this.confirmed=changes.apply(this.confirmed);
+        this.target.apply(receiveUpdates(this.target.state(),updates));
         if(this.pending)await this.push();
         else this.settle();
     }

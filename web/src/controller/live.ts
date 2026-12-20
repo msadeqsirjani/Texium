@@ -1,9 +1,12 @@
 // Open source files for live editing. Every open tab of every person shares the
 // server's text, so this replaces saving whole files.
+import type {ChangeSet,Text} from "@codemirror/state";
 import {Connection,liveExtension,openDocument,type Api} from "../live/connection";
 import {Poller} from "../live/poll";
+import {fileReplaced} from "../live/connection-notice";
 import {authorization} from "../session";
 import {clientId, editor, files, projectId, state} from "./context";
+import {openFile} from "./documents";
 import {report, status} from "./notify";
 import type {OpenFile} from "./types";
 
@@ -29,7 +32,7 @@ export async function openLive(index:number):Promise<OpenFile>{
             if(active())editor.view.dispatch(transaction);
             else doc.state=transaction.state;
         },
-        reload:()=>void reload(file),
+        reload:(confirmed,unsent)=>void reload(file,confirmed,unsent),
         synced:()=>{
             file.generation=file.doc.text;
             file.unsavedSince=undefined;
@@ -39,9 +42,11 @@ export async function openLive(index:number):Promise<OpenFile>{
     return file;
 }
 
-// The server started the file again: after a change on disk, or because the file
-// moved. The file on disk wins, as Texium never overwrites another program's change.
-async function reload(old:OpenFile){
+// The server started the file again: it restarted, the file moved, or another
+// program changed it. Edits it never got go onto the same text. A changed file on
+// disk wins, as Texium never overwrites another program's work, but the text that
+// was here can come back as one edit.
+async function reload(old:OpenFile,confirmed:Text,unsent:ChangeSet){
     const index=[...files].find(([,file])=>file===old)?.[0];
     // A deleted file has left the open files already.
     if(index===undefined)return;
@@ -50,8 +55,17 @@ async function reload(old:OpenFile){
         const file=await openLive(index);
         if(files.get(index)!==old){file.live?.stop();return;}
         files.set(index,file);
-        if(editor.buffer===old.doc)editor.open(file.doc);
-        if(path===old.live?.path)report(Error(path.split("/").pop()+" changed on disk, so the editor loaded it again. Copy any edits from the last few seconds that are missing."));
+        const shown=editor.buffer===old.doc,before=old.doc.state;
+        const same=file.doc.text.eq(confirmed);
+        if(same)file.doc.state=file.doc.state.update({changes:unsent,selection:before.selection}).state;
+        if(shown)editor.open(file.doc);
+        if(same)file.live!.changed();
+        else if(!file.doc.text.eq(before.doc))fileReplaced(path.split("/").pop()!,async()=>{
+            const current=[...files].find(([,open])=>open===file)?.[0];
+            if(current===undefined)return;
+            await openFile(current);
+            editor.replaceRange(before.doc.toString(),{line:0,ch:0},{line:editor.lastLine(),ch:Infinity});
+        });
     }catch(error){report(error);}
 }
 

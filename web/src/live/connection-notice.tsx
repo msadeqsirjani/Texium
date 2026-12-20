@@ -21,6 +21,22 @@ function LostConnection(){
         <button type="button" onClick={()=>connection.tryNow()}>Try Now</button></span>}/>;
 }
 
+type Replaced={name:string;restore:()=>Promise<void>};
+let showReplaced:(file:Replaced|undefined)=>void=()=>{};
+
+/** Another program changed an open file, so its text here was replaced. */
+export function fileReplaced(name:string,restore:()=>Promise<void>){showReplaced({name,restore});}
+
+function FileReplaced(){
+    const [file,setFile]=useState<Replaced>();
+    useEffect(()=>{showReplaced=setFile;},[]);
+    if(!file)return null;
+    return <Notification type="warning" content={<span className="connectionNotice">
+        <span><strong>{file.name}</strong> changed on disk, so the editor loaded it again.</span>
+        <button type="button" onClick={()=>{setFile(undefined);void file.restore();}}>Restore my text</button>
+        <button type="button" onClick={()=>setFile(undefined)}>Keep the file on disk</button></span>}/>;
+}
+
 export function showConnectionNotice(host:HTMLElement){
-    createRoot(host).render(<LostConnection/>);
+    createRoot(host).render(<><LostConnection/><FileReplaced/></>);
 }
