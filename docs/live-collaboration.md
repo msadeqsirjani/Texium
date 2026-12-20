@@ -1,9 +1,9 @@
 # Plan: live collaboration
 
-Status: L1 and L2 are done. Presence (L3) is next. Builds on
+Status: L1 to L3 are done. Review (L4) is next. Builds on
 [accounts and sharing](accounts-and-sharing.md).
 
-Changes made while building L1 and L2:
+Changes made while building L1 to L3:
 
 - Edit leases are gone, in L1 already: they stopped the second person from typing.
 - "Saved" means that the server has every edit. History, exports, file actions
@@ -12,8 +12,14 @@ Changes made while building L1 and L2:
 - Builds hold the project's writer only while they write live edits and read the
   settings, so edits reach the disk during a build. Builds read whatever the
   server has (`If-Match: *`).
-- Project events use one long poll per tab: file tree, shared settings,
-  comments, renames and role changes.
+- One `POST /api/live/poll` per tab brings the updates of all its open files,
+  project events and cursors. A request per file used up the six connections
+  that a browser allows per site. Tabs in the background check in now and then.
+- Project events cover the file tree, shared settings, comments, renames and
+  role changes.
+- A server that stops writes live edits first and refuses new ones. Editors keep
+  unsent edits across a restart.
+- Cursors show without selections, as in Overleaf. Viewers by link see nobody.
 - Live documents nobody uses for 10 minutes leave memory once they are on disk.
 
 ## 1. Goal and scope
@@ -55,7 +61,7 @@ cursors and presence within a second, as in Overleaf. This replaces edit leases.
 |---|---|---|
 | A1. Apply CodeMirror change sets to text in Rust, with positions in UTF-16 code units. Map positions through change sets. | new `web/live/changes.rs` | |
 | A2. A live document per open file: text, version, recent updates with client id and author, and waiting pullers. Created on first use, dropped after 10 minutes without editors. | new `web/live/document.rs`, `Session` in `web/mod.rs` | A1 |
-| A3. `POST /api/live/push` (version and updates) and `GET /api/live/pull?version=` (long-poll, 25 seconds). A push for an old version is refused, so the client pulls and rebases. | new `web/live/routes.rs`, `policy.rs`, `server/http.rs` | A2 |
+| A3. `POST /api/live/push` (version and updates) and `POST /api/live/poll` (long-poll, 25 seconds). A push for an old version is refused, so the client pulls and rebases. | new `web/live/routes.rs`, `policy.rs`, `server/http.rs` | A2 |
 | A4. Write the text to disk 2 seconds after the first unsaved update, through `history::replace` with each author. Flush everything on shutdown. A change on disk outside the editor ends the live document, and editors reload. | `live/document.rs`, `history.rs`, `server/mod.rs` | A2 |
 | A5. ∥ Builds compile a copy of the sources, so saves no longer wait for them. | `compile.rs`, `texium-core` | |
 
@@ -101,7 +107,7 @@ editor (CodeMirror + collab)                           server (axum)
                                        ──► LiveDocument (per file in Session)
                                             version += n, text updated,
                                             ranges and cursors mapped
-  rebase ◄── GET /api/live/pull?version  ◄── waiting pullers woken
+  rebase ◄── POST /api/live/poll         ◄── waiting pullers woken
                                             debounce 2 s ──► history::replace ──► file
 ```
 

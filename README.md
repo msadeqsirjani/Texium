@@ -363,13 +363,15 @@ Viewers read, compile and download. The server checks the role on every
 request, so a change takes effect at once.
 
 Several people can edit one file at the same time, and each sees the others'
-edits within a second. The server keeps the text and writes it to the file two
-seconds after the first unsaved edit. "Saved" in the editor means that the
-server has your edits. New files, shared settings, comments, renames and role
-changes reach every open editor without a reload. If the connection drops, the
-editor keeps your edits, shows "Lost Connection", and sends them when it is back.
-Comments, suggestions and history versions show who wrote them, and only authors
-change their own comments. Two tabs of `texium serve` also edit live.
+edits within a second, with their cursor and name. Circles in the header show
+who else has the project open; choose one to go to where that person is. The
+server keeps the text and writes it to the file two seconds after the first
+unsaved edit. "Saved" in the editor means that the server has your edits. New
+files, shared settings, comments, renames and role changes reach every open
+editor without a reload. If the connection drops, the editor keeps your edits,
+shows "Lost Connection", and sends them when it is back. Comments, suggestions
+and history versions show who wrote them, and only authors change their own
+comments. Two tabs of `texium serve` also edit live.
 
 To run a server for a group, follow the [deployment guide](docs/deployment.md).
 
