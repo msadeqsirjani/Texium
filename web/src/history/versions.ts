@@ -25,3 +25,24 @@ export function stateAt(timeline:Entry[], file:number, time:number) {
     const later = timeline.filter(entry => entry.file === file && entry.id > time).map(entry => entry.id);
     return later.length ? Math.min(...later) : 0;
 }
+
+// Comparing a range of versions, adapted from Overleaf (compare-items.tsx,
+// compare-version-dropdown-content.tsx). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only.
+// Positions count from the newest version, so `to` is never greater than `from`.
+export type Range = {from:number;to:number;comparing:boolean};
+export type SelectionState = "selected"|"upperSelected"|"lowerSelected"|"withinSelected"|"aboveSelected"|"belowSelected";
+export function selectionState({from,to}:Range, index:number):SelectionState {
+    if (index === from && index === to) return "selected";
+    if (index === to) return "upperSelected";
+    if (index === from) return "lowerSelected";
+    return index < to ? "aboveSelected" : index > from ? "belowSelected" : "withinSelected";
+}
+
+// The snapshots of one file on both sides of a range of versions.
+export function viewRange(timeline:Entry[], list:Version[], {from,to,comparing}:Range, file:number) {
+    const newer = list[to], older = list[from];
+    const after = newer.file === file ? newer.after : stateAt(timeline, file, newer.time ?? -1);
+    if (!comparing) return {file, after, before:newer.file === file ? newer.before : undefined};
+    const before = older.time !== undefined && older.file === file ? older.before! : stateAt(timeline, file, older.time ?? -1);
+    return {file, after, before};
+}

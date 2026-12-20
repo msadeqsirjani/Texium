@@ -1,11 +1,11 @@
 import {Select} from "../ui/select";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {ArrowLeft,Bookmark,Download,EllipsisVertical,FolderOpened,Undo2,X} from "../ui/icons";
+import {AlignEnd,AlignSpaceEven,AlignStart,ArrowLeft,Bookmark,Download,EllipsisVertical,FolderOpened,Undo2,X} from "../ui/icons";
 import {fileIcon} from "../files/icons";
 import {clock, day, longDate} from "./dates";
 import {Document, documentLines} from "./document";
-import {stateAt, versions, type Entry, type Version} from "./versions";
+import {selectionState, versions, viewRange, type Entry, type Range, type Version} from "./versions";
 
 export type HistoryData = {
     project:string;
@@ -20,7 +20,7 @@ export type HistoryData = {
     restore:(file:number,text:string)=>Promise<void>;
 };
 
-function FileTree({paths,file,edited,select}:{paths:string[];file:number;edited?:number;select:(index:number)=>void}){
+function FileTree({paths,file,edited,select}:{paths:string[];file:number;edited:Set<number>;select:(index:number)=>void}){
     const folders = new Set<string>();
     for (const path of paths) path.split("/").slice(0,-1).forEach((_,i,parts)=>folders.add(parts.slice(0,i+1).join("/")));
     const rows = [...[...folders].map(path=>({path,folder:true})), ...paths.map(path=>({path,folder:false}))]
@@ -31,7 +31,7 @@ function FileTree({paths,file,edited,select}:{paths:string[];file:number;edited?
         if (folder) return <div className="historyFolder" key={"/" + path} style={style}><FolderOpened/><span>{name}</span></div>;
         const index = paths.indexOf(path), Icon = fileIcon(path);
         return <button key={path} title={path} aria-current={index === file} style={style} onClick={()=>select(index)}>
-            <Icon/><span>{name}</span>{index === edited && <b className="historyBadge">edited</b>}
+            <Icon/><span>{name}</span>{edited.has(index) && <b className="historyBadge">edited</b>}
         </button>;
     })}</div>;
 }
@@ -43,7 +43,7 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
     const [timeline,setTimeline] = useState<Entry[]>();
     const [labels,setLabels] = useState<Record<string,string>>({});
     const [labelsOnly,setLabelsOnly] = useState(false);
-    const [selected,setSelected] = useState<string>();
+    const [range,setRange] = useState<Range>({from:0,to:0,comparing:false});
     const [file,setFile] = useState(data.active);
     const [texts,setTexts] = useState<Record<string,string>>({});
     const [error,setError] = useState("");
@@ -72,15 +72,14 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
         }).catch(e=>setError(e.message));
     },[]);
     const list = useMemo(()=>timeline ? versions(timeline) : [],[timeline]);
-    const version = list.find(v=>v.key===selected) ?? list[0];
+    const version:Version|undefined = list[range.to];
     // The version's own file shows its changes; other files show their state at that moment.
     const view = useMemo(()=>{
         if (!timeline) return undefined;
         if (!version) return {file, after:0, before:undefined};
-        if (file === version.file) return {file, after:version.after, before:version.before};
-        const time = version.time ?? (version.after - 1);
-        return {file, after:stateAt(timeline, file, time), before:undefined};
-    },[timeline, version?.key, file]);
+        return viewRange(timeline, list, range, file);
+    },[timeline, list, range, file]);
+    const edited = useMemo(()=>new Set(list.slice(range.to, range.from + 1).flatMap(v=>v.time ? [v.file] : [])),[list, range]);
     useEffect(()=>{
         if (!view) return;
         let active = true;
@@ -108,8 +107,18 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
     const dirty = view ? data.dirty(view.file) : false;
     const restoreDisabled = busy || dirty || !ready || matches || !!error;
     const versionName = (v:Version) => v.time ? longDate(v.time) + ", " + clock(v.time) : "Oldest kept version";
+    const toolbarTime = (v:Version) => v.time ? longDate(v.time) + " · " + clock(v.time) : "Oldest kept version";
     const pathName = (index:number) => data.paths[index] ?? "";
-    function choose(v:Version){setSelected(v.key);setFile(v.file);setError("");}
+    function choose(v:Version){
+        const index = list.indexOf(v);
+        setRange({from:index, to:index, comparing:false});setFile(v.file);setError("");
+    }
+    function compare(from:number, to:number){
+        setRange({from, to, comparing:true});setMenu(undefined);setError("");
+        // Show a file that changed in the range, and stay on the current one if it did.
+        const files = list.slice(to, from + 1).filter(v=>v.time).map(v=>v.file);
+        if (files.length && !files.includes(file)) setFile(files[0]);
+    }
     function download(){
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([after ?? ""],{type:"text/plain"}));
@@ -146,7 +155,7 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                 <button className="dialogClose" disabled={busy} onClick={()=>dialog.current?.close()}><ArrowLeft/>Back to editor</button>
             </div>
             <h2 className="historyPanelTitle">File tree</h2>
-            <FileTree paths={data.paths} file={file} edited={version?.time ? version.file : undefined} select={setFile}/>
+            <FileTree paths={data.paths} file={file} edited={edited} select={setFile}/>
         </aside>
         <div className="historyMobile">
             <button className="historyBack" aria-label="Back to editor" disabled={busy} onClick={()=>dialog.current?.close()}><ArrowLeft/></button>
@@ -156,17 +165,18 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
         </div>
         <section className="historyCenter">
             <div className="historyToolbar">
-                <div className="historyDatetime">{!timeline ? "Loading history…" : version ?
-                    <>Viewing <time>{version.time ? longDate(version.time) + " · " + clock(version.time) : "Oldest kept version"}</time></> :
+                <div className="historyDatetime">{!timeline ? "Loading history…" : range.comparing ?
+                    <>Comparing from <time>{toolbarTime(list[range.from])}</time> to <time>{toolbarTime(version!)}</time></> : version ?
+                    <>Viewing <time>{toolbarTime(version)}</time></> :
                     <>Viewing <time>Current version</time></>}</div>
                 <div className="historyFileInfo">{highlighted && <>{highlighted.count} change{highlighted.count === 1 ? "" : "s"} in <strong>{pathName(file).split("/").pop()}</strong></>}</div>
-                <button id="restore" disabled={restoreDisabled} title={dirty?"Wait for your edits to save before restoring a version.":matches?"This version matches the editor.":undefined}
+                <button id="restore" hidden={range.comparing} disabled={restoreDisabled} title={dirty?"Wait for your edits to save before restoring a version.":matches?"This version matches the editor.":undefined}
                     onClick={restore}>Restore this version</button>
             </div>
             {error && <p role="alert" className="versionNote">{error}</p>}
             {dirty && <p className="versionNote">Wait for your edits to save before restoring a version.</p>}
-            {matches && version && version.key !== list[0]?.key && <p className="versionNote">This version matches the editor.</p>}
-            {highlighted ? <Document key={(version?.key ?? "") + ":" + file} {...highlighted}/> : !error && <p className="versionNote">Loading version…</p>}
+            {matches && !range.comparing && version && version.key !== list[0]?.key && <p className="versionNote">This version matches the editor.</p>}
+            {highlighted ? <Document key={range.from + ":" + range.to + ":" + file} {...highlighted}/> : !error && <p className="versionNote">Loading version…</p>}
         </section>
         <aside className="historyRail changeList" aria-label="Project history and labels">
             <fieldset className="historySwitch">
@@ -180,10 +190,11 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                     const heading = v.time ? day(v.time) : "Earlier";
                     const showDay = heading !== previousDay;
                     previousDay = heading;
-                    const isSelected = v.key === version?.key;
+                    const index = list.indexOf(v), position = selectionState(range, index);
+                    const isSelected = position === "selected";
                     return <div key={v.key}>
                         {showDay && <h3 className="historyDay"><time>{heading}</time></h3>}
-                        <div className="revision" data-selected={isSelected}>
+                        <div className="revision" data-selected={isSelected} data-position={position}>
                             <button className="revisionPick" aria-pressed={isSelected} disabled={busy} onClick={()=>choose(v)}>
                                 <span className="revisionTime">{versionName(v)}</span>
                                 {labels[v.key] && <span className="historyLabel"><Bookmark/>{labels[v.key]}</span>}
@@ -193,6 +204,14 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                             {labels[v.key] && <button className="removeLabel" title={"Delete label "+labels[v.key]}
                                 disabled={busy} onClick={()=>saveLabel(v,"")}><X/></button>}
                             <div className="versionMenu">
+                                {position === "aboveSelected" && <button title="Compare up to this version" onClick={()=>compare(range.from,index)}><AlignStart/></button>}
+                                {position === "belowSelected" && <button title="Compare from this version" onClick={()=>compare(index,range.to)}><AlignEnd/></button>}
+                                {position === "withinSelected" && <button title="Compare" aria-haspopup="menu" aria-expanded={menu==="compare:"+v.key}
+                                    onClick={()=>setMenu(menu==="compare:"+v.key?undefined:"compare:"+v.key)}><AlignSpaceEven/></button>}
+                                {menu==="compare:"+v.key && <div className="versionActions" role="menu">
+                                    <button role="menuitem" onClick={()=>compare(range.from,index)}><AlignStart/>Compare up to this version</button>
+                                    <button role="menuitem" onClick={()=>compare(index,range.to)}><AlignEnd/>Compare from this version</button>
+                                </div>}
                                 <button title="More actions" aria-haspopup="menu" aria-expanded={menu===v.key}
                                     onClick={()=>{choose(v);setMenu(menu===v.key?undefined:v.key);}}><EllipsisVertical/></button>
                                 {menu===v.key && <div className="versionActions" role="menu">
