@@ -10,7 +10,14 @@ mod limits;
 mod sharing;
 mod store;
 
-use super::{assets, project_routes, projects::MAX_ARCHIVE, Failure, Session};
+use super::{assets, compile, project_routes, projects::MAX_ARCHIVE, Failure, Session};
+
+/// A build that takes longer than this stops, as on hosted editors.
+const BUILD_SECONDS: u64 = 180;
+/// Builds at once: one per processor, so a busy project cannot slow the others down.
+fn build_slots() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get())
+}
 use accounts::Purpose;
 use axum::{
     extract::DefaultBodyLimit,
@@ -244,6 +251,10 @@ fn router(server: Arc<Server>) -> Router {
         .route("/api/projects/{id}", put(library::update))
         .route("/api/project", get(library::project))
         .route("/api/preferences", put(library::preferences))
+        .route(
+            "/api/lease",
+            post(super::leases::take).delete(super::leases::release),
+        )
         .route("/api/sharing", get(collaborators::list))
         .route("/api/sharing/invites", post(collaborators::invite))
         .route("/api/sharing/invites/{id}", delete(collaborators::revoke))
@@ -268,6 +279,10 @@ fn router(server: Arc<Server>) -> Router {
             post(library::create).layer(DefaultBodyLimit::max(MAX_ARCHIVE)),
         )
         .merge(project_routes())
+        .layer(axum::Extension(compile::Limits {
+            slots: Arc::new(tokio::sync::Semaphore::new(build_slots())),
+            seconds: BUILD_SECONDS,
+        }))
         .layer(middleware::from_fn_with_state(server.clone(), http::guard))
         .with_state(server)
 }

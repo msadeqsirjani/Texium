@@ -1,5 +1,5 @@
 //! Compile the project for the editor, cancel builds and report their logs.
-use super::{change, error, read_source, Failure, Session, LIMIT};
+use super::{change, error, read_source, Failure, Session, Signed, LIMIT};
 use axum::{
     http::{header, HeaderMap, StatusCode},
     response::IntoResponse,
@@ -63,20 +63,45 @@ struct ActiveBuild(Arc<Session>);
 impl Drop for ActiveBuild {
     fn drop(&mut self) {
         if let Ok(mut active) = self.0.active.lock() {
-            if let Some((_, flag)) = active.take() {
+            if let Some((_, flag, _)) = active.take() {
                 flag.store(true, Ordering::Relaxed);
             }
         }
     }
 }
 
+fn busy() -> Failure {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        "The server is busy compiling other projects. Try again in a moment.".into(),
+    )
+}
+
+/// How a server shares its machine between projects. Local sessions have no limits.
+#[derive(Clone)]
+pub(super) struct Limits {
+    /// Builds that may run at once. Others wait for a free slot.
+    pub(super) slots: Arc<tokio::sync::Semaphore>,
+    /// A build that runs longer is stopped.
+    pub(super) seconds: u64,
+}
+
 pub(super) async fn cancel_build(
     Extension(session): Extension<Arc<Session>>,
+    signed: Signed,
     axum::extract::Path(id): axum::extract::Path<String>,
 ) -> Result<StatusCode, Failure> {
     let active = session.active.lock().map_err(error)?;
-    if let Some((current, flag)) = active.as_ref() {
+    if let Some((current, flag, starter)) = active.as_ref() {
         if *current == id {
+            if let (Some(Extension(author)), Some(starter)) = (&signed, starter) {
+                if author.id != *starter {
+                    return Err((
+                        StatusCode::FORBIDDEN,
+                        "Only the person who started this compile can stop it.".into(),
+                    ));
+                }
+            }
             flag.store(true, Ordering::Relaxed);
             return Ok(StatusCode::ACCEPTED);
         }
@@ -86,6 +111,8 @@ pub(super) async fn cancel_build(
 
 pub(super) async fn build(
     Extension(session): Extension<Arc<Session>>,
+    signed: Signed,
+    limits: Option<Extension<Limits>>,
     headers: HeaderMap,
     engine: String,
 ) -> Result<impl IntoResponse, Failure> {
@@ -99,9 +126,26 @@ pub(super) async fn build(
         if active.is_some() {
             return Err((StatusCode::CONFLICT, "A build is in progress.".into()));
         }
-        *active = Some((id.to_owned(), cancel.clone()));
+        let starter = signed.map(|Extension(author)| author.id);
+        *active = Some((id.to_owned(), cancel.clone(), starter));
     }
     let _registration = ActiveBuild(session.clone());
+    // Wait for a free slot, then stop the build when its time is up.
+    let timed_out = Arc::new(AtomicBool::new(false));
+    let mut _slot = None;
+    if let Some(Extension(limits)) = limits {
+        let waiting = tokio::time::timeout(
+            std::time::Duration::from_secs(limits.seconds),
+            limits.slots.acquire_owned(),
+        );
+        _slot = Some(waiting.await.map_err(|_| busy())?.map_err(|_| busy())?);
+        let (flag, timer) = (cancel.clone(), timed_out.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(limits.seconds)).await;
+            timer.store(true, Ordering::Relaxed);
+            flag.store(true, Ordering::Relaxed);
+        });
+    }
     change(
         session.clone(),
         headers,
@@ -124,6 +168,12 @@ pub(super) async fn build(
             let started = std::time::SystemTime::now();
             *session.preview.lock().map_err(error)? = None;
             let outcome = job.run_cancellable(&cancel);
+            if matches!(outcome, Err(BuildError::Cancelled)) && timed_out.load(Ordering::Relaxed) {
+                return Err((
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Timed out. Your project took too long to compile. Look for loops or very large images.".into(),
+                ));
+            }
             if matches!(outcome, Err(BuildError::Cancelled)) {
                 return Ok((
                     StatusCode::CONFLICT,
