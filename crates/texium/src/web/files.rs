@@ -36,7 +36,7 @@ pub(super) fn asset(path: &str) -> bool {
             .and_then(|s| s.to_str())
             .map(str::to_ascii_lowercase)
             .as_deref(),
-        Some("png" | "jpg" | "jpeg" | "pdf" | "eps" | "svg" | "csv")
+        Some("png" | "jpg" | "jpeg" | "gif" | "pdf" | "eps" | "svg" | "csv")
     )
 }
 
@@ -177,8 +177,11 @@ pub(super) async fn figure(
         {
             Some("png") => "image/png",
             Some("jpg" | "jpeg") => "image/jpeg",
+            Some("gif") => "image/gif",
             Some("pdf") => "application/pdf",
-            _ => return Err(invalid("Unsupported figure type.")),
+            Some("csv") => "text/csv; charset=utf-8",
+            // Vector sources are offered for download only.
+            _ => "application/octet-stream",
         };
         let meta = fs::symlink_metadata(&path).map_err(error)?;
         if !meta.is_file() || meta.len() > super::LIMIT as u64 {
