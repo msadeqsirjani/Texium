@@ -130,7 +130,25 @@ try {
     await ada.locator(".storageEditor").getByRole("button",{name:"Use default"}).click();
     await ada.locator("tr[data-email='bo@example.org']",{hasText:"of 2 GB"}).waitFor();
     assert.equal(await ada.locator("tr[data-email='bo@example.org']").getByText("Own limit").count(),0);
+    // Sign-up: closed, then with a link, then open to everyone.
+    const hal=await person();
+    await hal.goto(origin+"/login");await hal.locator("input[name=email]").waitFor();
+    assert.equal(await hal.getByText("Don’t have an account?").count(),0);
+    const signUpMode=async(mode:string,label:string)=>{await ada.getByLabel(label).click();await ada.locator(`input[value=${mode}]:checked`).waitFor();};
+    await signUpMode("link","With a sign-up link");
+    const signUp=await ada.getByRole("textbox",{name:"Sign-up link"}).inputValue();
+    assert.match(signUp,/\/register#\w{64}$/);
+    await hal.goto(signUp);await heading(hal,"Register");
+    await fill(hal,{email:"hal@example.org",name:"Hal",password:"hal's long password",confirm:"hal's long password"});
+    await submit(hal);await at(hal,"/");await dashboard(hal);
+    await ada.reload();await ada.locator("tr[data-email='hal@example.org']").getByText("Signed up").waitFor();
+    await signUpMode("open","Open to everyone");
+    const guest=await person();
+    await guest.goto(origin+"/login");await guest.getByRole("link",{name:"Register"}).click();
+    await heading(guest,"Register");
+    await signUpMode("closed","Closed");
     await shot(ada,"admin");
+    console.log("Sign-up settings and registration passed");
     console.log("User administration passed");
 
     const reset=command("reset-password","bo@example.org");
