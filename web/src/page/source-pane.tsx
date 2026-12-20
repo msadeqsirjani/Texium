@@ -24,7 +24,7 @@ function Toolbar(){
             <span data-overflow><button data-action="crossReference" title="Insert cross-reference"><Bookmark/></button></span>
             <span data-overflow><button data-action="citation" title="Insert citation"><BookMarked/></button></span>
             <span data-overflow><button data-action="figureMenu" title="Insert figure"><AddPhoto/></button></span>
-            <span data-overflow><button data-action="table" title="Insert table"><Table2/></button></span>
+            <span data-overflow><button data-action="tableMenu" title="Insert table"><Table2/></button></span>
         </div>
         <div className="toolGroup" data-overflow>
             <button data-action="listMenu" title="Insert list"><List/></button>

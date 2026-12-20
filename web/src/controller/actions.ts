@@ -7,7 +7,7 @@ import {$, main} from "./dom";
 import {compile, recompileFresh, stopBuild} from "./build";
 import {goTo} from "./documents";
 import {fromComputer, fromProject, fromUrl} from "./figures";
-import {formatList, insertBlock, insertKey, insertLink, insertSymbol, wrap} from "./formatting";
+import {formatList, insertFigure, insertKey, insertLink, insertSymbol, insertTable, wrap} from "./formatting";
 import {historyData} from "./history";
 import {layoutMenu} from "./layout";
 import {downloads, headerMenus, menuNames, paragraphItems} from "./menus";
@@ -41,7 +41,7 @@ export const actions = {
     bullets:()=>formatList("itemize"),numbered:()=>formatList("enumerate"),
     link:insertLink,comment:reviewComments,symbol:insertSymbol,
     citation:()=>insertKey("Citation","cite"),crossReference:()=>insertKey("Label","ref"),
-    table:()=>insertBlock("table"),figure:()=>insertBlock("figure"),equation:()=>editEquation(editor.view),
+    tableMenu:(node:HTMLElement)=>popup(node,[{label:"Insert table",grid:insertTable}]),figure:()=>insertFigure(),equation:()=>editEquation(editor.view),
     export: () => {
         const link = document.createElement("a");
         link.download = state.project.files[state.active].split(/[\\/]/).pop()!;

@@ -2,7 +2,7 @@ import {figures} from "../editor/media";
 import {getDocument} from "pdfjs-dist";
 import {dialog, key, projectId, request, state} from "./context";
 import {changeFile} from "./documents";
-import {insertBlock} from "./formatting";
+import {insertFigure} from "./formatting";
 import type {ImageType, ImportResult} from "./image-import";
 import type {ProjectEntry} from "./types";
 
@@ -36,7 +36,7 @@ async function importImage(file:Blob,name:string){
     if(!file||!/\.(png|jpe?g|pdf)$/i.test(name)||/[\\{}%#$^~&/]/.test(name))throw Error("Choose a PNG, JPEG or PDF with a simple file name.");
     if(file.size>2097152)throw Error("Choose an image up to 2 MiB.");
     await changeFile("upload","",name,file);
-    insertBlock("figure",name);
+    insertFigure(name);
 }
 export function fromComputer(){
     dialog({title:"Insert figure from computer",label:"Image file",accept:".png,.jpg,.jpeg,.pdf",submit:"Upload",

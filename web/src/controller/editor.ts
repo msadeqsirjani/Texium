@@ -14,7 +14,7 @@ import {attachToolbar} from "./toolbar";
 import {responseOf} from "./types";
 import "./keyboard";
 
-for(const node of document.querySelectorAll('[data-action="style"],[data-action="math"],[data-action="figureMenu"],[data-action="listMenu"],[data-action="mobileMenu"],#zoom')){
+for(const node of document.querySelectorAll('[data-action="style"],[data-action="math"],[data-action="figureMenu"],[data-action="listMenu"],[data-action="tableMenu"],[data-action="mobileMenu"],#zoom')){
     node.setAttribute("aria-haspopup","menu");
     node.setAttribute("aria-expanded","false");
 }

@@ -1,6 +1,7 @@
 import {useLayoutEffect,useRef,useState,type KeyboardEvent} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {flushSync} from "react-dom";
+import {SizeGrid} from "../table/size-grid";
 import {ChevronRight,Check,Columns2,DisplayMath,FolderOpen,Inbox,InlineMath,List,ListOrdered,Public,UploadFilled,Pencil,PictureAsPdf,ExternalLink,CropFree,type LucideIcon} from "./icons";
 
 // Hosted editor menus show no item icons, only checkmarks for toggles. Layout
@@ -13,7 +14,9 @@ const itemIcons={inline:InlineMath,display:DisplayMath,upload:UploadFilled,inbox
 export type MenuItem={label:string;icon?:keyof typeof itemIcons;run?:(()=>void);children?:MenuItem[];shortcut?:string;disabled?:boolean;
     checked?:boolean;trailing?:boolean;radio?:boolean;heading?:boolean;
     // A text field instead of a command. Enter passes its value on.
-    input?:{value:string;submit:(value:string)=>void}};
+    input?:{value:string;submit:(value:string)=>void};
+    // A grid that picks a number of columns and rows.
+    grid?:(columns:number,rows:number)=>void};
 type Options={anchor:HTMLElement;items:MenuItem[];close:(restore:boolean)=>void;switchMenu:(direction:number)=>void;
     last?:boolean;header?:boolean};
 const enabled=(menu:HTMLElement)=>Array.from(menu.querySelectorAll<HTMLButtonElement>(":scope > button:not(:disabled):not(.menuBack)"));
@@ -112,8 +115,9 @@ function Level(props:Options & {depth:number;back?:()=>void}){
             aria-label={anchor.dataset.label||anchor.title||anchor.textContent?.trim()||"Actions"} ref={ref}
             onKeyDown={keydown} onScroll={()=>collapse()}>
             {depth>0&&<button className="menuBack" onClick={back} role="menuitem" tabIndex={-1}><ChevronRight/>{anchor.dataset.label}</button>}
-            {items.map(({label,icon,trailing,run,children,heading,disabled,checked,radio,shortcut:keys,input},index)=>{
+            {items.map(({label,icon,trailing,run,children,heading,disabled,checked,radio,shortcut:keys,input,grid},index)=>{
                 const leading=items.some(entry=>entry.checked!==undefined&&!entry.trailing||entry.label in layoutIcons);
+                if(grid)return <SizeGrid key={index} onSizeSelected={(x,y)=>{close(true);grid(x,y);}}/>;
                 if(input)return <MenuInput key={index} label={label} {...input} close={()=>close(true)}/>;
                 if(heading)return <div key={index} className="menuHeading" role={label?"presentation":"separator"}>{label}</div>;
                 const Layout=label in layoutIcons?layoutIcons[label]:undefined;

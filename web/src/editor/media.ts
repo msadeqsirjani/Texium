@@ -5,7 +5,6 @@ import type {Text} from "@codemirror/state";
 import type {InsertOptions} from "./insert";
 
 export const editMedia=createRef<(options:InsertOptions)=>void>();
-export type TableData={cells:string[][];lines:boolean;caption:string};
 const special:Record<string,string>={"\\":"\\textbackslash{}","~":"\\textasciitilde{}","^":"\\textasciicircum{}"};
 function escapeText(value:string){
     return value.replace(/[\\{}$&#%_^~]/g,c=>special[c]??"\\"+c);
@@ -17,37 +16,6 @@ function plainText(value:string){
 function captionSource(caption:string){
     return "  \\caption{"+escapeText(caption.trim())+"}";
 }
-export function tableSource({cells,lines,caption}:TableData){
-    const cols=cells[0].length;
-    const spec=lines?"|"+"c|".repeat(cols):"c".repeat(cols);
-    const body=["\\begin{table}[htbp]","  \\centering","  \\begin{tabular}{"+spec+"}"];
-    if(lines)body.push("    \\hline");
-    for(const row of cells)body.push("    "+row.map(escapeText).join(" & ")+" \\\\"+(lines?" \\hline":""));
-    body.push("  \\end{tabular}");
-    if(caption.trim())body.push(captionSource(caption));
-    return [...body,"\\end{table}"].join("\n");
-}
-
-// Only replace a table if our plain-text editor can reproduce it byte for byte.
-export function readTable(doc:Text,from:number){
-    const first=doc.lineAt(from).number;
-    const rows:string[]=[];
-    for(let i=first;i<=Math.min(first+27,doc.lines);i++){
-        const row=doc.line(i).text;
-        rows.push(row);
-        if(row==="\\end{table}")break;
-    }
-    if(rows.at(-1)!=="\\end{table}")return;
-    const lines=rows[3]==="    \\hline";
-    const end=rows.indexOf("  \\end{tabular}");
-    const suffix=lines?" \\\\ \\hline":" \\\\";
-    const cells=rows.slice(lines?4:3,end).map(row=>row.slice(4,-suffix.length).split(" & ").map(plainText));
-    if(!cells.length||cells.length>20||cells.some(row=>row.length!==cells[0].length||row.length>10))return;
-    const caption=plainText(/^  \\caption\{(.*)\}$/.exec(rows[end+1])?.[1]??"");
-    const data={cells,lines,caption},source=rows.join("\n");
-    if(tableSource(data)===source)return new MediaWidget(from,source,data);
-}
-
 export type FigureData={file:string;size:string;caption:string};
 export const figures={
     assets:():string[]=>[],
@@ -87,38 +55,24 @@ export function previewFigure(node:HTMLElement,file:string,size:string,view?:Edi
 }
 
 class MediaWidget extends WidgetType{
-    constructor(readonly from:number,readonly source:string,readonly data:TableData|FigureData){super();}
+    constructor(readonly from:number,readonly source:string,readonly data:FigureData){super();}
     eq(other:MediaWidget){return this.from===other.from&&this.source===other.source;}
     private cleanup=new WeakMap<HTMLElement,()=>void>();
     destroy(dom:HTMLElement){this.cleanup.get(dom)?.();}
     toDOM(view:EditorView){
         const button=document.createElement("button");
         button.type="button";
-        const type="file" in this.data?"figure":"table";
-        button.className="tex-"+type;
-        button.title="Edit "+type;
+        button.className="tex-figure";
+        button.title="Edit figure";
         button.setAttribute("aria-label",button.title+" "+this.data.caption);
-        if("file" in this.data){
-            const frame=document.createElement("span");
-            button.append(frame);
-            this.cleanup.set(button,previewFigure(frame,this.data.file,this.data.size,view));
-        }else{
-            const grid=document.createElement("span");
-            grid.dataset.lines=String(this.data.lines);
-            grid.style.gridTemplateColumns="repeat("+this.data.cells[0].length+", minmax(4em, 1fr))";
-            button.append(grid);
-            for(const text of this.data.cells.flat()){
-                const cell=document.createElement("span");
-                cell.textContent=text;
-                grid.append(cell);
-            }
-        }
+        const frame=document.createElement("span");
+        button.append(frame);
+        this.cleanup.set(button,previewFigure(frame,this.data.file,this.data.size,view));
         if(this.data.caption)button.append(this.data.caption);
         button.onmousedown=e=>e.preventDefault();
         button.onclick=()=>{
             const doc=view.state.doc;
-            const options="file" in this.data?{assets:figures.assets(),figure:this.data}:{assets:[],table:this.data};
-            editMedia.current?.({type,...options,restoreFocus:()=>view.focus(),insert:value=>{
+            editMedia.current?.({assets:figures.assets(),figure:this.data,restoreFocus:()=>view.focus(),insert:value=>{
                 if(view.state.doc!==doc)throw new Error("Document changed. Reopen the editor.");
                 if(value===this.source)return;
                 view.dispatch({changes:{from:this.from,to:this.from+this.source.length,insert:value},

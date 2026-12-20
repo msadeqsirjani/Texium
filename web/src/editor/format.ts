@@ -1,7 +1,7 @@
 // Only decorate balanced, single-line groups. Leave unknown syntax editable.
 const styles:Record<string,string>={
     textbf:"strong",textit:"italic",emph:"italic",underline:"underline",texttt:"mono",
-    section:"h1",subsection:"h2",subsubsection:"h3",chapter:"h1",paragraph:"strong",subparagraph:"italic"
+    section:"h1",subsection:"h2",subsubsection:"h3",chapter:"h1",paragraph:"strong",subparagraph:"italic",caption:"caption"
 };
 type Group={command:string;start:number;from:number;to:number;style:string};
 export function formattedGroups(line:string){

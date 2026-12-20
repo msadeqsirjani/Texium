@@ -1,4 +1,6 @@
-import {readTable,readFigure} from "./media";
+import {readFigure} from "./media";
+import {readTable} from "../table/parse";
+import {TabularWidget,TableErrorWidget} from "../table/widget";
 import {StateField,Prec,type Range,type Text} from "@codemirror/state";
 import {Decoration,EditorView,keymap,WidgetType} from "@codemirror/view";
 import {Equation,formulas} from "./equation";
@@ -25,6 +27,8 @@ function visualRanges(doc:Text){
     let literal=false,offset=0,mediaEnd=0;
     let displayStart:{from:number;open:"\\["|"$$"}|undefined;
     const displays:Range<Decoration>[]=[];
+    const tables:Range<Decoration>[]=[];
+    let source:string|undefined,tableStart:number|undefined;
     for(const row of doc.iterLines()){
         const start=offset;
         offset+=row.length+1;
@@ -47,8 +51,27 @@ function visualRanges(doc:Text){
             if(!row.trim()||row.includes("\\end{document}"))displayStart=undefined;
             else continue;
         }
-        const media=row==="\\begin{table}[htbp]"?readTable(doc,start):
-            row==="\\begin{figure}[htbp]"?readFigure(doc,start):undefined;
+        const code=row.replace(/(\\[\\%])|%.*/g,"$1");
+        const environment=/^\s*\\(begin|end)\{table\*?\}/.exec(code);
+        if(environment)tableStart=environment[1]==="begin"?start+row.indexOf("\\"):undefined;
+        if(environment||tableStart!==undefined&&/^\s*\\(?:centering|label\{[^}]*\})\s*$/.test(code))
+            styles.push(Decoration.mark({class:"tex-list-boundary"}).range(start,start+row.length));
+        const tabular=/\\begin\s*\{(?:tabular[*x]?|xltabular|longtable)\}/.exec(code);
+        if(tabular){
+            const from=start+tabular.index;
+            try{
+                const table=readTable(source??=doc.toString(),from,tableStart);
+                // A table on its own lines replaces them completely.
+                const last=doc.lineAt(table.tabular.to);
+                const whole=!row.slice(0,tabular.index).trim()&&!doc.sliceString(table.tabular.to,last.to).trim();
+                mediaEnd=whole?last.to:table.tabular.to;
+                tables.push(Decoration.replace({widget:new TabularWidget(table),block:true}).range(whole?start:from,mediaEnd));
+                continue;
+            }catch{
+                tables.push(Decoration.widget({widget:new TableErrorWidget(),block:true,side:-1}).range(start));
+            }
+        }
+        const media=row==="\\begin{figure}[htbp]"?readFigure(doc,start):undefined;
         if(media){
             mediaEnd=start+media.source.length;
             tokens.push(Decoration.replace({widget:media}).range(start,mediaEnd));
@@ -86,7 +109,7 @@ function visualRanges(doc:Text){
             styles.push(Decoration.mark({class:"tex-"+g.style}).range(start+g.from,start+g.to));
         }
     }
-    return {items,tokens:Decoration.set([...tokens,...displays],true),styles:Decoration.set(styles,true)};
+    return {items,tokens:Decoration.set([...tokens,...displays,...tables],true),styles:Decoration.set(styles,true)};
 }
 
 const visualField=StateField.define({

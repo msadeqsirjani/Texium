@@ -5,7 +5,7 @@ import type {Choice} from "../ui/commands";
 import {$, children} from "./dom";
 import {actions} from "./actions";
 import {fromComputer, fromProject, fromUrl} from "./figures";
-import {applyStyle, insertComment, insertKey, insertLink, insertSymbol, lineDialog, selectCase, wrap} from "./formatting";
+import {applyStyle, insertComment, insertKey, insertLink, insertSymbol, insertTable, lineDialog, selectCase, wrap} from "./formatting";
 import {layoutMenu, preference} from "./layout";
 import {present, resize, setZoom} from "./pdf";
 import {branch, invoke, item, popup, section, toggle, trigger, type Run} from "./popup";
@@ -45,7 +45,7 @@ export function headerMenus():Record<MenuName,MenuItem[]>{
             item("Symbol",insertSymbol),
             branch("Figure",[item("From computer",fromComputer),item("From project files",actions.figure),
                 item("From another project",fromProject),item("From URL",fromUrl)]),
-            item("Table",actions.table),item("Citation",()=>insertKey("Citation","cite")),item("Link",insertLink),
+            item("Table",()=>insertTable()),item("Citation",()=>insertKey("Citation","cite")),item("Link",insertLink),
             item("Cross-reference",()=>insertKey("Label","ref")),section(),item("Comment",reviewComments,"Mod+Alt+M"),item("LaTeX comment",insertComment)],
         View:[...layoutMenu(),section("Editor settings"),preference("Show breadcrumbs","breadcrumbs"),preference("Show editor tabs","tabs"),
             preference("Show equation preview","equations"),section(),item("Command palette",palette,"Mod+Shift+P"),

@@ -7,6 +7,7 @@ import "./styles/logs.css";
 import "./styles/history.css";
 import "./styles/review.css";
 import "./styles/outline.css";
+import "./styles/table.css";
 import "./styles/file-view.css";
 import "./ui/tooltips";
 import {createRoot} from "react-dom/client";

@@ -1,4 +1,5 @@
 import {dialogs} from "../ui/panels";
+import {insertTable as insertTabular} from "../table/commands";
 import {formattedGroups, listSource} from "../editor/format";
 import {dialog, editor, state} from "./context";
 import {$} from "./dom";
@@ -64,9 +65,9 @@ export function formatList(kind:"enumerate"|"itemize"){
     if(source)replaceSelected(list);
     else replaceSelected(list,list.indexOf("\\item ")+6,0);
 }
-export function insertBlock(type:"table"|"figure",preferred?:string){
+export function insertFigure(preferred?:string){
     const index=state.active,version=state.editNumber;
-    dialogs.current!.insert({type,assets:preferred?[preferred,...state.project.assets.filter(p=>p!==preferred)]:state.project.assets,insert:source=>{
+    dialogs.current!.insert({assets:preferred?[preferred,...state.project.assets.filter(p=>p!==preferred)]:state.project.assets,insert:source=>{
         if(index!==state.active || version!==state.editNumber)throw Error("The editor changed. Reopen this dialog to insert.");
         const start=editor.getCursor("from"),end=editor.getCursor("to");
         const prefix=start.ch?"\n":"";
@@ -74,6 +75,10 @@ export function insertBlock(type:"table"|"figure",preferred?:string){
         const value=prefix+source+suffix;
         replaceSelected(value,value.length,0);
     }});
+}
+export function insertTable(columns=3,rows=3){
+    insertTabular(editor.view,columns,rows,$("visual").classList.contains("active"));
+    editor.focus();
 }
 export function insertKey(kind:"Citation"|"Label",cmd:string){
     dialog({title:kind==="Citation"?"Insert citation":"Insert cross-reference",label:"Search or enter a key",

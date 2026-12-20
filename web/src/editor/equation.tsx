@@ -49,7 +49,7 @@ export function formulas(line:string,offset=0):Formula[]{
     return result;
 }
 
-function typeset(node:HTMLElement,body:string,block:boolean){
+export function typeset(node:HTMLElement,body:string,block:boolean){
     node.replaceChildren();
     if(!body.trim())return false;
     try{

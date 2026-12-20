@@ -31,6 +31,8 @@ window.addEventListener("keydown", event => {
     }
     if (!event.metaKey && !event.ctrlKey) return;
     if((event.target as Element).closest("textarea,input,select"))return;
+    // A selected table cell handles undo, copy and paste itself. Only let it compile.
+    if((event.target as Element).closest(".table-generator")&&!["s","Enter"].includes(event.key))return;
     if(event.altKey&&event.code==="KeyM"){event.preventDefault();reviewComments();return;}
     if (event.altKey && event.code === "KeyJ") {
         event.preventDefault();
