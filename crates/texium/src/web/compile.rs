@@ -150,7 +150,10 @@ pub(super) async fn build(
             flag.store(true, Ordering::Relaxed);
         });
     }
-    change(
+    // Hold the writer only to write live edits and read the settings. Saves go
+    // on while TeX runs; each one replaces a file whole, so TeX never reads half.
+    let building = session.clone();
+    let (job, settings) = change(
         session.clone(),
         headers,
         DEFAULT_SOURCE.to_owned(),
@@ -174,9 +177,15 @@ pub(super) async fn build(
                 Some(sandbox) => job.with_sandbox(sandbox),
                 None => job,
             };
+            *session.preview.lock().map_err(error)? = None;
+            Ok((job, settings))
+        },
+    )
+    .await?;
+    tokio::task::spawn_blocking(move || {
+            let session = building;
             let start = std::time::Instant::now();
             let started = std::time::SystemTime::now();
-            *session.preview.lock().map_err(error)? = None;
             let outcome = job.run_cancellable(&cancel);
             if matches!(outcome, Err(BuildError::Cancelled)) && timed_out.load(Ordering::Relaxed) {
                 return Err((
@@ -243,7 +252,7 @@ pub(super) async fn build(
                     .insert("x-texium-partial", "1".parse().unwrap());
             }
             Ok(response)
-        },
-    )
+    })
     .await
+    .map_err(error)?
 }
