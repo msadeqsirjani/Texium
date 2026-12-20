@@ -151,6 +151,23 @@ Texium sends no email. Send each printed link yourself. To copy projects that
 someone made with `texium serve`, use `texium server import`. See the
 [README](../README.md#server-with-accounts).
 
+## Sign-up
+
+Sign-up is closed until an administrator changes it on the **Manage users**
+page:
+
+- **With a sign-up link**: anyone you send the link to can create an account.
+  Make a new link to stop the old one.
+- **Open to everyone**: anyone who reaches the server can create an account.
+  Texium allows this only when builds run in a sandbox.
+
+Texium sends no email, so it cannot confirm the address of people who sign up
+themselves. The **Manage users** page marks them as *Signed up*. Invites sent to
+their address do not appear on their project list, so nobody can collect
+invites meant for someone else by signing up with that address. Invite links
+still work for whoever opens them. Each network address may create 5 accounts
+an hour.
+
 ## Limits
 
 Each person's projects may use 1 GB of storage. Projects shared with someone
