@@ -55,7 +55,7 @@ key. Keep the URL private. Stop the server with Ctrl+C.
 ### Projects and ZIP files
 
 Texium opens the project dashboard. Click a title to open the editor.
-Save your work and click the Texium logo to return. Search by title, owner
+Click the Texium logo to return. Search by title, owner
 or tag. Hover over a row or use Tab to reach its actions, including copy,
 star, ZIP download and PDF compilation. Select one project and open **More** to
 rename it. Select several projects or Shift-click a range to tag, archive, move
@@ -139,7 +139,8 @@ paths, symbolic links and paths outside the project are rejected.
 
 ### Editing and compilation
 
-Use Ctrl+S or ⌘S to save. Ctrl+Enter or ⌘Enter saves changes and compiles
+Edits save automatically two seconds after you start typing. If a file stays
+unsaved for 15 seconds, a warning names it. Ctrl+Enter or ⌘Enter (also Ctrl+S or ⌘S) saves changes and compiles
 with the project default or the engine selected in the toolbar. Compilation
 uses the same local settings as `texium build`, including any opt-in
 automatic package installation. The editor compiles on open by default. The last successful PDF
@@ -163,9 +164,9 @@ the cursor. **Settings → Editor** lets you disable folding or enable automatic
 bracket pairing. Pairing starts off.
 The editor shows a breadcrumb path above the source. Choose **View → Show
 editor tabs** to show a tab for each open file. Use the × button or
-middle-click to close a tab. Save changes before closing. Reopening a tab in
+middle-click to close a tab. Reopening a tab in
 the same session retains its undo history. The last tab stays open. Turn on
-**Auto compile** in the menu beside **Recompile** to save and compile
+**Auto compile** in the menu beside **Recompile** to compile
 after a typing pause (1.2 seconds by default). The settings gear opens
 project preferences for editing, builds and preview. Changes persist in
 `.texium/editor.json`. Open the project title menu and choose **Project info**
@@ -238,7 +239,6 @@ Reload to refresh indexed files changed outside the editor.
 Use Ctrl+F or ⌘F for the active file, or add Shift to search all indexed
 sources. The sidebar lists up to 500 matches, including unsaved edits.
 Replace one match or use **All in file** for every match in the active file.
-Auto compile saves replacements automatically when enabled.
 
 Select the logs button beside **Recompile** to replace the preview with the
 logs pane. A red badge counts errors and an orange badge counts warnings. A
@@ -252,8 +252,9 @@ Open **File → Version history** or click the clock in the header to review
 the project history. The list on the right shows the saves of every file,
 newest first. The file tree on the left marks the file that the selected
 version edited. Select another file to see it as it was at that moment, or
-use the file menu on a small screen. Each changed save, including an automatic save, keeps the previous
-source in `.texium/history`. The last 30 versions per project-relative path
+use the file menu on a small screen. Each changed save keeps the previous
+source in `.texium/history`. Automatic saves within five minutes form one
+version, unless you label it or another program changes the file. The last 200 versions per project-relative path
 survive server restarts. Renaming a source leaves its history at the old path.
 History stays on disk after deletion and is visible again if you reuse the path.
 
@@ -263,9 +264,8 @@ it removed is struck through in red. Use the arrows at the bottom to move
 between changes. **Oldest kept version** is a file before its oldest
 recorded save. Use the ⋮ menu on an entry to label, download or restore that
 version, and **Labels** to list labelled versions. Labels follow the same
-30-version retention limit. Save unsaved edits before choosing **Restore
-this version**. Restoration is one undoable edit. Save to keep the change on
-disk. Auto compile saves automatically. Select **Back to editor** or press
+200-version retention limit. **Restore this version** saves the restored text
+as a new version, and you can undo it in the editor. Select **Back to editor** or press
 Escape to return.
 
 After two successful builds, open the menu beside **Recompile** and select
@@ -283,8 +283,7 @@ Use **…** beside an item to move, rename or delete it. Enter a path relative
 to the project root to move an item. You can also drag an item onto a folder,
 or onto empty space in the tree to move it to the root. Drop files from your
 computer onto the tree or a folder to upload them. Update LaTeX references manually.
-Texium protects `main.tex` and only deletes empty folders. Save writes all
-edited files. Reload after changing the file tree outside the editor.
+Texium protects `main.tex` and only deletes empty folders. Reload after changing the file tree outside the editor.
 
 The **Normal text** menu formats a selected phrase or the current line as a
 heading. Choose **Normal text** again to remove a heading command.
@@ -322,8 +321,8 @@ support files up to 2 MiB and show the first page of a PDF. Use Code Editor
 for custom figure layouts. Table and figure insertion replaces any selection.
 Captions accept plain text.
 
-If a save detects an external change,
-copy your edits before reloading and merge them with the file on disk.
+If a save detects an external change, Texium stops saving that file and keeps the version on disk.
+Copy your edits before reloading and merge them with the file on disk.
 The server runs with your local account's permissions. Use trusted documents
 only and keep the listener private. It has no compilation sandbox or remote
 user management.
