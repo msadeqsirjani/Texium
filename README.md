@@ -162,7 +162,9 @@ Use the arrows beside line numbers to fold LaTeX sections and environments.
 Click a folded marker to expand it. Matching brackets are highlighted at
 the cursor. **Settings → Editor** lets you disable folding or enable automatic
 bracket pairing. Pairing starts off.
-The editor shows a breadcrumb path above the source. Choose **View → Show
+The file outline below the file tree lists headings and Beamer frames. Use the
+arrow beside a heading to collapse it. Double-click a heading to show it in the
+PDF as well. The editor shows a breadcrumb path above the source. Choose **View → Show
 editor tabs** to show a tab for each open file. Use the × button or
 middle-click to close a tab. Reopening a tab in
 the same session retains its undo history. The last tab stays open. Turn on
@@ -263,7 +265,8 @@ that version in full. Text the save added is highlighted in green and text
 it removed is struck through in red. Use the arrows at the bottom to move
 between changes. **Oldest kept version** is a file before its oldest
 recorded save. Use the ⋮ menu on an entry to label, download or restore that
-version, and **Labels** to list labelled versions. Labels follow the same
+version, and **Labels** to list labelled versions. To compare two versions,
+select one and use the compare icon on another. Labels follow the same
 200-version retention limit. **Restore this version** saves the restored text
 as a new version, and you can undo it in the editor. Select **Back to editor** or press
 Escape to return.
@@ -278,7 +281,8 @@ The browser keeps the two most recent successful PDFs for this session.
 In **File tree**, use the file, folder or upload buttons to create a source
 file or folder, or upload a file up to 2 MiB. A narrow sidebar groups these
 actions under **+**. The editor opens UTF-8 `.tex`, `.bib`, `.sty` and `.cls`
-files. PNG, JPG, JPEG, SVG, EPS, PDF and CSV assets appear in the tree.
+files. PNG, JPG, JPEG, GIF, SVG, EPS, PDF and CSV assets appear in the tree.
+Select an image, PDF or CSV file to preview or download it.
 Use **…** beside an item to move, rename or delete it. Enter a path relative
 to the project root to move an item. You can also drag an item onto a folder,
 or onto empty space in the tree to move it to the root. Drop files from your
@@ -307,18 +311,24 @@ with your project's TeX packages and macros.
 
 Use **Format** or the toolbar’s list button to turn selected lines into a
 bulleted or numbered list. Reapply the same list style to the selected
-environment to unwrap it. **Insert → Table** opens a grid for up to 20 rows
-and 10 columns. Enter plain text in each cell and use Tab to move between
-cells. You can add borders and a caption. In Visual Editor, click a table
-to reopen the grid. The grid opens only for tables that match Texium’s
-generated LaTeX exactly. Use Code Editor for custom commands or layouts.
+environment to unwrap it. The table button in the toolbar inserts a table of up to 10 rows and 10
+columns. **Insert → Table** inserts a 3×3 table.
+
+Visual Editor shows every `tabular` as a table. Double-click a cell, or select it
+and press Enter, to edit its LaTeX. Press Tab or an arrow key to move between
+cells, and hold Shift to select several. The toolbar above a selected table sets
+the caption, borders, alignment and column width. It also merges cells and
+inserts or deletes rows and columns. Select a row or column with the handles at
+its edge. Copy and paste work with spreadsheet cells. A fixed column width needs
+`\usepackage{array}`, and the Booktabs style needs `\usepackage{booktabs}`.
+A table that the editor cannot show stays as source with a notice above it.
 
 **Insert → Figure** uses a PNG, JPEG or PDF from the file tree and requires
 `\usepackage{graphicx}` in the preamble. Click a Texium-generated figure
 in Visual Editor to change its file, width or caption. If a file is missing,
 choose another project image or upload the missing file. Local previews
 support files up to 2 MiB and show the first page of a PDF. Use Code Editor
-for custom figure layouts. Table and figure insertion replaces any selection.
+for custom figure layouts. Inserting a figure replaces any selection.
 Captions accept plain text.
 
 If a save detects an external change, Texium stops saving that file and keeps the version on disk.
