@@ -92,6 +92,9 @@ try {
         await click("#surface .cm-content");await page.keyboard.press("ControlOrMeta+Home");
         await page.keyboard.type(text);await visible('#state:text-is("Saved")');
         if(!fresh)return;
+        // "Saved" means the server has the edit. Wait until it reaches the file.
+        const file=join(cwd,(await page.locator("#filename").getAttribute("title"))!);
+        for(let i=0;i<40&&!readFileSync(file,"utf8").startsWith(text);i++)await page.waitForTimeout(100);
         // Automatic saves merge, so age the newest version to make the next edit a new one.
         execFileSync("python3",["-c",`
 import glob,os

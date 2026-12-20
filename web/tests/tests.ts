@@ -305,7 +305,10 @@ try {
     await click("[data-action=undo]");
     await click("[data-action=redo]");
     await save();await visible("#compile:enabled");
-    assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Welcome"));
+    // "Saved" means the server has the edit. The file follows within two seconds.
+    for(let i=0;i<40&&!readFileSync(join(cwd,"main.tex"),"utf8").includes("Welcome");i++)await page.waitForTimeout(100);
+    assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Welcome"),
+        "disk: "+readFileSync(join(cwd,"main.tex"),"utf8")+"\neditor: "+await page.locator("#surface .cm-content").innerText()+"\nstate: "+await page.locator("#state").innerText()+"\nfile: "+await page.locator("#filename").getAttribute("title"));
     console.log("Menus, export, settings changes, reset, replace, undo and redo passed");
     const history=()=>click("[data-action=history]");
     const versionAction=async (label:string)=>{
@@ -332,10 +335,15 @@ try {
     if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/history.png")});
     await click('.revisionPick:has-text("Oldest kept version")');
     await click("#restore");await hidden("#history");
-    const onDisk=(text:string)=>assert(readFileSync(join(cwd,"main.tex"),"utf8").includes(text),text);
-    await save();onDisk("Hello");
-    await click("[data-action=undo]");await save();onDisk("Welcome");
-    await click("[data-action=redo]");await save();onDisk("Hello");
+    // "Saved" means the server has the edit. The file follows within two seconds.
+    const onDisk=async(text:string)=>{
+        const read=()=>readFileSync(join(cwd,"main.tex"),"utf8");
+        for(let i=0;i<40&&!read().includes(text);i++)await page.waitForTimeout(100);
+        assert(read().includes(text),text);
+    };
+    await save();await onDisk("Hello");
+    await click("[data-action=undo]");await save();await onDisk("Welcome");
+    await click("[data-action=redo]");await save();await onDisk("Hello");
     await history();await visible('#history del.removed:has-text("Welcome")');
     assert.equal(await page.locator(".revisionPick").count(),3);
     await visible('.revisionPick:has-text("First draft")');

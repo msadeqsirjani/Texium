@@ -194,26 +194,22 @@ try {
     await ada.keyboard.press("Escape");await share();
     await ada.locator(".projectMember",{hasText:"bo@example.org"}).waitFor();
     await choose(ada,"Role of bo@example.org","Editor");await ada.getByText("Access updated.").waitFor();
-    // Ada has the file open, so Bo reads it and gets her saved edits.
-    await bo.reload();await bo.locator(".reviewModeToggle:enabled").waitFor();
-    await bo.getByText("Ada Lovelace is editing this file.").waitFor();
-    assert.equal(await bo.locator(".cm-content").getAttribute("contenteditable"),"false");
+    // Ada and Bo edit the same file at once and see each other's text.
+    await bo.reload();await bo.locator(".cm-content[contenteditable=true]").waitFor();
+    await bo.locator(".reviewModeToggle:enabled").waitFor();
     await ada.keyboard.press("Escape");
     await ada.locator(".cm-line",{hasText:"Kept on the server."}).click();await ada.keyboard.press("End");
-    await ada.keyboard.type(" Ada was here.");await ada.locator('#state:text-is("Saved")').waitFor();
-    await bo.locator(".cm-content",{hasText:"Ada was here."}).waitFor({timeout:15000});
-    // When Ada leaves, Bo can edit within one renewal.
-    await ada.goto(origin);await dashboard(ada);
-    await bo.locator(".cm-content[contenteditable=true]").waitFor({timeout:15000});
-    assert(await bo.locator("#leaseNotice").isHidden());
+    await ada.keyboard.type(" Ada was here.");
+    await bo.locator(".cm-content",{hasText:"Ada was here."}).waitFor({timeout:5000});
     await bo.locator(".cm-line",{hasText:"Ada was here."}).click();await bo.keyboard.press("End");
-    await bo.keyboard.type(" Bo too.");await bo.locator('#state:text-is("Saved")').waitFor();
+    await bo.keyboard.type(" Bo too.");
+    await ada.locator(".cm-content",{hasText:"Ada was here. Bo too."}).waitFor({timeout:5000});
+    await ada.locator('#state:text-is("Saved")').waitFor();await bo.locator('#state:text-is("Saved")').waitFor();
     await bo.click("[data-action=history]");
-    await bo.locator(".revisionUser",{hasText:"Ada Lovelace"}).first().waitFor();
+    await bo.locator(".revision").first().locator(".revisionUser",{hasText:"Ada Lovelace"}).waitFor();
     await bo.locator(".revision").first().locator(".revisionUser",{hasText:"You"}).waitFor();
     await shot(bo,"history-authors");
     await bo.keyboard.press("Escape");
-    await ada.goto(origin+"/"+project);await ada.getByText("Ellas is editing this file.").waitFor();
     await share();
     // Link sharing shows a link for each role.
     await ada.getByRole("button",{name:"Turn on link sharing"}).click();await ada.getByText("Link sharing is on").waitFor();
