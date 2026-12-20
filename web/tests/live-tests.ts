@@ -1,0 +1,103 @@
+// Live editing: headless clients with random concurrent edits converge on the
+// server's text and the file on disk, then two browser tabs type at once.
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {once} from "node:events";
+import {EditorState} from "@codemirror/state";
+import {chromium,type Browser} from "playwright-core";
+import {Connection,liveExtension,openDocument,type Api} from "../src/live/connection.ts";
+
+const cwd=mkdtempSync(join(tmpdir(),"Live-"));
+const start="\\documentclass{article}\n\\begin{document}\nShared 😀 text.\n\\end{document}\n";
+writeFileSync(join(cwd,"main.tex"),start);
+writeFileSync(join(cwd,"shared.tex"),"First line\nSecond line\n");
+const server=spawn(resolve(process.env.TEXIUM||"../target/debug/texium"),["serve"],{cwd,stdio:["ignore","pipe","inherit"]});
+const sleep=(ms:number)=>new Promise(done=>setTimeout(done,ms));
+let browser:Browser|undefined;
+try{
+    const [line]=await once(server.stdout,"data");
+    server.stdout.resume();
+    const url=new URL(line.toString().split(/\s+/)[1]);
+    const headers={Authorization:"Bearer "+url.hash.slice(1),"X-Texium-Project":"root"};
+    const api:Api={
+        get:route=>fetch(url.origin+"/api/"+route,{headers}),
+        post:(route,body)=>fetch(url.origin+"/api/"+route,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body})
+    };
+
+    // Three clients edit at random, each pushing as it goes.
+    const opened=await openDocument(api,"main.tex");
+    const clients=[0,1,2].map(()=>{
+        const client={state:EditorState.create({doc:opened.text,extensions:liveExtension(opened)}),connection:undefined as unknown as Connection};
+        client.connection=new Connection(api,"main.tex",opened.epoch,{
+            state:()=>client.state,
+            apply:transaction=>{client.state=transaction.state;},
+            reload:()=>{throw Error("unexpected reload");},
+            synced:()=>{}
+        });
+        return client;
+    });
+    let seed=7;
+    const random=(n:number)=>{seed=(seed*1103515245+12345)%2147483648;return seed%n;};
+    for(let round=0;round<300;round++){
+        const client=clients[random(3)];
+        const length=client.state.doc.length;
+        const from=random(length+1),to=Math.min(length,from+random(4));
+        // Never split the emoji, which is two UTF-16 units.
+        const text=client.state.doc.toString();
+        const safe=(at:number)=>at>0&&at<text.length&&text.charCodeAt(at-1)>=0xd800&&text.charCodeAt(at-1)<0xdc00?at+1:at;
+        const insert=["a","é","\n","😀",""][random(5)];
+        client.state=client.state.update({changes:{from:safe(from),to:Math.max(safe(from),safe(to)),insert}}).state;
+        client.connection.changed();
+        if(random(4)===0)await sleep(random(30));
+    }
+    for(const client of clients)await client.connection.flush(20000);
+    const serverText=async()=>(await openDocument(api,"main.tex")).text;
+    for(let i=0;i<100;i++){
+        const expected=await serverText();
+        if(clients.every(client=>client.state.doc.toString()===expected))break;
+        await sleep(100);
+    }
+    const shared=await serverText();
+    for(const client of clients)assert.equal(client.state.doc.toString(),shared,"a client did not converge");
+    for(const client of clients)client.connection.stop();
+    // The text reaches the disk two seconds after the first unsaved edit.
+    await sleep(2600);
+    assert.equal(readFileSync(join(cwd,"main.tex"),"utf8"),shared);
+    console.log("Three clients with random concurrent edits converged on the server and the disk");
+
+    // Two tabs type into one file at the same time.
+    browser=await chromium.launch({channel:"chrome",headless:true});
+    const tab=async()=>{
+        const page=await browser!.newPage({viewport:{width:1300,height:800}});
+        page.setDefaultTimeout(15000);
+        await page.addInitScript(()=>localStorage.setItem("texium.view.root",JSON.stringify({tabs:true})));
+        await page.goto(url.origin+"/?project=root"+url.hash);
+        await page.locator(".cm-content").waitFor();
+        await page.click('#tree button[title="shared.tex"]');await page.locator('#filename[title="shared.tex"]').waitFor();
+        return page;
+    };
+    const [left,right]=[await tab(),await tab()];
+    const type=async(page:typeof left,text:string)=>{
+        await page.locator(".cm-line",{hasText:"First line"}).click();await page.keyboard.press("End");
+        await page.keyboard.type(text,{delay:15});
+    };
+    await Promise.all([type(left," left side"),type(right," right side")]);
+    const both=async()=>{
+        const [a,b]=await Promise.all([left,right].map(page=>page.locator(".cm-content").innerText()));
+        return a===b&&a.includes("left side")&&a.includes("right side");
+    };
+    for(let i=0;i<50&&!await both();i++)await sleep(100);
+    assert(await both(),"the tabs show different text");
+    await left.locator('#state:text-is("Saved")').waitFor();await right.locator('#state:text-is("Saved")').waitFor();
+    await sleep(2600);
+    const disk=readFileSync(join(cwd,"shared.tex"),"utf8");
+    assert(disk.includes("left side")&&disk.includes("right side"),disk);
+    console.log("Two tabs typing at once share one text");
+}finally{
+    await browser?.close();
+    server.kill();
+    rmSync(cwd,{recursive:true,force:true});
+}
