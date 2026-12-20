@@ -310,3 +310,18 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 html[data-write=false] :is(#editor .tools .toolGroup,#moreTools,#toolOverflow,.reviewChange .reviewActions){display:none!important}
 html[data-comment=false] :is(.reviewTooltip,.reviewEntry .reviewActions,.reviewReply,.reviewResolvedTop button,.reviewDraft){display:none!important}
 html[data-review=false] :is(.rail [data-action=comments],header [data-action=history]){display:none!important}
+/* Other people. Adapted from Overleaf (cursor-highlights.ts, online-users.scss). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+.remoteCursors{z-index:100;contain:size style;pointer-events:none}
+.remoteCursor{border-left:2px solid var(--cursor);pointer-events:none}
+.remoteCursor::before{content:"";position:absolute;left:-2px;top:-5px;width:5px;height:5px;background:var(--cursor)}
+.cm-tooltip.cursorTooltip{border:0;background:none}
+.cursorLabel{padding:6px 10px;font:700 12px/1 "Noto Sans",sans-serif;color:white;white-space:nowrap;background:var(--cursor)}
+#onlineUsers{display:flex;align-items:center}
+#onlineUsers:empty{display:none}
+#onlineUsers .onlineUser.onlineUser{flex:none;width:24px;height:24px;padding:0;border-radius:50%;background:none}
+.onlineUser:not(:last-child){margin-right:-7px}
+.onlineUser:hover{z-index:2}
+.onlineCircle{display:block;flex:none;width:24px;height:24px;box-sizing:border-box;border:1px solid var(--panel);border-radius:50%;font-size:12px;line-height:22px;text-align:center;text-transform:uppercase;color:#1b222c;background:var(--hover)}
+.onlineCircle.light{color:white}
+.onlineUser[aria-haspopup] .onlineCircle{color:var(--ink)}
+@media (max-width:600px){#onlineUsers{display:none}}

@@ -10,6 +10,7 @@ export function Header(){
         </nav>
         <button id="title" data-action="projectMenu" aria-haspopup="menu" aria-expanded="false"><span id="projectName">Project</span><ChevronDown/></button>
         <div className="right">
+            <div id="onlineUsers"/>
             <button data-action="history" data-icon="history" title="History"></button>
             <button data-action="layoutMenu" data-icon="layout" title="Layout options" aria-haspopup="menu" aria-expanded="false"></button>
             <button data-action="mobileMenu" title="More actions"><Ellipsis/></button>

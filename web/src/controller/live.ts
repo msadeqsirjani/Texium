@@ -3,6 +3,7 @@
 import type {ChangeSet,Text} from "@codemirror/state";
 import {Connection,liveExtension,openDocument,type Api} from "../live/connection";
 import {Poller} from "../live/poll";
+import {cursorHighlights} from "../live/cursors";
 import {fileReplaced} from "../live/connection-notice";
 import {authorization} from "../session";
 import {clientId, editor, files, projectId, state} from "./context";
@@ -22,7 +23,7 @@ document.addEventListener("visibilitychange",()=>poller.refresh());
 export async function openLive(index:number):Promise<OpenFile>{
     const path=state.project.files[index];
     const opened=await openDocument(api,path);
-    const doc=editor.createBuffer(opened.text,liveExtension(opened));
+    const doc=editor.createBuffer(opened.text,[liveExtension(opened),cursorHighlights]);
     // Requests that check a revision accept "*": the server has every confirmed edit.
     const file:OpenFile={doc,revision:"*",generation:doc.text};
     const active=()=>editor.buffer===doc;
@@ -33,6 +34,7 @@ export async function openLive(index:number):Promise<OpenFile>{
             else doc.state=transaction.state;
         },
         reload:(confirmed,unsent)=>void reload(file,confirmed,unsent),
+        cursor:()=>active()?editor.view.state.selection.main.head:null,
         synced:()=>{
             file.generation=file.doc.text;
             file.unsavedSince=undefined;

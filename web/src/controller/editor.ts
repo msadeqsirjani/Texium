@@ -1,4 +1,5 @@
 import {followProject} from "./events";
+import {showOnlineUsers} from "./presence";
 import {showConnectionNotice} from "../live/connection-notice";
 import {applyRole,permissions} from "./permissions";
 import {completion} from "../editor/completion";
@@ -44,6 +45,7 @@ try {
     await openFile(0);
     refreshReviews().catch(report);
     showConnectionNotice($("connectionAlerts"));
+    showOnlineUsers($("onlineUsers"));
     loaded();
     window.addEventListener("focus",()=>refreshReviews().catch(report));
     const requestedFile=new URLSearchParams(location.search).get("file");

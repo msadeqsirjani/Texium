@@ -1,4 +1,5 @@
 import {openLive} from "./live";
+import {showCursors} from "./presence";
 import {permissions} from "./permissions";
 import {formattedGroups} from "../editor/format";
 import {renderFileView} from "../files/file-view";
@@ -50,6 +51,7 @@ function cursor() {
     }
 }
 editor.on("cursorActivity", cursor);
+editor.on("cursorActivity", () => files.get(state.active)?.live?.moved());
 let refreshTimer: number | undefined;
 editor.on("changes", () => {
     files.get(state.active)?.live?.changed();
@@ -80,6 +82,8 @@ export async function openFile(index: number) {
     tab.scrollIntoView({block:"nearest",inline:"nearest"});
     state.active = index;
     editor.open(file.doc);
+    file.live?.moved();
+    showCursors();
     markReviews();
     const path = state.project.files[index].split("/");
     $("filename").textContent = path.pop()!;
