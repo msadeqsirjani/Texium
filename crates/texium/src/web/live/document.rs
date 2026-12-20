@@ -4,7 +4,6 @@
 use super::changes;
 use serde_json::Value;
 use std::{collections::VecDeque, sync::Arc};
-use tokio::sync::Notify;
 
 /// Clients further behind than this load the text again.
 const KEEP: usize = 1000;
@@ -31,10 +30,8 @@ pub struct Document {
     pub dirty: bool,
     /// A write to disk is waiting to run.
     pub scheduled: bool,
-    pub changed: Arc<Notify>,
-    /// When someone last read or changed it, and how many wait for updates.
+    /// When someone last read or changed it.
     pub touched: std::time::Instant,
-    pub pullers: usize,
 }
 
 pub enum Pushed {
@@ -55,9 +52,7 @@ impl Document {
             authors: Vec::new(),
             dirty: false,
             scheduled: false,
-            changed: Arc::new(Notify::new()),
             touched: std::time::Instant::now(),
-            pullers: 0,
         }
     }
 
@@ -109,7 +104,6 @@ impl Document {
             self.updates.pop_front();
             self.base += 1;
         }
-        self.changed.notify_waiters();
         Ok(Pushed::Accepted(self.version()))
     }
 

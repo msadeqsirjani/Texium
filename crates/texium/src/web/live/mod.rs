@@ -4,10 +4,12 @@
 mod changes;
 mod document;
 mod events;
+mod poll;
 
 pub(super) use changes::replace_all;
 use document::{Document, Pushed, Update};
-pub(super) use events::{wait as events, Events};
+pub(super) use events::Events;
+pub(super) use poll::poll;
 
 use super::{error, history, read_source, revision, Failure, Session, Signed};
 use axum::{extract::RawQuery, http::StatusCode, Extension};
@@ -24,8 +26,6 @@ pub(super) type Documents = Mutex<HashMap<String, Arc<Mutex<Document>>>>;
 
 /// Edits reach the disk this long after the first one, as with autosave.
 const WRITE_DELAY: Duration = Duration::from_secs(2);
-/// A pull answers after this long without news, before proxies give up.
-const PULL_WAIT: Duration = Duration::from_secs(25);
 
 fn gone() -> Failure {
     (
@@ -86,9 +86,9 @@ const IDLE: Duration = Duration::from_secs(10 * 60);
 fn open(session: &Session, path: &str) -> Result<Arc<Mutex<Document>>, Failure> {
     let mut documents = session.live.lock().map_err(error)?;
     documents.retain(|_, document| {
-        document.lock().map_or(true, |d| {
-            d.dirty || d.pullers > 0 || d.touched.elapsed() < IDLE
-        })
+        document
+            .lock()
+            .map_or(true, |d| d.dirty || d.touched.elapsed() < IDLE)
     });
     if let Some(document) = documents.get(path) {
         document.lock().map_err(error)?.touched = std::time::Instant::now();
@@ -173,76 +173,12 @@ pub(super) async fn push(
         }
         pushed
     };
+    session.events.news.notify_waiters();
     Ok(match pushed {
         Pushed::Accepted(version) => json!({"ok": true, "version": version}),
         Pushed::Behind => json!({"ok": false}),
     }
     .to_string())
-}
-
-/// Updates after a version. Waits up to 25 seconds when there are none yet.
-pub(super) async fn pull(
-    Extension(session): Extension<Arc<Session>>,
-    RawQuery(raw): RawQuery,
-) -> Result<String, Failure> {
-    let query = query(raw.as_deref());
-    let number = |key: &str| query.get(key).and_then(|text| text.parse::<u64>().ok());
-    let (epoch, version) = number("epoch")
-        .zip(number("version"))
-        .ok_or_else(|| invalid("Invalid request."))?;
-    let path = source_path(&session, query.get("path").map_or("", String::as_str))?;
-    let document = existing(&session, &path, epoch)?;
-    let _waiting = Puller::new(&document)?;
-    let notify = document.lock().map_err(error)?.changed.clone();
-    let waiting = notify.notified();
-    tokio::pin!(waiting);
-    {
-        let document = document.lock().map_err(error)?;
-        let updates = document.since(version).ok_or_else(gone)?;
-        if !updates.is_empty() {
-            return Ok(answer(&updates));
-        }
-        // Listen before the lock opens, so no update slips past.
-        waiting.as_mut().enable();
-    }
-    let _ = tokio::time::timeout(PULL_WAIT, waiting).await;
-    let document = existing(&session, &path, epoch)?;
-    let updates = document
-        .lock()
-        .map_err(error)?
-        .since(version)
-        .ok_or_else(gone)?;
-    Ok(answer(&updates))
-}
-
-/// Counts a waiting pull while it lasts, so its document stays in memory.
-struct Puller(Arc<Mutex<Document>>);
-
-impl Puller {
-    fn new(document: &Arc<Mutex<Document>>) -> Result<Self, Failure> {
-        let mut locked = document.lock().map_err(error)?;
-        locked.pullers += 1;
-        locked.touched = std::time::Instant::now();
-        drop(locked);
-        Ok(Self(document.clone()))
-    }
-}
-
-impl Drop for Puller {
-    fn drop(&mut self) {
-        if let Ok(mut document) = self.0.lock() {
-            document.pullers -= 1;
-            document.touched = std::time::Instant::now();
-        }
-    }
-}
-
-fn answer(updates: &[Arc<Update>]) -> String {
-    let list: Vec<Value> = updates
-        .iter()
-        .map(|update| json!({"changes": update.changes, "clientID": update.client}))
-        .collect();
-    json!({"updates": list}).to_string()
 }
 
 fn schedule(session: Arc<Session>, path: String, delay: Duration) {
@@ -364,15 +300,9 @@ fn write_every(session: &Session, automatic: bool) -> Result<(), Failure> {
 pub(super) fn forget(session: &Session, path: &str) {
     let mut documents = session.live.lock().unwrap_or_else(|e| e.into_inner());
     let prefix = format!("{path}/");
-    documents.retain(|file, document| {
-        let keep = file != path && !file.starts_with(&prefix);
-        if !keep {
-            if let Ok(document) = document.lock() {
-                document.changed.notify_waiters();
-            }
-        }
-        keep
-    });
+    documents.retain(|file, _| file != path && !file.starts_with(&prefix));
+    drop(documents);
+    session.events.news.notify_waiters();
 }
 
 /// Apply a whole new text to a live file, such as a restored version. Returns
@@ -400,5 +330,7 @@ pub(super) fn replace(
         document.scheduled = true;
         schedule(session.clone(), path.to_owned(), WRITE_DELAY);
     }
+    drop(document);
+    session.events.news.notify_waiters();
     Ok(true)
 }

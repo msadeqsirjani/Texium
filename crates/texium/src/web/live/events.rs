@@ -1,14 +1,9 @@
 //! Changes to a project that every open editor should see at once: the file
 //! tree, shared settings, comments, the project name and who may do what.
-//! Editors wait for them with one long poll per tab.
-use super::super::{error, Failure, Session};
-use axum::{extract::RawQuery, http::HeaderMap, Extension};
-use serde_json::{json, Value};
-use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+//! They travel with the long poll of each tab (poll.rs).
+use axum::http::HeaderMap;
+use serde_json::Value;
+use std::{collections::VecDeque, sync::Mutex};
 use tokio::sync::Notify;
 
 /// Editors further behind than this reload the project.
@@ -17,7 +12,8 @@ const KEEP: usize = 200;
 #[derive(Default)]
 pub(in crate::web) struct Events {
     log: Mutex<(u64, VecDeque<(u64, Value)>)>,
-    changed: Notify,
+    /// Wakes every waiting tab: for events, and for updates to live files.
+    pub(super) news: Notify,
 }
 
 impl Events {
@@ -38,12 +34,16 @@ impl Events {
             log.1.pop_front();
         }
         drop(log);
-        self.changed.notify_waiters();
+        self.news.notify_waiters();
+    }
+
+    pub(super) fn current(&self) -> u64 {
+        self.log.lock().unwrap_or_else(|e| e.into_inner()).0
     }
 
     /// Events after `since`, and the number to ask from next. None when the
     /// caller fell too far behind.
-    fn since(&self, since: u64) -> Option<(u64, Vec<Value>)> {
+    pub(super) fn since(&self, since: u64) -> Option<(u64, Vec<Value>)> {
         let log = self.log.lock().unwrap_or_else(|e| e.into_inner());
         let oldest = log.1.front().map_or(log.0 + 1, |(number, _)| *number);
         if since > log.0 || (since + 1 < oldest && since != 0 && !log.1.is_empty()) {
@@ -59,41 +59,10 @@ impl Events {
     }
 }
 
-/// Without `since`, answers at once with the current number. With it, waits up
-/// to 25 seconds for events after it.
-pub(in crate::web) async fn wait(
-    Extension(session): Extension<Arc<Session>>,
-    RawQuery(raw): RawQuery,
-) -> Result<String, Failure> {
-    let since = raw
-        .as_deref()
-        .and_then(|query| query.strip_prefix("since="))
-        .and_then(|number| number.parse::<u64>().ok());
-    let events = &session.events;
-    let Some(since) = since else {
-        let current = events.log.lock().map_err(error)?.0;
-        return Ok(json!({"next": current, "events": []}).to_string());
-    };
-    let waiting = events.changed.notified();
-    tokio::pin!(waiting);
-    waiting.as_mut().enable();
-    let reload = || json!({"next": 0, "reload": true}).to_string();
-    let Some((next, list)) = events.since(since) else {
-        return Ok(reload());
-    };
-    if !list.is_empty() {
-        return Ok(json!({"next": next, "events": list}).to_string());
-    }
-    let _ = tokio::time::timeout(Duration::from_secs(25), waiting).await;
-    let Some((next, list)) = events.since(since) else {
-        return Ok(reload());
-    };
-    Ok(json!({"next": next, "events": list}).to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn events_keep_their_order_and_their_tab() {

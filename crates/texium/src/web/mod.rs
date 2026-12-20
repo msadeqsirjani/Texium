@@ -106,9 +106,8 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/source", get(documents::source).put(documents::save))
         .route("/api/live/document", get(live::document))
         .route("/api/live/push", post(live::push))
-        .route("/api/live/pull", get(live::pull))
+        .route("/api/live/poll", post(live::poll))
         .route("/api/live/write", post(live::write_now))
-        .route("/api/live/events", get(live::events))
         .route(
             "/api/files/{*path}",
             put(files::update)
