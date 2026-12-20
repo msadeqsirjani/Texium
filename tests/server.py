@@ -1,5 +1,6 @@
 """Check accounts, sessions and request rules of `texium server` over HTTP."""
 import argparse
+import hashlib
 import os
 import shutil
 import sys
@@ -433,6 +434,39 @@ def main():
             bo.request("DELETE", f"/api/sharing/members/{people['ada@example.org']['id']}", 404, **at)
             assert all(p["id"] != made for p in ada.request("GET", "/api/projects", 200))
 
+            # Storage counts against the owner. A full account can delete, but not add.
+            assert ada.request("GET", "/api/admin/limits", 200) == {"storage": 1 << 30}
+            bo.request("GET", "/api/admin/limits", 403)
+            ada.request("PUT", "/api/admin/limits", 400, {"storage": 5})
+            ada.request("PUT", f"/api/admin/users/{them}", 200, {"storageLimit": 1 << 20})
+            usage = bo.request("GET", "/api/account/usage", 200)
+            assert usage["limit"] == 1 << 20 and 0 < usage["used"] < 1 << 20, usage
+            tree = {"X_Texium_Tree": str(bo.request("GET", "/api/project", 200, **at)["generation"])}
+            bo.request("PUT", "/api/files/big.tex", 200, "%" * (1 << 20), **tree, **at)
+            deadline = time.monotonic() + 5
+            while bo.request("GET", "/api/account/usage", 200)["used"] < 1 << 20:
+                assert time.monotonic() < deadline
+                time.sleep(0.1)
+            tree = {"X_Texium_Tree": str(bo.request("GET", "/api/project", 200, **at)["generation"])}
+            text = bo.request("GET", "/api/source", 200, **tree, **at)
+            assert "all of your storage" in bo.request("PUT", "/api/source", 507, text + "x", If_Match=bo.etag, **tree, **at)
+            bo.request("POST", "/api/projects/blank/More", 507, "")
+            person = next(p for p in ada.request("GET", "/api/admin/users", 200) if p["id"] == them)
+            assert person["storage"]["custom"] and person["storage"]["used"] >= 1 << 20, person
+            tree = {"X_Texium_Tree": str(bo.request("GET", "/api/project", 200, **at)["generation"])}
+            revision = '"%s"' % hashlib.sha256(b"%" * (1 << 20)).hexdigest()
+            bo.request("DELETE", "/api/files/big.tex", 200, If_Match=revision, **tree, **at)
+            deadline = time.monotonic() + 5
+            while bo.request("GET", "/api/account/usage", 200)["used"] >= 1 << 20:
+                assert time.monotonic() < deadline
+                time.sleep(0.1)
+            ada.request("PUT", f"/api/admin/users/{them}", 200, {"storageLimit": None})
+            assert bo.request("GET", "/api/account/usage", 200)["limit"] == 1 << 30
+            # Twenty new projects a minute, as in Overleaf.
+            for n in range(20):
+                dee.request("POST", f"/api/projects/blank/Draft{n}", 200, "")
+            assert "Wait a minute" in dee.request("POST", "/api/projects/blank/Draft20", 429, "")
+
         # Sessions survive a restart. Nothing readable is stored.
         with serving(binary, data, "--url", "https://tex.example.org", "--trust-users") as (output, _):
             assert "setup" not in output and "https://tex.example.org/" in output
@@ -475,6 +509,7 @@ def main():
         print("Verified comment authors, edit leases, version authors and stopping only your own build")
         if sandboxed:
             print("Verified that builds read neither other projects nor the server's home")
+        print("Verified storage limits and project creation rates")
 
 
 if __name__ == "__main__":
