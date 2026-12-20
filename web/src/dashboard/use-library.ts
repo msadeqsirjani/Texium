@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {compilePdf,downloadProjects,request} from "./api";
-import {allTags,arrange,filters,inView,templates,type Meta,type Project,type Settings,type SortKey} from "./model";
+import {allTags,arrange,filters,inView,templates,type Meta,type PendingInvite,type Project,type Settings,type SortKey} from "./model";
 import type {ProjectAction} from "./project-form";
 import {serverMode} from "../session";
 
@@ -17,7 +17,8 @@ export function useLibrary(){
     const [asc,setAsc]=useState(false);
     const [form,setForm]=useState<ProjectAction>();
     const [error,setError]=useState("");
-    const [confirmation,confirm]=useState<{group:Project[];status:"archived"|"trash"}>();
+    const [confirmation,confirm]=useState<{group:Project[];status:"archived"|"trash"|"leave"}>();
+    const [invites,setInvites]=useState<PendingInvite[]>([]);
     const [busy,setBusy]=useState(false);
     const [info,showInfo]=useState("");
     const [expanded,expand]=useState(true);
@@ -32,7 +33,15 @@ export function useLibrary(){
         ]);
         setItems(list.map(p=>({...p,meta:Object.assign({status:"active",starred:false,tags:[]},p.meta)})));
         setSettings({tags:prefs.tags??[],name:prefs.name??"",admin:prefs.admin});
+        if(serverMode)setInvites(await request("invites").then(r=>r.json()));
     }
+    // Accept an invite from its notice. The notice then offers to open the project.
+    const joinInvite=(invite:PendingInvite)=>run(async()=>{
+        const {id}=await (await request("invites/"+invite.id,"POST",JSON.stringify({}),undefined,"application/json")).json();
+        await load();
+        setInvites(list=>[...list,{...invite,joined:id}]);
+    });
+
     useEffect(()=>{
         const refresh=()=>load().catch(e=>setError(e.message));
         refresh();
@@ -95,7 +104,7 @@ export function useLibrary(){
         setProgress("Compiling "+p.name+"…");
         return compilePdf(p);
     });
-    function move(group:Project[],status:Meta["status"]){
+    function move(group:Project[],status:Meta["status"]|"leave"){
         setError("");
         if(status==="active")return run(()=>update(group,()=>({status})));
         confirm({group,status});
@@ -104,7 +113,11 @@ export function useLibrary(){
         if(!confirmation)return;
         const {group,status}=confirmation;
         return run(async()=>{
-            await update(group,()=>({status}));
+            if(status==="leave"){
+                for(const p of group)await request("sharing/membership","DELETE","{}",p,"application/json");
+                clearSelection();
+                await load();
+            }else await update(group,()=>({status}));
             confirm(undefined);
         });
     }
@@ -150,7 +163,7 @@ export function useLibrary(){
     return {
         loaded:!!items,projects,active,tags,settings,visible,rows,targets,selected,title,
         view,query,sort,asc,busy,error,progress,compact,expanded,expand,body,
-        form,setForm,info,showInfo,confirmation,newOptions,account,newTag,editTag,showHelp,
+        invites,joinInvite,form,setForm,info,showInfo,confirmation,newOptions,account,newTag,editTag,showHelp,
         navigate,search,clearQuery:()=>setQuery(""),sortBy,chooseRow,chooseAll,clearSelection,
         download,pdf,move,confirmMove,cancelMove,toggleStar,removeTag,applyTags,saveForm
     };

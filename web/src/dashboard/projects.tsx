@@ -1,4 +1,5 @@
 import {useTheme} from "../ui/theme";
+import {Notification} from "../ui/notification";
 import {ConfirmMove,HelpDialog} from "./dialogs";
 import {Empty} from "./empty";
 import {Header} from "./header";
@@ -11,13 +12,20 @@ import {useLibrary} from "./use-library";
 export function Projects(){
     const library=useLibrary();
     const {theme,dark}=useTheme();
-    const {body,confirmation,error,form,info,loaded,progress,rows,saveForm,setForm,tags,visible}=library;
+    const {body,busy,confirmation,error,form,info,invites,joinInvite,loaded,progress,rows,saveForm,setForm,tags,visible}=library;
     return <div id="projects" data-dark={dark}>
         <Header library={library} dark={dark}/>
         <div className="libraryLayout">
             <Sidebar library={library} theme={theme}/>
             <div className="libraryBody" ref={body}>
                 <Toolbar library={library}/>
+                {invites.length>0&&<div className="libraryNotices">{invites.map(invite=>invite.joined
+                    // Wording follows Overleaf's project invite notification.
+                    ?<Notification key={invite.id} type="success" content={<span className="noticeLine">
+                        <span>You’ve joined <b>{invite.project}</b></span><a href={"/?project="+encodeURIComponent(invite.joined)}>Open Project</a></span>}/>
+                    :<Notification key={invite.id} content={<span className="noticeLine">
+                        <span><b>{invite.sender}</b> would like you to join <b>{invite.project}</b></span>
+                        <button disabled={busy} onClick={()=>joinInvite(invite)}>Join Project</button></span>}/>)}</div>}
                 {error&&!confirmation&&<p role="alert">{error}</p>}
                 {progress&&<p role="status">{progress}</p>}
                 {rows.length>0&&<ProjectTable library={library}/>}

@@ -1,4 +1,4 @@
-import {ChevronDown,Download,Inbox,RestorePage,Search,Trash2,X} from "../ui/icons";
+import {ChevronDown,Download,Inbox,Logout,RestorePage,Search,Trash2,X} from "../ui/icons";
 import {Dropdown} from "./dropdown";
 import type {Project} from "./model";
 import {ProjectTags} from "./project-tags";
@@ -11,6 +11,7 @@ export function MoveButtons({library:{move,view},group}:{library:Library;group:P
             ?<button title="Restore" onClick={()=>move(group,"active")}><RestorePage/></button>
             :<button title="Archive" onClick={()=>move(group,"archived")}><Inbox/></button>}
         {view!=="trash"&&<button title="Move to trash" onClick={()=>move(group,"trash")}><Trash2/></button>}
+        {view==="trash"&&group.every(p=>p.role&&p.role!=="owner")&&<button title="Leave" onClick={()=>move(group,"leave")}><Logout/></button>}
     </>;
 }
 
@@ -25,7 +26,8 @@ export function Toolbar({library}:{library:Library}){
             <ProjectTags tags={tags} projects={targets} save={applyTags}
                 create={()=>setForm({type:"tag",targets})}/>
             {targets.length===1&&<Dropdown label="More" options={[
-                {text:"Rename",action:()=>setForm({type:"rename",initial:targets[0].name,targets})},
+                // Only the owner renames a shared project, as in Overleaf.
+                ...(targets[0].role&&targets[0].role!=="owner"?[]:[{text:"Rename",action:()=>setForm({type:"rename",initial:targets[0].name,targets})}]),
                 {text:"Make a copy",action:()=>setForm({type:"copy",targets})}]}>More<ChevronDown/></Dropdown>}
         </fieldset>}
     </div>

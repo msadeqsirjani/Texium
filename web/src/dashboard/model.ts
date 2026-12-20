@@ -3,7 +3,11 @@ import {Archive,Star,Tag,UserRound,UsersRound,PhBookBookmark,PhFolder,PhTrash} f
 import type {ProjectTag} from "./project-tags";
 
 export type Meta={status:"active"|"archived"|"trash";starred:boolean;tags:string[];sharedBy?:string;displayName?:string};
-export type Project={id:string;name:string;recent:number;modified:number;bibliographies?:string[];generation:number;meta:Meta};
+export type Project={id:string;name:string;recent:number;modified:number;bibliographies?:string[];generation:number;meta:Meta;
+    /** The role of the visitor on a server. Local projects are always theirs. */
+    role?:"owner"|"editor"|"reviewer"|"viewer"|"restricted"};
+/** An invite waiting on the project list, from the server. */
+export type PendingInvite={id:number;project:string;sender:string;role:string;joined?:string};
 export const templates=[
     ["blank","Blank project"],["article","Research article"],
     ["report","Report"],["import","Upload project ZIP"]

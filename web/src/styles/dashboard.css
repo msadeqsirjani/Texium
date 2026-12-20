@@ -201,3 +201,6 @@
 #iconHint::before{content:"";position:absolute;left:var(--arrow);top:0;width:8px;height:8px;background:var(--hint-bg);transform:translate(-50%,-50%) rotate(45deg)}
 #iconHint[data-above=true]::before{top:100%}
 #iconHint kbd{font:inherit;opacity:.78;white-space:nowrap;background:none;border:0;padding:0}
+.libraryNotices{display:grid;gap:8px;margin:0 0 16px}
+.noticeLine{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.noticeLine :is(button,a){height:32px;padding:0 14px;display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:16px;font-weight:600;color:var(--ink);text-decoration:none;background:var(--panel)}
