@@ -12,6 +12,7 @@ mod output;
 mod policy;
 mod projects;
 pub mod server;
+mod stop;
 mod sync;
 mod tools;
 
@@ -76,7 +77,7 @@ impl Session {
             report: Mutex::default(),
             preview: Mutex::default(),
             live: Mutex::default(),
-            epochs: std::sync::atomic::AtomicU64::default(),
+            epochs: live::first_epoch(),
             events: live::Events::default(),
         })
     }
@@ -166,10 +167,11 @@ pub fn serve() -> io::Result<()> {
             )
             .layer(DefaultBodyLimit::max(LIMIT))
             .layer(middleware::from_fn_with_state(auth, auth::guard))
-            .with_state(library);
+            .with_state(library.clone());
         println!("Open http://{host}/#{token}");
         println!("Trusted local project only. Keep this URL private. Press Ctrl+C to stop.");
-        axum::serve(listener, app).await
+        let serve = async move { axum::serve(listener, app).await };
+        stop::run(serve, move || library.sessions()).await
     })
 }
 

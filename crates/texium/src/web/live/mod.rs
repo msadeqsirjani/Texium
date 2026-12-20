@@ -18,7 +18,10 @@ use std::{
     collections::HashMap,
     fs,
     io::Write,
-    sync::{atomic::Ordering, Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -77,6 +80,13 @@ fn source_path(session: &Session, path: &str) -> Result<String, Failure> {
         .find(|file| *file == path)
         .cloned()
         .ok_or((StatusCode::NOT_FOUND, "Unknown file".into()))
+}
+
+/// Epochs count from the current time, so a restarted server never reuses one
+/// and takes the edits of an old document for a new one.
+pub(super) fn first_epoch() -> AtomicU64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    AtomicU64::new(now.map_or(0, |time| time.as_millis() as u64))
 }
 
 /// Documents nobody has used for this long leave memory once they are on disk.
@@ -165,6 +175,13 @@ pub(super) async fn push(
     let document = existing(&session, &path, epoch)?;
     let pushed = {
         let mut document = document.lock().map_err(error)?;
+        // Checked under the lock: the last write comes after it, or sees these edits.
+        if super::stop::stopping() {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The server is stopping.".into(),
+            ));
+        }
         document.touched = std::time::Instant::now();
         let pushed = document.push(version, updates, author).map_err(invalid)?;
         if document.dirty && !document.scheduled {
@@ -287,13 +304,15 @@ fn write_every(session: &Session, automatic: bool) -> Result<(), Failure> {
         .keys()
         .cloned()
         .collect();
+    // One file that cannot be written must not keep the others from the disk.
+    let mut result = Ok(());
     for path in paths {
         match write(session, &path, automatic) {
-            Err((StatusCode::CONFLICT, _)) => {}
-            other => other?,
+            Ok(()) | Err((StatusCode::CONFLICT, _)) => {}
+            failed => result = failed,
         }
     }
-    Ok(())
+    result
 }
 
 /// End the live documents of a file or folder. Their editors load the file again.

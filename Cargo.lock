@@ -793,6 +793,7 @@ dependencies = [
  "argon2",
  "axum",
  "getrandom",
+ "libc",
  "rusqlite",
  "serde_json",
  "sha2",
