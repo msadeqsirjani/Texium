@@ -2,10 +2,12 @@
 //! See docs/accounts-and-sharing.md for the plan.
 mod accounts;
 mod admin;
+mod collaborators;
 mod db;
 mod http;
 mod library;
 mod limits;
+mod sharing;
 mod store;
 
 use super::{assets, project_routes, projects::MAX_ARCHIVE, Failure, Session};
@@ -13,7 +15,7 @@ use accounts::Purpose;
 use axum::{
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
     Router,
 };
 use rusqlite::Connection;
@@ -208,7 +210,9 @@ fn router(server: Arc<Server>) -> Router {
         .route("/activate", page.clone())
         .route("/reset", page.clone())
         .route("/account", page.clone())
-        .route("/admin", page)
+        .route("/admin", page.clone())
+        .route("/invite", page.clone())
+        .route("/join", page)
         .route("/{asset}", get(assets::asset))
         .route(
             "/api/session",
@@ -240,6 +244,24 @@ fn router(server: Arc<Server>) -> Router {
         .route("/api/projects/{id}", put(library::update))
         .route("/api/project", get(library::project))
         .route("/api/preferences", put(library::preferences))
+        .route("/api/sharing", get(collaborators::list))
+        .route("/api/sharing/invites", post(collaborators::invite))
+        .route("/api/sharing/invites/{id}", delete(collaborators::revoke))
+        .route(
+            "/api/sharing/invites/{id}/resend",
+            post(collaborators::resend),
+        )
+        .route(
+            "/api/sharing/members/{user}",
+            put(collaborators::change_member).delete(collaborators::remove_member),
+        )
+        .route("/api/sharing/membership", delete(collaborators::leave))
+        .route("/api/sharing/owner", post(collaborators::transfer))
+        .route("/api/sharing/links", put(collaborators::links))
+        .route("/api/invites", get(collaborators::pending))
+        .route("/api/invites/{id}", post(collaborators::accept_pending))
+        .route("/api/invite", post(collaborators::open_invite))
+        .route("/api/join", post(collaborators::open_link))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .route(
             "/api/projects/{template}/{name}",

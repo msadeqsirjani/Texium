@@ -4,9 +4,11 @@
 use axum::http::Method;
 
 // Local sessions are always Owner. Project members get the other roles.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Role {
+    /// A Viewer who joined through a sharing link. As in Overleaf's
+    /// `isRestrictedUser`, they see neither comments, history nor members.
+    Restricted,
     Viewer,
     Reviewer,
     Editor,
@@ -21,17 +23,44 @@ pub(super) enum Capability {
     Workspace,
     /// Read, compile and download a project.
     Read,
+    /// Read comments, suggestions, history and members.
+    Review,
     /// Write comments.
     Comment,
     /// Change files, suggestions, versions and compiler settings.
     Write,
+    /// Rename and share a project.
+    Own,
+}
+
+impl Role {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Restricted => "restricted",
+            Self::Viewer => "viewer",
+            Self::Reviewer => "reviewer",
+            Self::Editor => "editor",
+            Self::Owner => "owner",
+        }
+    }
+    /// The roles that a member can have. Owners are stored with the project.
+    pub(super) fn member(name: &str) -> Option<Self> {
+        match name {
+            "viewer" => Some(Self::Viewer),
+            "reviewer" => Some(Self::Reviewer),
+            "editor" => Some(Self::Editor),
+            _ => None,
+        }
+    }
 }
 
 pub(super) fn allows(role: Role, needed: Capability) -> bool {
     match needed {
         Capability::Asset | Capability::Workspace | Capability::Read => true,
+        Capability::Review => role >= Role::Viewer,
         Capability::Comment => role >= Role::Reviewer,
         Capability::Write => role >= Role::Editor,
+        Capability::Own => role == Role::Owner,
     }
 }
 
@@ -49,14 +78,7 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             "GET",
             "/api/project"
             | "/api/document/{format}"
-            | "/api/comments"
-            | "/api/changes"
-            | "/api/review"
             | "/api/archive"
-            | "/api/history"
-            | "/api/history/project"
-            | "/api/history/{id}"
-            | "/api/history/labels"
             | "/api/figures"
             | "/api/figure/{index}"
             | "/api/source"
@@ -66,6 +88,16 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             | "/api/sync/{id}/view/{line}"
             | "/api/sync/{id}/edit/{page}/{x}/{y}",
         ) => Read,
+        (
+            "GET",
+            "/api/comments"
+            | "/api/changes"
+            | "/api/review"
+            | "/api/history"
+            | "/api/history/project"
+            | "/api/history/{id}"
+            | "/api/history/labels",
+        ) => Review,
         ("POST", "/api/build") | ("DELETE", "/api/build/{id}") => Read,
         ("PUT", "/api/comments") => Comment,
         (
@@ -86,11 +118,12 @@ mod tests {
     #[test]
     fn roles_gain_rights_in_order() {
         use Capability::*;
-        let rights = |role| [Read, Comment, Write].map(|needed| allows(role, needed));
-        assert_eq!(rights(Role::Viewer), [true, false, false]);
-        assert_eq!(rights(Role::Reviewer), [true, true, false]);
-        assert_eq!(rights(Role::Editor), [true, true, true]);
-        assert_eq!(rights(Role::Owner), [true, true, true]);
+        let rights = |role| [Read, Review, Comment, Write, Own].map(|needed| allows(role, needed));
+        assert_eq!(rights(Role::Restricted), [true, false, false, false, false]);
+        assert_eq!(rights(Role::Viewer), [true, true, false, false, false]);
+        assert_eq!(rights(Role::Reviewer), [true, true, true, false, false]);
+        assert_eq!(rights(Role::Editor), [true, true, true, true, false]);
+        assert_eq!(rights(Role::Owner), [true, true, true, true, true]);
     }
 
     #[test]

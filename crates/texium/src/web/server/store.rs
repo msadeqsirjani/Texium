@@ -24,6 +24,20 @@ pub struct Listed {
     pub name: String,
     pub opened: i64,
     pub meta: Value,
+    pub role: Role,
+}
+
+// A member who joined through a link keeps access only while link sharing is on.
+const VISIBLE: &str =
+    "(p.owner_id = ?1 OR (m.role IS NOT NULL AND (m.source = 'invite' OR p.link_sharing = 1)))";
+
+fn role(owner: bool, member: Option<String>, source: Option<String>) -> Role {
+    match (owner, member.as_deref().and_then(Role::member)) {
+        (true, _) => Role::Owner,
+        (false, Some(Role::Viewer)) if source.as_deref() == Some("link") => Role::Restricted,
+        (false, Some(role)) => role,
+        (false, None) => Role::Restricted,
+    }
 }
 
 pub fn new_id() -> Result<String, Failure> {
@@ -35,9 +49,13 @@ pub fn new_id() -> Result<String, Failure> {
 /// The name of a project and the role of a user in it. None hides the project.
 pub fn access(db: &Connection, id: &str, user: i64) -> Result<Option<(String, Role)>, Failure> {
     db.query_row(
-        "SELECT name FROM projects WHERE id = ?1 AND owner_id = ?2",
-        params![id, user],
-        |row| Ok((row.get(0)?, Role::Owner)),
+        &format!(
+            "SELECT p.name, p.owner_id = ?1 AS owns, m.role, m.source FROM projects p
+             LEFT JOIN members m ON m.project_id = p.id AND m.user_id = ?1
+             WHERE p.id = ?2 AND {VISIBLE}"
+        ),
+        params![user, id],
+        |row| Ok((row.get(0)?, role(row.get(1)?, row.get(2)?, row.get(3)?))),
     )
     .optional()
     .map_err(error)
@@ -45,11 +63,15 @@ pub fn access(db: &Connection, id: &str, user: i64) -> Result<Option<(String, Ro
 
 pub fn list(db: &Connection, user: i64) -> Result<Vec<Listed>, Failure> {
     let mut query = db
-        .prepare(
-            "SELECT id, name, created_at, status, starred, tags, last_opened
-             FROM projects LEFT JOIN user_projects ON project_id = id AND user_id = ?1
-             WHERE owner_id = ?1",
-        )
+        .prepare(&format!(
+            "SELECT p.id, p.name, p.created_at, u.status, u.starred, u.tags, u.last_opened,
+                    p.owner_id = ?1 AS owns, m.role, m.source, o.name AS owner
+                 FROM projects p
+                 JOIN users o ON o.id = p.owner_id
+                 LEFT JOIN members m ON m.project_id = p.id AND m.user_id = ?1
+                 LEFT JOIN user_projects u ON u.project_id = p.id AND u.user_id = ?1
+                 WHERE {VISIBLE}"
+        ))
         .map_err(error)?;
     let rows = query
         .query_map([user], |row| {
@@ -60,15 +82,21 @@ pub fn list(db: &Connection, user: i64) -> Result<Vec<Listed>, Failure> {
             let status: Option<String> = row.get("status")?;
             let starred: Option<bool> = row.get("starred")?;
             let opened: Option<i64> = row.get("last_opened")?;
+            let role = role(row.get("owns")?, row.get("role")?, row.get("source")?);
+            let mut meta = json!({
+                "status": status.as_deref().unwrap_or("active"),
+                "starred": starred.unwrap_or_default(),
+                "tags": tags,
+            });
+            if role != Role::Owner {
+                meta["sharedBy"] = row.get::<_, String>("owner")?.into();
+            }
             Ok(Listed {
+                role,
                 id: row.get("id")?,
                 name: row.get("name")?,
                 opened: opened.unwrap_or(row.get("created_at")?),
-                meta: json!({
-                    "status": status.as_deref().unwrap_or("active"),
-                    "starred": starred.unwrap_or_default(),
-                    "tags": tags,
-                }),
+                meta,
             })
         })
         .map_err(error)?;

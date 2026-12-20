@@ -42,19 +42,31 @@ enum Gate {
 // What a route needs before its handler runs. A route without an entry is refused.
 fn gate(method: &Method, route: &str) -> Option<Gate> {
     let gate = match (method.as_str(), route) {
-        ("GET", "/login" | "/setup" | "/activate" | "/reset")
+        // Invite pages explain themselves to visitors who are not signed in.
+        ("GET", "/login" | "/setup" | "/activate" | "/reset" | "/invite" | "/join")
         | ("GET" | "POST", "/api/session")
         | ("POST", "/api/setup" | "/api/link" | "/api/password") => Gate::Open,
         ("GET", "/account")
         | ("DELETE", "/api/session")
         | ("PUT", "/api/account" | "/api/account/password")
-        | ("GET" | "DELETE", "/api/account/sessions") => Gate::SignedIn,
+        | ("GET" | "DELETE", "/api/account/sessions")
+        | ("GET", "/api/invites")
+        | ("POST", "/api/invites/{id}" | "/api/invite" | "/api/join") => Gate::SignedIn,
         ("GET", "/admin")
         | ("GET" | "POST", "/api/admin/users")
         | ("PUT" | "DELETE", "/api/admin/users/{id}")
         | ("POST", "/api/admin/users/{id}/link") => Gate::Admin,
         // The handler saves only the settings that the role allows.
         ("PUT", "/api/preferences") => Gate::Project(Capability::Read),
+        ("GET", "/api/sharing") => Gate::Project(Capability::Review),
+        ("DELETE", "/api/sharing/membership") => Gate::Project(Capability::Read),
+        (
+            "POST",
+            "/api/sharing/invites" | "/api/sharing/invites/{id}/resend" | "/api/sharing/owner",
+        )
+        | ("DELETE", "/api/sharing/invites/{id}")
+        | ("PUT" | "DELETE", "/api/sharing/members/{user}")
+        | ("PUT", "/api/sharing/links") => Gate::Project(Capability::Own),
         // "/" itself sends visitors without a session to the login page.
         _ => match policy::required(method, route)? {
             Capability::Asset => Gate::Open,
@@ -68,9 +80,12 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
 // Account requests carry JSON. Project requests also carry sources and archives.
 fn needs_json(path: &str) -> bool {
     !path.starts_with("/api/")
-        || ["session", "setup", "link", "password", "account", "admin"]
-            .iter()
-            .any(|name| path[5..].split('/').next() == Some(name))
+        || [
+            "session", "setup", "link", "password", "account", "admin", "sharing", "invites",
+            "invite", "join",
+        ]
+        .iter()
+        .any(|name| path[5..].split('/').next() == Some(name))
 }
 
 impl Server {

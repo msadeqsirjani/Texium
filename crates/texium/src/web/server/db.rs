@@ -68,6 +68,38 @@ CREATE TABLE user_settings (
     editor TEXT
 ) STRICT;
 ",
+    "
+ALTER TABLE projects ADD COLUMN link_sharing INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE members (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('viewer', 'reviewer', 'editor')),
+    source TEXT NOT NULL CHECK (source IN ('invite', 'link')),
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (project_id, user_id)
+) STRICT;
+CREATE INDEX members_user ON members(user_id);
+CREATE TABLE invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('viewer', 'reviewer', 'editor')),
+    token_hash TEXT NOT NULL UNIQUE,
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    UNIQUE (project_id, email)
+) STRICT;
+CREATE INDEX invites_email ON invites(email);
+-- Owners copy these links, so the tokens stay readable. Turning link sharing
+-- off keeps them, as in Overleaf, and makes them stop working.
+CREATE TABLE share_links (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('viewer', 'editor')),
+    token TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (project_id, role)
+) STRICT;
+",
 ];
 
 fn failure(error: rusqlite::Error) -> io::Error {

@@ -76,10 +76,10 @@ pub fn expired() -> Failure {
     )
 }
 
-fn hash_token(token: &str) -> String {
+pub fn hash_token(token: &str) -> String {
     format!("{:x}", Sha256::digest(token))
 }
-fn new_token() -> Result<String, Failure> {
+pub fn new_token() -> Result<String, Failure> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(error)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
@@ -145,7 +145,7 @@ pub fn verify_password(password: &str, stored: Option<&str>) -> bool {
     matches && stored.is_some()
 }
 
-fn record(db: &Connection, user: Option<i64>, action: &str, now: i64) -> Result<(), Failure> {
+pub fn record(db: &Connection, user: Option<i64>, action: &str, now: i64) -> Result<(), Failure> {
     db.execute(
         "INSERT INTO audit (time, user_id, action) VALUES (?1, ?2, ?3)",
         params![now, user, action],

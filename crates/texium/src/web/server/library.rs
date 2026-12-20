@@ -84,7 +84,7 @@ pub async fn list(
                         .unwrap_or_default();
                     let mut item = json!({
                         "id": project.id, "name": project.name, "recent": project.opened * 1000,
-                        "meta": project.meta, "generation": generation,
+                        "meta": project.meta, "generation": generation, "role": project.role.name(),
                     });
                     projects::summarize(&server.folder(&project.id), &mut item);
                     item
@@ -227,7 +227,11 @@ pub async fn project(
                 store::setting(&db, user.id, Setting::Editor)?
             };
             let preferences = store::join_settings(documents::saved_preferences(&session), own);
-            documents::describe(&session, preferences)
+            let mut answer: Value =
+                serde_json::from_str(&documents::describe(&session, preferences)?)
+                    .map_err(projects::bad)?;
+            answer["role"] = access.role.name().into();
+            Ok(answer.to_string())
         })
         .await
 }
