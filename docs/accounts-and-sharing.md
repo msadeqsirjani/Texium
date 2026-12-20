@@ -1,6 +1,14 @@
 # Plan: accounts and project sharing
 
-Status: milestone 1 (A1–A6) is done. Projects and sharing are next.
+Status: milestones 1 (A1–A6) and 2 (A7, B1, B2, B7) are done. Sharing is next.
+
+Changes made while building milestone 2:
+
+- The admin page is part of the account pages (`web/src/account/admin.tsx`).
+- Requests name their project in the `X-Texium-Project` header, as in `texium serve`.
+  The server checks the person's role on every request, so a change counts at once.
+- Opening a project that one cannot access returns to the project list.
+- A second server cannot use the same data folder. `server.lock` prevents it.
 
 Changes made while building milestone 1:
 

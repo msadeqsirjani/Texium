@@ -337,11 +337,16 @@ The server runs with your local account's permissions. Use trusted documents
 only and keep the listener private. It has no compilation sandbox or remote
 user management.
 
-## Server with accounts (in development)
+## Server with accounts
 
-`texium server` lets several people sign in to one Texium. It has accounts only
-so far. Projects and sharing follow the [plan](docs/accounts-and-sharing.md). Use
-`texium serve` to edit projects until then.
+Texium runs in two ways:
+
+- `texium serve` opens the projects of one folder for one person on this computer.
+- `texium server` is a web app for several people. Each person signs in and has
+  their own projects, which the server stores in its data folder.
+
+Sharing projects between accounts is not available yet. It follows the
+[plan](docs/accounts-and-sharing.md).
 
 ```sh
 texium server start --data /path/to/server-data
@@ -360,6 +365,18 @@ Each prints a link to send to that person. Texium sends no email itself. A link
 works once: 24 hours for setup, 7 days for activation and 1 hour for a reset.
 Sessions end after five days without a visit.
 
+Administrators can also add, suspend and restore users, and make new links, on
+the **Manage users** page (`/admin`). A person who owns projects cannot be deleted.
+Suspend the account instead.
+
+To copy projects that you made with `texium serve`, give the folder and the owner.
+Texium copies the project in that folder and those in its `Texium Projects`
+folder, with their history. The originals stay as they are:
+
+```sh
+texium server import ~/papers --owner ada@example.org --data /path/to/server-data
+```
+
 The server listens on `127.0.0.1:8040`. To reach it from other computers, put a
 proxy with HTTPS in front of it and pass its address:
 
@@ -372,7 +389,8 @@ The proxy must keep the `Host` header and add the visitor's address to
 files on the server and Texium has no sandbox yet. Give accounts only to people
 you trust.
 
-`texium.db` in the data folder holds the accounts. It stores passwords as Argon2id
+`texium.db` in the data folder holds the accounts and the list of projects.
+The project files are in `projects/`. It stores passwords as Argon2id
 hashes, and sessions and links as SHA-256 hashes. Stop the server before you copy
 the folder for a backup.
 
