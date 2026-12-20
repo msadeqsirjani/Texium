@@ -1,4 +1,5 @@
 // Requests and downloads for the project dashboard.
+import {authorization} from "../session";
 import type {Project} from "./model";
 
 function saveBlob(blob:Blob,name:string){
@@ -8,7 +9,7 @@ function saveBlob(blob:Blob,name:string){
 }
 
 export async function request(path:string,method="GET",body?:BodyInit,p?:Project){
-    const headers=new Headers({Authorization:"Bearer "+sessionStorage.getItem("session")});
+    const headers=new Headers(authorization());
     if(p){
         headers.set("X-Texium-Project",p.id);
         headers.set("X-Texium-Tree",String(p.generation));
@@ -30,7 +31,7 @@ export async function compilePdf(p:Project){
     const revision=source.headers.get("etag");
     await source.body?.cancel();
     if(!revision)throw Error("Refresh the dashboard and try again.");
-    const res=await fetch("/api/build",{method:"POST",headers:{Authorization:"Bearer "+sessionStorage.getItem("session"),
+    const res=await fetch("/api/build",{method:"POST",headers:{...authorization(),
         "X-Texium-Project":p.id,"X-Texium-Tree":String(p.generation),"If-Match":revision,"X-Texium-Build":crypto.randomUUID()}});
     if(!res.ok)throw Error("Compilation failed. Open "+p.name+" to check the build report.");
     saveBlob(await res.blob(),p.name+".pdf");

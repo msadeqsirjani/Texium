@@ -9,19 +9,18 @@ import "./styles/review.css";
 import "./styles/outline.css";
 import "./styles/table.css";
 import "./styles/file-view.css";
+import "./styles/account.css";
 import "./ui/tooltips";
 import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
 import {Projects} from "./dashboard/projects";
 import {EditorPage} from "./page/editor-page";
+import {accountPage} from "./session";
 
-const key = location.hash.slice(1);
-if(key){
-    sessionStorage.setItem("session",key);
-    history.replaceState(null,"",location.pathname+location.search);
-}
 const root=createRoot(document.getElementById("app")!);
-if(new URLSearchParams(location.search).has("project")){
+if(accountPage){
+    void import("./account/pages").then(({AccountPages})=>root.render(<AccountPages/>));
+}else if(new URLSearchParams(location.search).has("project")){
     flushSync(()=>root.render(<EditorPage/>));
     import("./controller/editor");
 }else{

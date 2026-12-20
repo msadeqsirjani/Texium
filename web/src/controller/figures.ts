@@ -1,6 +1,7 @@
+import {authorization} from "../session";
 import {figures} from "../editor/media";
 import {getDocument} from "pdfjs-dist";
-import {dialog, key, projectId, request, state} from "./context";
+import {dialog, projectId, request, state} from "./context";
 import {changeFile} from "./documents";
 import {insertFigure} from "./formatting";
 import type {ImageType, ImportResult} from "./image-import";
@@ -50,7 +51,7 @@ export function fromProject(){
             const others:ProjectEntry[]=await (await request("projects")).json();
             for(const other of others){
                 if(other.id===projectId||(other.meta.status??"active")!=="active")continue;
-                const headers={Authorization:"Bearer "+key,"X-Texium-Project":other.id};
+                const headers={...authorization(),"X-Texium-Project":other.id};
                 const res=await fetch("/api/figures",{headers});
                 if(!res.ok)continue;
                 const info:{assets:string[];generation:number}=await res.json();

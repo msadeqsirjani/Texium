@@ -1,4 +1,5 @@
-import {dialog, dirty, key, projectId, request, state} from "./context";
+import {authorization} from "../session";
+import {dialog, dirty, projectId, request, state} from "./context";
 import {$} from "./dom";
 import {flush} from "./autosave";
 import {message, report} from "./notify";
@@ -68,7 +69,7 @@ export function copyProject(){
             if(/[\\/]/.test(name)||name.startsWith("."))throw Error("Enter a project name without a folder path.");
             await saved();
             const archive=await (await request("archive")).blob();
-            const response=await fetch("/api/projects/import/"+encodeURIComponent(name),{method:"POST",headers:{Authorization:"Bearer "+key},body:archive});
+            const response=await fetch("/api/projects/import/"+encodeURIComponent(name),{method:"POST",headers:authorization(),body:archive});
             if(!response.ok)throw Error(await response.text());
             location.assign("/?project="+encodeURIComponent((await response.json()).id));
         }});

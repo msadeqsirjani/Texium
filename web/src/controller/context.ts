@@ -1,4 +1,5 @@
 import {SourceEditor} from "../editor/source";
+import {authorization} from "../session";
 import {commandDialog, type Command} from "../ui/commands";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import type {completion} from "../editor/completion";
@@ -13,10 +14,7 @@ mobile.onchange = event => {
     if (event.matches) desktopClosed = main.classList.contains("closed");
     main.classList.toggle("closed", event.matches || desktopClosed);
 };
-export const key = location.hash.slice(1) || sessionStorage.getItem("session");
-if (key) sessionStorage.setItem("session", key);
 export const projectId = new URLSearchParams(location.search).get("project") || "root";
-history.replaceState(null, "", location.pathname+location.search);
 
 // Rail tabs carry both variants: the open tab shows the filled icon, others the outline.
 for (const node of all("[data-icon]")) {
@@ -62,7 +60,7 @@ export const state = new State();
 export const request: Request = async (route, method = "GET", body, index = 0, buildId, revision) => {
     // Saves hold the project lock for a moment. Let one finish before any other request.
     if (!(method === "PUT" && route.startsWith("source"))) await state.saving;
-    const headers: Record<string, string> = {Authorization: "Bearer " + key, "X-Texium-Project": projectId, "X-Texium-File": String(index)};
+    const headers: Record<string, string> = {...authorization(), "X-Texium-Project": projectId, "X-Texium-File": String(index)};
     if (state.project) headers["X-Texium-Tree"] = String(state.project.generation);
     if (buildId) headers["X-Texium-Build"] = buildId;
     if (method !== "GET" && route !== "preferences" && !route.startsWith("projects/")) headers["If-Match"] = String(revision ?? files.get(index)!.revision);

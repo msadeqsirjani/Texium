@@ -159,7 +159,8 @@
   "ColumnWidth": "width",
   "TextWrap": "format_text_wrap",
   "CellMerge": "cell_merge",
-  "DeleteForever": "delete_forever"
+  "DeleteForever": "delete_forever",
+  "SuccessIcon": "check_circle"
  },
  "sprite": {
   "bold": "format_bold",

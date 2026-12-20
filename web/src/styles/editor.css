@@ -298,5 +298,7 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 .notification-content{flex-grow:1;padding:16px 0}
 .notification-type-warning{background:#fcf1e3;border-color:#fcc483}
 .notification-type-warning .notification-icon{color:#de8014}
+.notification-type-success{background:#eaf6ef;border-color:#b8dbc8}
+.notification-type-success .notification-icon{color:#098842}
 .notification-type-error{background:#f9f1f1;border-color:#f2cccb}
 .notification-type-error .notification-icon{color:#b83a33}

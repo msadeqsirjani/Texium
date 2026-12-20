@@ -3,9 +3,10 @@ import {renderFileView} from "../files/file-view";
 import {clearPicked, renderFiles, type Change} from "../files/files";
 import {flatOutline, nestOutline, outlineHierarchy, type Outline} from "../outline/nest";
 import {renderOutline} from "../outline/outline";
-import {dirty, editor, files, key, projectId, request, state} from "./context";
+import {dirty, editor, files, projectId, request, state} from "./context";
 import {$, all, children, icon, main} from "./dom";
 import {delayedFlush, flush} from "./autosave";
+import {authorization} from "../session";
 import {schedule} from "./build";
 import {button, message, report, result, status} from "./notify";
 import {showPDF} from "./pdf";
@@ -159,7 +160,7 @@ export const changeFile: Change = async (action, item, target, upload) => {
         throw Error("Enter a project path without hidden files or empty segments.");
     }
     const method = {create:"PUT",upload:"PUT",folder:"POST",move:"PATCH",remove:"DELETE"}[action];
-    const headers: Record<string, string> = {Authorization:"Bearer "+key, "X-Texium-Project":projectId, "X-Texium-Tree":String(state.project.generation)};
+    const headers: Record<string, string> = {...authorization(), "X-Texium-Project":projectId, "X-Texium-Tree":String(state.project.generation)};
     const index = state.project.files.indexOf(item);
     const file = files.get(index);
     state.busy = true;

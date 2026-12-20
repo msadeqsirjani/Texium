@@ -1,0 +1,32 @@
+/* Sign-in and account pages */
+:is(.accountPage,.accountSettings,.accountHeader){display:block;height:auto;font-size:16px;line-height:1.5}
+body:has(.accountPage,.accountSettings){min-height:100dvh;overflow:auto;background:var(--surface)}
+.accountPage{max-width:440px;margin:0 auto;padding:64px 16px 32px}
+.accountBrand{display:flex;align-items:center;gap:4px;font-size:28px;font-weight:650;letter-spacing:-1px;color:var(--accent-ink)}
+.accountBrand svg{width:30px;height:30px}
+.accountPage>.accountBrand{justify-content:center;margin-bottom:24px}
+.accountCard,.accountSettings section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:24px;overflow:visible}
+.accountPage h1,.accountSettings h1{font-size:24px;line-height:32px;margin:0 0 16px;font-weight:600}
+.accountSettings h2{font-size:18px;line-height:24px;margin:0 0 16px;font-weight:600}
+:is(.accountCard,.accountSettings) p{margin:0 0 16px}
+.accountForm{float:none;display:grid;gap:16px}
+.accountField{display:grid;gap:4px}
+.accountField label{display:block;margin:0;font-weight:600;font-size:14px}
+.accountField input{width:100%;height:40px;padding:0 12px;font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--subtle);border-radius:4px}
+.accountField input:read-only{background:var(--hover);color:var(--muted)}
+.accountField small{color:var(--muted);font-size:14px}
+.accountForm button[type=submit]{justify-self:start;height:40px;padding:0 20px;border-radius:20px;font-weight:600;background:var(--accent);color:white}
+.accountPage .accountForm button[type=submit]{justify-self:stretch}
+.accountForm button[type=submit]:enabled:hover{background:var(--accent-ink)}
+.accountSecondary{height:36px;padding:0 16px;border:1px solid var(--subtle);border-radius:18px;font-weight:600}
+:is(.accountPage,.accountSettings) .notification{min-width:0;margin:0}
+.accountCard .accountNote{margin:16px 0 0;font-size:14px;color:var(--muted)}
+.accountNote a{display:inline;padding:0;height:auto;color:var(--accent-ink);text-decoration:underline}
+.accountHeader{display:flex;align-items:center;gap:16px;height:56px;padding:0 24px;background:var(--panel)}
+.accountHeader .accountBrand{margin-right:auto;font-size:22px}
+.accountHeader>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.accountSettings{max-width:960px;margin:0 auto;padding:32px 16px}
+.accountSettings>.notification{margin-bottom:16px}
+.accountColumns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin-bottom:16px;align-items:start}
+.accountSettings table{width:100%;border-collapse:collapse;margin-bottom:16px;font-size:14px}
+.accountSettings :is(th,td){padding:8px 8px 8px 0;text-align:left;border-bottom:1px solid var(--line)}

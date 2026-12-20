@@ -1,4 +1,5 @@
 import {useSyncExternalStore} from "react";
+import {authorization} from "../session";
 import {Monitor,Moon,Sun} from "./icons";
 
 const key="texium.theme";
@@ -25,7 +26,7 @@ export function setTheme(value:string){
     localStorage.setItem(key,value);
     saving=saving.then(async()=>{
         const response=await fetch("/api/projects/theme",{method:"PUT",body:value,keepalive:true,
-            headers:{Authorization:"Bearer "+sessionStorage.getItem("session")}});
+            headers:authorization()});
         if(!response.ok)throw Error(await response.text());
     }).catch(error=>console.warn("Theme saved only in this browser",error));
     sync();
