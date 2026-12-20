@@ -1,5 +1,7 @@
 """Check accounts, sessions and request rules of `texium server` over HTTP."""
 import argparse
+import time
+from concurrent.futures import ThreadPoolExecutor
 import json
 import re
 import sqlite3
@@ -309,6 +311,63 @@ def main():
             bo.request("PUT", f"/api/projects/{made}", 200, meta | {"starred": False})
             assert ada.request("GET", "/api/projects", 200)[0]["meta"]["starred"]
 
+            # Comments carry the signed-in author. Only authors reword their messages.
+            ada.request("PUT", f"/api/sharing/members/{them}", 200, {"role": "reviewer"}, **at)
+            ada.request("GET", "/api/comments", 200, **at)
+            empty = ada.etag
+            note = [{"path": "main.tex", "line": 1, "quote": "", "resolved": False,
+                     "messages": [{"author": "Mallory", "text": "Check this", "time": 1}]}]
+            bo.request("PUT", "/api/comments", 200, json.dumps(note), If_Match=empty, **at)
+            stored = bo.request("GET", "/api/comments", 200, **at)
+            assert stored[0]["messages"][0]["author"] == "Ellas" and stored[0]["messages"][0]["authorId"] == them
+            stored[0]["messages"][0]["text"] = "Reworded by Ada"
+            ada.request("PUT", "/api/comments", 403, json.dumps(stored), If_Match=bo.etag, **at)
+            stored[0]["messages"][0]["text"] = "Check this"
+            stored[0]["messages"].append({"author": "Bo", "authorId": them, "text": "Done", "time": 2})
+            ada.request("PUT", "/api/comments", 200, json.dumps(stored), If_Match=bo.etag, **at)
+            replies = ada.request("GET", "/api/comments", 200, **at)[0]["messages"]
+            assert [m["author"] for m in replies] == ["Ellas", "Ada Lovelace"], replies
+            bo.request("PUT", "/api/comments", 403, "[]", If_Match=ada.etag, **at)
+            ada.request("PUT", "/api/comments", 200, "[]", If_Match=ada.etag, **at)
+            ada.request("PUT", f"/api/sharing/members/{them}", 200, {"role": "editor"}, **at)
+
+            # One editor per file. The other waits and sees the newest revision.
+            assert ada.request("POST", "/api/lease", 200, {}, **at)["editor"] is None
+            waiting = bo.request("POST", "/api/lease", 200, {}, **at)
+            assert waiting["editor"] == "Ada Lovelace"
+            text = bo.request("GET", "/api/source", 200, **at)
+            saved = bo.etag
+            assert waiting["revision"] == saved
+            assert "Ada Lovelace is editing" in bo.request("PUT", "/api/source", 423, text + "x", If_Match=saved, **at)
+            ada.request("PUT", "/api/source", 200, text + "\n% Ada", If_Match=saved, **at)
+            saved = ada.etag
+            assert bo.request("POST", "/api/lease", 200, {}, **at)["revision"] == saved
+            ada.request("DELETE", "/api/lease", 204, **at)
+            assert bo.request("POST", "/api/lease", 200, {}, **at)["editor"] is None
+            assert ada.request("POST", "/api/lease", 200, {}, **at)["editor"] == "Ellas"
+            bo.request("PUT", "/api/source", 200, text + "\n% Ada\n% Bo", If_Match=saved, **at)
+            bo.request("DELETE", "/api/lease", 204, **at)
+            # Each version names who saved it.
+            timeline = ada.request("GET", "/api/history/project", 200, **at)
+            newest = next(entry for entry in timeline if entry["file"] == 0)
+            assert [a["name"] for a in newest["authors"]] == ["Ellas"], newest
+            assert any(a["name"] == "Ada Lovelace" for e in timeline for a in e["authors"])
+
+            # Only the person who started a build stops it.
+            text = ada.request("GET", "/api/source", 200, **at)
+            slow = text.replace("\\begin{document}", "\\begin{document}\\newcount\\ticks \\loop\\advance\\ticks by 1 \\ifnum\\ticks<60000000 \\repeat")
+            ada.request("PUT", "/api/source", 200, slow, If_Match=ada.etag, **at)
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                job = worker.submit(ada.request, "POST", "/api/build", 409, "", If_Match=ada.etag, X_Texium_Build="slow", **at)
+                time.sleep(1)
+                bo.request("DELETE", "/api/build/slow", 403, **at)
+                bo.request("DELETE", "/api/build/other", 404, **at)
+                Client(address, origin, "texium").request("DELETE", "/api/build/slow", 401, **at)
+                canceller = Client(address, origin)
+                canceller.session = ada.session
+                canceller.request("DELETE", "/api/build/slow", 202, **at)
+                assert job.result(timeout=10) == "Build cancelled."
+
             # Sharing links. A Viewer by link sees neither comments, history nor members.
             ada.request("PUT", "/api/sharing/links", 200, {"enabled": True}, **at)
             links = ada.request("GET", "/api/sharing", 200, **at)["links"]
@@ -385,6 +444,7 @@ def main():
         print("Verified host, origin and cookie rules, proxy addresses and stored secrets")
         print("Verified private projects, administration and import")
         print("Verified invites, roles on every route, sharing links, ownership transfer and leaving")
+        print("Verified comment authors, edit leases, version authors and stopping only your own build")
 
 
 if __name__ == "__main__":
