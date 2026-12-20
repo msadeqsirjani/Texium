@@ -100,6 +100,11 @@ CREATE TABLE share_links (
     PRIMARY KEY (project_id, role)
 ) STRICT;
 ",
+    "
+ALTER TABLE projects ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+-- NULL uses the server's default limit.
+ALTER TABLE users ADD COLUMN storage_limit INTEGER;
+",
 ];
 
 fn failure(error: rusqlite::Error) -> io::Error {

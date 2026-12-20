@@ -3,7 +3,7 @@ use super::super::Failure;
 use super::{
     accounts::{self, Purpose},
     http::{fields, me, Guest},
-    now, store, Server,
+    now, quota, store, Server,
 };
 use axum::{
     extract::{Path as Route, State},
@@ -19,21 +19,22 @@ pub async fn list(
     Extension(visitor): Guest,
 ) -> Result<String, Failure> {
     let me = me(visitor)?.user.id;
-    let people = server.run(store::people).await?;
-    Ok(Value::from(
-        people
-            .into_iter()
-            .map(|person| {
-                json!({
+    server
+        .run(move |db| {
+            let mut list = Vec::new();
+            for person in store::people(db)? {
+                let usage = quota::usage(db, person.user.id)?;
+                list.push(json!({
                     "id": person.user.id, "email": person.user.email, "name": person.user.name,
                     "admin": person.user.admin, "suspended": person.suspended,
                     "activated": person.activated, "projects": person.projects,
                     "seen": person.last_seen.map(|time| time * 1000), "you": person.user.id == me,
-                })
-            })
-            .collect::<Vec<_>>(),
-    )
-    .to_string())
+                    "storage": {"used": usage.used, "limit": usage.limit, "custom": usage.custom},
+                }));
+            }
+            Ok(Value::from(list).to_string())
+        })
+        .await
 }
 
 /// A link the person uses to choose a password, and how long it works.
@@ -120,6 +121,10 @@ pub async fn change(
             if let Some(admin) = value["admin"].as_bool() {
                 accounts::set_admin(db, id, admin, me, now())?;
             }
+            // A number sets the person's own storage limit. null returns them to the default.
+            if let Some(limit) = value.get("storageLimit") {
+                quota::set_user_limit(db, id, limit.as_i64())?;
+            }
             Ok("{}")
         })
         .await
@@ -132,5 +137,27 @@ pub async fn delete(
 ) -> Result<&'static str, Failure> {
     not_myself(visitor, id)?;
     server.run(move |db| store::delete_person(db, id)).await?;
+    Ok("{}")
+}
+
+/// The limits that apply to everyone without their own.
+pub async fn limits(State(server): State<Arc<Server>>) -> Result<String, Failure> {
+    let storage = server.run(quota::default_limit).await?;
+    Ok(json!({"storage": storage}).to_string())
+}
+
+pub async fn set_limits(
+    State(server): State<Arc<Server>>,
+    body: String,
+) -> Result<&'static str, Failure> {
+    let value: Value = serde_json::from_str(&body)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid request.".to_owned()))?;
+    let storage = value["storage"].as_i64().ok_or((
+        StatusCode::BAD_REQUEST,
+        "Choose a storage limit.".to_owned(),
+    ))?;
+    server
+        .run(move |db| quota::set_default_limit(db, storage))
+        .await?;
     Ok("{}")
 }

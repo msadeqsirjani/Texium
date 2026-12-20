@@ -7,6 +7,7 @@ mod db;
 mod http;
 mod library;
 mod limits;
+mod quota;
 mod sharing;
 mod store;
 
@@ -208,6 +209,7 @@ pub fn run(command: Command) -> io::Result<()> {
             for name in store::import(&data, &db, &user, &path, now()).map_err(failure)? {
                 println!("Imported {name} for {email}");
             }
+            quota::refresh_all(&data, &db).map_err(failure)?;
             Ok(())
         }
     }
@@ -255,6 +257,11 @@ fn router(server: Arc<Server>) -> Router {
             put(admin::change).delete(admin::delete),
         )
         .route("/api/admin/users/{id}/link", post(admin::link))
+        .route(
+            "/api/admin/limits",
+            get(admin::limits).put(admin::set_limits),
+        )
+        .route("/api/account/usage", get(http::usage))
         .route("/api/projects", get(library::list).post(library::bundle))
         .route(
             "/api/projects/settings",
@@ -312,6 +319,8 @@ fn start(
     // Builds change the working directory, so every path must be absolute.
     let data = data.canonicalize()?;
     let sandbox = sandbox.map(|sandbox| sandbox.hide(&data));
+    // Files may have changed while the server was stopped, for example by a restore.
+    quota::refresh_all(&data, &database).map_err(failure)?;
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen).await?;
         let origin = match url {

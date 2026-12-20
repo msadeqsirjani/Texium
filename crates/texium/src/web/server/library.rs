@@ -7,7 +7,7 @@ use super::super::{
 };
 use super::{
     http::{me, Guest},
-    now,
+    now, quota,
     store::{self, Setting},
     Server,
 };
@@ -103,12 +103,25 @@ pub async fn create(
 ) -> Result<String, Failure> {
     let user = me(visitor)?.user;
     store::check_name(&name)?;
+    // Overleaf allows 20 new projects per person in a minute.
+    if !server
+        .limits
+        .take(&format!("create:{}", user.id), 20, 60, now())
+    {
+        return Err((
+            StatusCode::TOO_MANY_REQUESTS,
+            "You have created many projects in a short time. Wait a minute, then try again.".into(),
+        ));
+    }
     server
         .blocking(move |server| {
+            quota::room_for(&server.db(), user.id)?;
             let db = || -> Result<store::DbGuard, Failure> { Ok(Box::new(server.db())) };
             let id = store::create(&server.data, &db, user.id, &name, now(), |dir| {
                 projects::fill(dir, &template, &body)
             })?;
+            let size = quota::measure(&server.folder(&id));
+            quota::record_size(&server.db(), &id, size)?;
             Ok(json!({"id": id}).to_string())
         })
         .await

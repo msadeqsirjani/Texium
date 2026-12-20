@@ -6,7 +6,7 @@ use super::super::{
 };
 use super::{
     accounts::{self, Purpose, User, SESSION_SECONDS},
-    library, now,
+    library, now, quota,
     store::{self, Setting},
     Server,
 };
@@ -50,12 +50,14 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
         | ("DELETE", "/api/session")
         | ("PUT", "/api/account" | "/api/account/password")
         | ("GET" | "DELETE", "/api/account/sessions")
+        | ("GET", "/api/account/usage")
         | ("GET", "/api/invites")
         | ("POST", "/api/invites/{id}" | "/api/invite" | "/api/join") => Gate::SignedIn,
         ("GET", "/admin")
         | ("GET" | "POST", "/api/admin/users")
         | ("PUT" | "DELETE", "/api/admin/users/{id}")
-        | ("POST", "/api/admin/users/{id}/link") => Gate::Admin,
+        | ("POST", "/api/admin/users/{id}/link")
+        | ("GET" | "PUT", "/api/admin/limits") => Gate::Admin,
         // The handler saves only the settings that the role allows.
         ("PUT", "/api/preferences") => Gate::Project(Capability::Read),
         ("GET", "/api/sharing") => Gate::Project(Capability::Review),
@@ -176,6 +178,7 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
         user: visit.user,
         token,
     });
+    let mut changed = None;
     let route = req
         .extensions()
         .get::<MatchedPath>()
@@ -205,9 +208,32 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
         if let (Gate::Project(needed), Some(visitor)) = (gate, &visitor) {
             let id = project_id(&req);
             let user = visitor.user.id;
+            // Overleaf allows 200 compiles per person in 10 minutes.
+            if route == "/api/build"
+                && !server
+                    .limits
+                    .take(&format!("build:{user}"), 200, 600, now())
+            {
+                let refusal = (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "You have compiled too often. Wait a few minutes, then compile again.",
+                );
+                return finish(refusal.into_response(), &path);
+            }
+            let grows = matches!(needed, Capability::Write | Capability::Comment)
+                && matches!(*req.method(), Method::PUT | Method::POST | Method::PATCH);
+            if grows || (needed == Capability::Write && !reads) {
+                changed = Some(id.clone());
+            }
             let opened = server
                 .clone()
-                .blocking(move |server| server.open(&id, user, needed))
+                .blocking(move |server| {
+                    let opened = server.open(&id, user, needed)?;
+                    if grows {
+                        quota::room_in(&server.db(), &id, user)?;
+                    }
+                    Ok(opened)
+                })
                 .await;
             match opened {
                 Ok((session, access)) => {
@@ -227,6 +253,14 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
     let token = visitor.as_ref().map(|visitor| visitor.token.clone());
     req.extensions_mut().insert(visitor);
     let mut res = next.run(req).await;
+    // Measure the project again after it changed, without delaying the answer.
+    if let (Some(id), true) = (changed, res.status().is_success()) {
+        let server = server.clone();
+        tokio::spawn(server.blocking(move |server| {
+            let size = quota::measure(&server.data.join("projects").join(&id));
+            quota::record_size(&server.db(), &id, size)
+        }));
+    }
     if let (true, Some(token)) = (renewed, token) {
         // Signing in or out sets its own cookie.
         if !res.headers().contains_key(header::SET_COOKIE) {
@@ -502,6 +536,16 @@ pub async fn change_password(
             Ok("{}")
         })
         .await
+}
+
+/// How much storage the visitor's projects use.
+pub async fn usage(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+) -> Result<String, Failure> {
+    let user = me(visitor)?.user.id;
+    let usage = server.run(move |db| quota::usage(db, user)).await?;
+    Ok(json!({"used": usage.used, "limit": usage.limit}).to_string())
 }
 
 pub async fn sessions(
