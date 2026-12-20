@@ -129,6 +129,68 @@ try {
     await bo.emulateMedia({colorScheme:"dark"});await shot(bo,"narrow-dark");
     await bo.goto(reset);await bo.reload();await problem(bo,"This link has expired or was already used");
     console.log("Password reset and narrow layout passed");
+
+    // Sharing: Ada invites Bo as Viewer, makes him Editor, then removes him.
+    await bo.setViewportSize({width:1100,height:860});await bo.emulateMedia({colorScheme:"light"});
+    const choose=async(page:Page,label:string,option:string)=>{
+        await page.getByRole("combobox",{name:label}).click();await page.getByRole("option",{name:option,exact:true}).click();};
+    const share=async()=>{await ada.click("[data-action=share]");await ada.locator("#shareProject .projectMember").first().waitFor();};
+    await ada.goto(origin+"/"+project);await ada.locator(".cm-content",{hasText:"Research notes"}).waitFor();
+    await share();
+    await ada.locator("#shareProject .projectMember",{hasText:"ada@example.org"}).getByText("Owner").waitFor();
+    await ada.getByText("Link sharing is off").waitFor();
+    await ada.fill("#shareEmails","bo@example.org");await choose(ada,"Role of invited people","Viewer");
+    await ada.getByRole("button",{name:"Invite",exact:true}).click();
+    await ada.getByText("Invite sent.").waitFor();
+    const invite=await ada.getByLabel("Invite link for bo@example.org").inputValue();
+    assert.match(invite,/\/invite#\w{64}$/);
+    await ada.locator(".projectInvite",{hasText:"bo@example.org"}).getByText("Viewer").waitFor();
+    await shot(ada,"share");
+    await bo.goto(invite);await heading(bo,"Join Project");
+    await bo.getByText("Ada Lovelace would like you to join Thesis").waitFor();
+    await bo.getByRole("button",{name:"Join Project"}).click();
+    await bo.waitForURL(origin+"/"+project);
+    // A Viewer reads the project but cannot change it.
+    await bo.locator(".cm-content",{hasText:"Kept on the server."}).waitFor();
+    assert.equal(await bo.locator(".cm-content").getAttribute("contenteditable"),"false");
+    await bo.locator(".reviewModeToggle:disabled",{hasText:"Viewing"}).waitFor();
+    assert.equal(await bo.locator("#editor .tools .toolGroup:visible").count(),0);
+    assert.equal(await bo.locator("#addSlot button").count(),0);
+    await bo.click("[data-action=share]");await bo.getByText("To add more collaborators or turn on link sharing, please ask the project owner").waitFor();
+    assert.equal(await bo.locator("#shareProject [role=combobox]").count(),0);
+    await bo.keyboard.press("Escape");
+    await ada.keyboard.press("Escape");await share();
+    await ada.locator(".projectMember",{hasText:"bo@example.org"}).waitFor();
+    await choose(ada,"Role of bo@example.org","Editor");await ada.getByText("Access updated.").waitFor();
+    await bo.reload();await bo.locator(".cm-content[contenteditable=true]").waitFor();
+    await bo.locator(".reviewModeToggle:enabled").waitFor();
+    // Link sharing shows a link for each role.
+    await ada.getByRole("button",{name:"Turn on link sharing"}).click();await ada.getByText("Link sharing is on").waitFor();
+    assert.match(await ada.locator(".accessToken code").first().textContent()??"",/\/join#\w{64}$/);
+    await ada.getByRole("button",{name:"Turn off link sharing"}).click();await ada.getByText("Link sharing is off").waitFor();
+    await choose(ada,"Role of bo@example.org","Remove access");
+    await ada.locator(".confirmChange").getByRole("button",{name:"Confirm"}).click();await ada.getByText("Access removed.").waitFor();
+    assert.equal(await ada.locator(".projectMember",{hasText:"bo@example.org"}).count(),0);
+    await bo.reload();await at(bo,"/");await dashboard(bo);
+    console.log("Invite, Viewer and Editor roles, link sharing and removal passed");
+
+    // An invite waits on the project list. Leaving works from the trash.
+    await ada.fill("#shareEmails","bo@example.org");await ada.getByRole("button",{name:"Invite",exact:true}).click();await ada.getByText("Invite sent.").waitFor();
+    await bo.reload();await bo.getByText("Ada Lovelace would like you to join Thesis").waitFor();
+    await bo.getByRole("button",{name:"Join Project"}).click();await bo.getByText("You’ve joined Thesis").waitFor();
+    await bo.locator(".projectTitle a",{hasText:"Thesis"}).waitFor();
+    await bo.click('.views button:text-is("Shared with you")');
+    const row=bo.locator("tbody tr",{hasText:"Thesis"});
+    await row.locator("[title='Move to trash']").click();await bo.locator("#confirmMove .danger").click();
+    await bo.locator("#confirmMove").waitFor({state:"hidden"});
+    await bo.click('.views button:text-is("Trash")');
+    await bo.locator("tbody tr",{hasText:"Thesis"}).locator("[title=Leave]").click();
+    await bo.getByText("You are about to leave the following projects:").waitFor();
+    await bo.locator("#confirmMove .danger").click();await bo.locator("#confirmMove").waitFor({state:"hidden"});
+    assert.equal(await bo.locator("tbody tr",{hasText:"Thesis"}).count(),0);
+    await ada.keyboard.press("Escape");await share();
+    assert.equal(await ada.locator(".projectMember",{hasText:"bo@example.org"}).count(),0);
+    console.log("Invite notice, joining from the project list and leaving passed");
     assert.deepEqual(errors,[]);
 } finally {
     await browser?.close();
