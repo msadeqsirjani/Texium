@@ -421,6 +421,32 @@ def main():
             assert poll(bo, version + 9)["files"] == {"main.tex": {"gone": True}}
             bo.request("POST", "/api/live/poll", 400, {"files": {"main.tex": {}}}, **at)
             bo.request("GET", "/api/live/document?path=missing.tex", 404, **at)
+            # People see each other's cursors, which move along with edits.
+            who = lambda client, tab, seen=None: client.request(
+                "POST", "/api/live/poll", 200, {"since": missed["next"], "wait": False, "presence": seen}, X_Texium_Client=tab, **at)
+            place = lambda client, tab, position, status=204: client.request(
+                "POST", "/api/live/cursor", status,
+                {"path": "main.tex", "epoch": epoch, "version": version + 2, "position": position}, X_Texium_Client=tab, **at)
+            place(ada, "adatab", 5)
+            here = who(bo, "botab")
+            assert here["people"] == [{"client": "adatab", "id": me, "name": "Ada Lovelace", "path": "main.tex",
+                                       "position": 5, "version": version + 2}], here
+            assert "people" not in who(bo, "botab", here["presence"])
+            bo.request("POST", "/api/live/push", 200, {"path": "main.tex", "epoch": epoch, "version": version + 2, "cursor": 3,
+                       "updates": [{"clientID": "bo", "changes": [[0, "%😀"], units(text)]}]}, X_Texium_Client="botab", **at)
+            cursors = {p["name"]: (p["position"], p["version"]) for p in who(bo, "botab")["people"]}
+            assert cursors == {"Ada Lovelace": (8, version + 3), "Ellas": (3, version + 3)}, cursors
+            push(bo, version + 3, [[3], units(text)])
+            # The version in the request is old by now, so the server brings the position up to date.
+            place(ada, "adatab", 10 ** 9)
+            assert {p["name"]: p["position"] for p in who(bo, "botab")["people"]} == {"Ada Lovelace": units(text), "Ellas": 0}
+            bo.request("POST", "/api/live/cursor", 400, {"path": "main.tex"}, X_Texium_Client="botab", **at)
+            # Nobody can move or end the stay of another person's tab.
+            bo.request("POST", "/api/live/leave", 204, X_Texium_Client="adatab", **at)
+            assert len(who(bo, "botab")["people"]) == 2
+            ada.request("POST", "/api/live/leave", 204, X_Texium_Client="adatab", **at)
+            assert [p["name"] for p in who(bo, "botab")["people"]] == ["Ellas"]
+            version += 2
             # The text reaches the disk two seconds after the first edit, with both authors.
             deadline = time.monotonic() + 6
             while not (data / "projects" / made / "main.tex").read_text().endswith("% Ada\n% Bo"):
@@ -488,6 +514,9 @@ def main():
             assert dee.request("POST", "/api/join", 200, {"token": view, "accept": True}) == {"id": made}
             assert dee.request("GET", "/api/project", 200, **at)["role"] == "restricted"
             check(dee, "restricted")
+            # Nor do they see who else is here.
+            assert "people" not in dee.request("POST", "/api/live/poll", 200, {"presence": None}, X_Texium_Client="deetab", **at)
+            assert bo.request("POST", "/api/live/poll", 200, {"presence": None}, X_Texium_Client="botab", **at)["people"]
             assert ada.request("GET", "/api/sharing", 200, **at)["members"][0]["email"] == "bo@example.org"
             dee.request("POST", "/api/join", 404, {"token": "f" * 64})
             ada.request("PUT", "/api/sharing/links", 200, {"enabled": False}, **at)
@@ -701,7 +730,7 @@ def main():
         print("Verified host, origin and cookie rules, proxy addresses and stored secrets")
         print("Verified private projects, administration and import")
         print("Verified invites, roles on every route, sharing links, ownership transfer and leaving")
-        print("Verified comment authors, live editing, version authors and stopping only your own build")
+        print("Verified comment authors, live editing, cursors, version authors and stopping only your own build")
         if sandboxed:
             print("Verified that builds read neither other projects nor the server's home")
         print("Verified storage limits and project creation rates")
