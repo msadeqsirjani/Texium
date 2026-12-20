@@ -47,3 +47,10 @@ body:has(.accountPage,.accountSettings){min-height:100dvh;overflow:auto;backgrou
 .copyLinkRow button{height:36px;padding:0 14px;border:1px solid var(--subtle);border-radius:18px;font-weight:600}
 .accountBadge{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;background:var(--hover);color:var(--muted)}
 .accountBadge.warn{background:#fcf1e3;color:#8f5514}
+.accountStorage{margin-bottom:16px}
+.accountStorage progress{width:100%;height:10px;accent-color:var(--accent);margin-bottom:8px}
+.storageEditor{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:4px 0}
+.storageEditor label{display:grid;gap:4px;font-size:14px;font-weight:600}
+.storageEditor input{width:140px;height:32px;padding:0 8px;border:1px solid var(--subtle);border-radius:4px;background:var(--panel);color:var(--ink)}
+.storageEditor button{height:32px;padding:0 12px;border:1px solid var(--subtle);border-radius:16px;font-weight:600}
+.storageEditor button[type=submit]{background:var(--accent);border-color:var(--accent);color:white}

@@ -1,5 +1,6 @@
 import {useTheme} from "../ui/theme";
 import {Notification} from "../ui/notification";
+import {formatBytes} from "../ui/bytes";
 import {ConfirmMove,HelpDialog} from "./dialogs";
 import {Empty} from "./empty";
 import {Header} from "./header";
@@ -12,13 +13,18 @@ import {useLibrary} from "./use-library";
 export function Projects(){
     const library=useLibrary();
     const {theme,dark}=useTheme();
-    const {body,busy,confirmation,error,form,info,invites,joinInvite,loaded,progress,rows,saveForm,setForm,tags,visible}=library;
+    const {body,busy,confirmation,error,form,info,invites,joinInvite,loaded,progress,rows,saveForm,setForm,storage,tags,visible}=library;
+    const used=storage?storage.used/storage.limit:0;
     return <div id="projects" data-dark={dark}>
         <Header library={library} dark={dark}/>
         <div className="libraryLayout">
             <Sidebar library={library} theme={theme}/>
             <div className="libraryBody" ref={body}>
                 <Toolbar library={library}/>
+                {used>=0.9&&<div className="libraryNotices"><Notification type={used>=1?"error":"warning"} content={<span className="noticeLine">
+                    <span>{used>=1?"Your storage is full. You cannot add to your projects until you delete files or projects.":
+                        "You have used "+Math.round(used*100)+"% of your storage ("+formatBytes(storage!.used)+" of "+formatBytes(storage!.limit)+")."}</span>
+                    <a href="/account">Account settings</a></span>}/></div>}
                 {invites.length>0&&<div className="libraryNotices">{invites.map(invite=>invite.joined
                     // Wording follows Overleaf's project invite notification.
                     ?<Notification key={invite.id} type="success" content={<span className="noticeLine">

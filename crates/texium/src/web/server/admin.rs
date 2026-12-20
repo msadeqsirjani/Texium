@@ -109,9 +109,14 @@ pub async fn change(
     Route(id): Route<i64>,
     body: String,
 ) -> Result<&'static str, Failure> {
-    let me = not_myself(visitor, id)?;
     let value: Value = serde_json::from_str(&body)
         .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid request.".to_owned()))?;
+    // Administrators may change their own storage, but not lock themselves out.
+    let me = if value.get("suspended").is_some() || value.get("admin").is_some() {
+        not_myself(visitor, id)?
+    } else {
+        me(visitor)?.user.id
+    };
     server
         .run(move |db| {
             find(db, id)?;

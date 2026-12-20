@@ -19,6 +19,7 @@ export function useLibrary(){
     const [error,setError]=useState("");
     const [confirmation,confirm]=useState<{group:Project[];status:"archived"|"trash"|"leave"}>();
     const [invites,setInvites]=useState<PendingInvite[]>([]);
+    const [storage,setStorage]=useState<{used:number;limit:number}>();
     const [busy,setBusy]=useState(false);
     const [info,showInfo]=useState("");
     const [expanded,expand]=useState(true);
@@ -33,7 +34,10 @@ export function useLibrary(){
         ]);
         setItems(list.map(p=>({...p,meta:Object.assign({status:"active",starred:false,tags:[]},p.meta)})));
         setSettings({tags:prefs.tags??[],name:prefs.name??"",admin:prefs.admin});
-        if(serverMode)setInvites(await request("invites").then(r=>r.json()));
+        if(serverMode){
+            setInvites(await request("invites").then(r=>r.json()));
+            setStorage(await request("account/usage").then(r=>r.json()));
+        }
     }
     // Accept an invite from its notice. The notice then offers to open the project.
     const joinInvite=(invite:PendingInvite)=>run(async()=>{
@@ -163,7 +167,7 @@ export function useLibrary(){
     return {
         loaded:!!items,projects,active,tags,settings,visible,rows,targets,selected,title,
         view,query,sort,asc,busy,error,progress,compact,expanded,expand,body,
-        invites,joinInvite,form,setForm,info,showInfo,confirmation,newOptions,account,newTag,editTag,showHelp,
+        invites,joinInvite,storage,form,setForm,info,showInfo,confirmation,newOptions,account,newTag,editTag,showHelp,
         navigate,search,clearQuery:()=>setQuery(""),sortBy,chooseRow,chooseAll,clearSelection,
         download,pdf,move,confirmMove,cancelMove,toggleStar,removeTag,applyTags,saveForm
     };

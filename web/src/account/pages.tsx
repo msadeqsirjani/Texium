@@ -2,6 +2,7 @@
 // Layout and wording follow Overleaf's login, launchpad and settings pages.
 import {useEffect,useState} from "react";
 import {Notification} from "../ui/notification";
+import {formatBytes} from "../ui/bytes";
 import {request,type Link,type User,type Visit} from "./api";
 import {Field,Form} from "./form";
 import {Admin} from "./admin";
@@ -96,6 +97,19 @@ function Sessions(){
     </section>;
 }
 
+// How much of their storage a person's projects use.
+function Storage(){
+    const [usage,setUsage]=useState<{used:number;limit:number}>();
+    useEffect(()=>{void request<{used:number;limit:number}>("account/usage").then(setUsage);},[]);
+    if(!usage)return null;
+    const share=Math.min(100,Math.round(usage.used/usage.limit*100));
+    return <section className="accountStorage"><h2>Storage</h2>
+        <p>Your projects use {formatBytes(usage.used)} of {formatBytes(usage.limit)}. Projects that others share with you count for their owners.</p>
+        <progress max={100} value={share} aria-label="Storage used">{share}%</progress>
+        {share>=100&&<Notification type="warning" content="Your storage is full. Delete files or projects to edit your projects again, or ask an administrator for more space."/>}
+    </section>;
+}
+
 function Account(){
     const [user,setUser]=useState<User|null>();
     const [error,setError]=useState("");
@@ -120,6 +134,7 @@ function Account(){
                         <NewPassword/>
                     </Form></section>
             </div>
+            <Storage/>
             <Sessions/>
         </main>
     </>;

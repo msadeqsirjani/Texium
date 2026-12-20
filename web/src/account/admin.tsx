@@ -1,12 +1,13 @@
 // Manage the people of a server: add, send links, suspend, promote and delete.
-import {useEffect,useState} from "react";
+import {Fragment,useEffect,useState} from "react";
 import {Notification} from "../ui/notification";
 import {request,type User} from "./api";
 import {Field,Form} from "./form";
 import {AccountHeader} from "./header";
 import {CopyLink} from "../ui/copy-link";
+import {DefaultLimits,StorageCell,StorageEditor,type Storage} from "./limits";
 
-type Person={id:number;email:string;name:string;admin:boolean;suspended:boolean;activated:boolean;projects:number;seen:number|null;you:boolean};
+type Person={id:number;email:string;name:string;admin:boolean;suspended:boolean;activated:boolean;projects:number;seen:number|null;you:boolean;storage:Storage};
 type Link={link:string;time:string;email:string};
 
 export function Admin(){
@@ -14,6 +15,7 @@ export function Admin(){
     const [people,setPeople]=useState<Person[]>();
     const [link,setLink]=useState<Link>();
     const [error,setError]=useState("");
+    const [editing,setEditing]=useState<number>();
     const load=()=>request<Person[]>("admin/users").then(setPeople,(e:Error)=>setError(e.message));
     useEffect(()=>{
         document.title="Manage users · Texium";
@@ -50,22 +52,29 @@ export function Admin(){
                 </Form>
                 {link&&<CopyLink link={link.link} label={"Link for "+link.email}><p>Send this link to {link.email}. It works once, for {link.time}.</p></CopyLink>}
             </section>
+            <DefaultLimits changed={()=>void load()}/>
             <section className="accountUsers"><h2>Users</h2>
-                {people&&<table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Projects</th><th>Last login</th><th><span className="srOnly">Actions</span></th></tr></thead>
-                    <tbody>{people.map(person=><tr key={person.id} data-email={person.email}>
+                {people&&<table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Projects</th><th>Storage</th><th>Last login</th><th><span className="srOnly">Actions</span></th></tr></thead>
+                    <tbody>{people.map(person=><Fragment key={person.id}><tr data-email={person.email}>
                         <td>{person.name}{person.you&&" (you)"}</td><td>{person.email}</td>
                         <td>{person.suspended?<span className="accountBadge warn">Suspended</span>:!person.activated?<span className="accountBadge warn">Not activated</span>:"Active"}
                             {person.admin&&<> <span className="accountBadge">Admin</span></>}</td>
-                        <td>{person.projects}</td><td>{time(person.seen)}</td>
-                        <td>{!person.you&&<div className="accountActions">
+                        <td>{person.projects}</td><td><StorageCell storage={person.storage}/></td><td>{time(person.seen)}</td>
+                        <td><div className="accountActions">
+                            <button onClick={()=>setEditing(editing===person.id?undefined:person.id)}>Storage limit</button>
+                            {!person.you&&<>
                             <button onClick={()=>sendLink(person)}>{person.activated?"Reset link":"Activation link"}</button>
                             <button onClick={()=>act(()=>request("admin/users/"+person.id,"PUT",{suspended:!person.suspended}))}>{person.suspended?"Restore":"Suspend"}</button>
                             <button onClick={()=>act(()=>request("admin/users/"+person.id,"PUT",{admin:!person.admin}))}>{person.admin?"Remove admin":"Make admin"}</button>
                             {!person.projects&&<button className="danger" onClick={()=>{
                                 if(confirm("Delete the account of "+person.email+"? This cannot be undone."))void act(()=>request("admin/users/"+person.id,"DELETE"));
                             }}>Delete</button>}
-                        </div>}</td>
-                    </tr>)}</tbody></table>}
+                        </>}</div></td>
+                    </tr>
+                    {editing===person.id&&<tr className="storageRow"><td colSpan={7}><StorageEditor person={person.email} storage={person.storage}
+                        close={()=>setEditing(undefined)}
+                        save={storageLimit=>act(()=>request("admin/users/"+person.id,"PUT",{storageLimit}))}/></td></tr>}
+                    </Fragment>)}</tbody></table>}
             </section>
         </main>
     </>;
