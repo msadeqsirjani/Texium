@@ -1,4 +1,5 @@
 import {getDocument} from "pdfjs-dist";
+import {delayedFlush, flush} from "./autosave";
 import {dialog, dirty, editor, files, request, state} from "./context";
 import {$} from "./dom";
 import type {BuildIssue, SourceBuffer} from "../editor/source";
@@ -40,7 +41,7 @@ export async function clearCache() {
 }
 export async function recompileFresh() {
     await clearCache();
-    await run(true);
+    await compile();
 }
 type OutputFile = {engine: string; name: string; size: number};
 export async function outputFiles() {
@@ -66,7 +67,7 @@ export async function outputFiles() {
 
 export function schedule() {
     clearTimeout(state.liveTimer);
-    if (state.live && !state.busy) state.liveTimer = window.setTimeout(() => run(true), state.delay);
+    if (state.live && !state.busy) state.liveTimer = window.setTimeout(() => compile(), state.delay);
 }
 export function settingsChanged(settings: Settings, id: string) {
     state.live = settings.automatic;
@@ -114,61 +115,50 @@ export async function stopBuild() {
         report(error);
     }
 }
-export async function run(build: boolean) {
+export async function compile() {
     if (state.busy || !files.has(0)) return;
     clearTimeout(state.liveTimer);
     const started = performance.now();
     const snapshotNumber = state.editNumber;
     let submitted = false;
-    if (build) {
-        result("Compiling…", "pending");
-        $("viewer").classList.add("building");
-        $("duration").textContent = "";
-    }
+    result("Compiling…", "pending");
+    $("viewer").classList.add("building");
+    $("duration").textContent = "";
     state.busy = true;
     status();
     try {
-        for (const [index, file] of files) {
-            if (file.doc.isClean(file.generation)) continue;
-            const snapshot = file.doc.text;
-            const res = await request("source", "PUT", file.doc.getValue(), index);
-            file.revision = res.headers.get("etag");
-            file.generation = snapshot;
-        }
-        message("Saved");
-        if (build) {
-            submitted = true;
-            state.running = {id: crypto.randomUUID(), stopping:false};
-            status();
-            const response = await request("build", "POST", $("engine").value, 0, state.running.id);
-            state.running = null;
-            status();
-            const [blob, data] = await Promise.all([response.blob(), buildData(response)]);
-            const next = await getDocument({data: await blob.arrayBuffer(), isEvalSupported:false}).promise;
-            if (state.preview) URL.revokeObjectURL(state.preview);
-            state.preview = URL.createObjectURL(blob);
-            $("download").href = state.preview;
-            $("download").hidden = false;
-            const expired = state.previous;
-            state.previous = state.pdf;
-            state.comparing = false;
-            state.reviewId++;
-            $("review").hidden = true;
-            state.pdf = next;
-            state.syncId = response.headers.get("x-texium-report");
-            state.syncEdit = snapshotNumber;
-            $("pages").textContent = "/ " + state.pdf.numPages;
-            await render();
-            expired?.destroy();
-            $("duration").textContent = ((performance.now()-started)/1000).toFixed(1) + " s";
-            const partial = response.headers.get("x-texium-partial");
-            if (partial) result("PDF has errors", "error");
-            else if (snapshotNumber === state.editNumber) result("PDF up to date", "ok");
-            else result("Preview needs a build", "pending");
-            state.panels.record(data, state.pdf.numPages, blob.size);
-            annotate(data?.log);
-            message(partial ? "LaTeX reported errors. The PDF may be incomplete." : "Compilation succeeded.", !!partial);
-        }
+        await flush();
+        submitted = true;
+        state.running = {id: crypto.randomUUID(), stopping:false};
+        status();
+        const response = await request("build", "POST", $("engine").value, 0, state.running.id);
+        state.running = null;
+        status();
+        const [blob, data] = await Promise.all([response.blob(), buildData(response)]);
+        const next = await getDocument({data: await blob.arrayBuffer(), isEvalSupported:false}).promise;
+        if (state.preview) URL.revokeObjectURL(state.preview);
+        state.preview = URL.createObjectURL(blob);
+        $("download").href = state.preview;
+        $("download").hidden = false;
+        const expired = state.previous;
+        state.previous = state.pdf;
+        state.comparing = false;
+        state.reviewId++;
+        $("review").hidden = true;
+        state.pdf = next;
+        state.syncId = response.headers.get("x-texium-report");
+        state.syncEdit = snapshotNumber;
+        $("pages").textContent = "/ " + state.pdf.numPages;
+        await render();
+        expired?.destroy();
+        $("duration").textContent = ((performance.now()-started)/1000).toFixed(1) + " s";
+        const partial = response.headers.get("x-texium-partial");
+        if (partial) result("PDF has errors", "error");
+        else if (snapshotNumber === state.editNumber) result("PDF up to date", "ok");
+        else result("Preview needs a build", "pending");
+        state.panels.record(data, state.pdf.numPages, blob.size);
+        annotate(data?.log);
+        message(partial ? "LaTeX reported errors. The PDF may be incomplete." : "Compilation succeeded.", !!partial);
     } catch (error) {
         if (responseOf(error)?.headers.get("x-texium-cancelled")) {
             result("Build cancelled", "pending");
@@ -189,6 +179,7 @@ export async function run(build: boolean) {
         state.running = null;
         state.busy = false;
         status();
-        if (!stopped && (snapshotNumber !== state.editNumber || (!build && $("result").dataset.kind === "pending"))) schedule();
+        delayedFlush();
+        if (!stopped && snapshotNumber !== state.editNumber) schedule();
     }
 }

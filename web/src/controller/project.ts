@@ -1,15 +1,15 @@
 import {dialog, dirty, key, projectId, request, state} from "./context";
 import {$} from "./dom";
-import {run} from "./build";
+import {flush} from "./autosave";
 import {message, report} from "./notify";
 import type {ProjectEntry} from "./types";
 
 function requireSaved() {
     if (state.busy) throw Error("Wait for the current operation to finish.");
-    if (dirty()) throw Error("Save your open files first.");
+    if (dirty()) throw Error("Wait for your edits to save.");
 }
 export function projects() {
-    try {requireSaved();location.assign("/");} catch(error){report(error);}
+    saved().then(()=>location.assign("/")).catch(report);
 }
 export async function exportProject() {
     requireSaved();
@@ -21,7 +21,7 @@ export async function exportProject() {
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 export async function saved(){
-    if(dirty()&&!state.busy)await run(false);
+    if(!state.busy)await flush();
     requireSaved();
 }
 function download(blob:Blob,name:string){

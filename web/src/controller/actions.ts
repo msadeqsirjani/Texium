@@ -4,7 +4,7 @@ import {review} from "../review/review";
 import {showHistory} from "../history/history";
 import {editor, files, request, state} from "./context";
 import {$, main} from "./dom";
-import {recompileFresh, run, stopBuild} from "./build";
+import {compile, recompileFresh, stopBuild} from "./build";
 import {goTo} from "./documents";
 import {fromComputer, fromProject, fromUrl} from "./figures";
 import {formatList, insertBlock, insertKey, insertLink, insertSymbol, wrap} from "./formatting";
@@ -35,7 +35,7 @@ export const actions = {
     layout: () => main.classList.toggle("solo"),
     search: () => state.finder.show(false),
     projectSearch: () => { review.setOpen(false); state.finder.show(true); },
-    save: () => run(false), compile: () => run(true),
+    compile,
     undo: () => editor.undo(), redo: () => editor.redo(),
     bold: () => wrap("textbf"), italic: () => wrap("textit"),underline:()=>wrap("underline"),
     bullets:()=>formatList("itemize"),numbered:()=>formatList("enumerate"),
@@ -56,7 +56,7 @@ export const actions = {
     history: () => {
         const open = document.querySelector<HTMLDialogElement>("#history");
         if (open) open.close();
-        else if (files.has(state.active)) showHistory(historyData());
+        else if (files.has(state.active)) saved().catch(report).then(() => showHistory(historyData()));
     },
     comments:()=>review.toggle(),
     share: (): void => dialogs.current!.export({source:actions.export,archive:async()=>{await saved();await exportProject();},

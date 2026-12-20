@@ -160,11 +160,11 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                     <>Viewing <time>{version.time ? longDate(version.time) + " · " + clock(version.time) : "Oldest kept version"}</time></> :
                     <>Viewing <time>Current version</time></>}</div>
                 <div className="historyFileInfo">{highlighted && <>{highlighted.count} change{highlighted.count === 1 ? "" : "s"} in <strong>{pathName(file).split("/").pop()}</strong></>}</div>
-                <button id="restore" disabled={restoreDisabled} title={dirty?"Save your edits before restoring a version.":matches?"This version matches the editor.":undefined}
+                <button id="restore" disabled={restoreDisabled} title={dirty?"Wait for your edits to save before restoring a version.":matches?"This version matches the editor.":undefined}
                     onClick={restore}>Restore this version</button>
             </div>
             {error && <p role="alert" className="versionNote">{error}</p>}
-            {dirty && <p className="versionNote">Save your edits before restoring a version.</p>}
+            {dirty && <p className="versionNote">Wait for your edits to save before restoring a version.</p>}
             {matches && version && version.key !== list[0]?.key && <p className="versionNote">This version matches the editor.</p>}
             {highlighted ? <Document key={(version?.key ?? "") + ":" + file} {...highlighted}/> : !error && <p className="versionNote">Loading version…</p>}
         </section>

@@ -8,7 +8,11 @@ export type Project = {
     preferences: Record<string, string | boolean> | null;
 };
 export type Tree = Pick<Project, "files" | "folders" | "assets" | "generation">;
-export type OpenFile = {doc: SourceBuffer; revision: string | null; generation: Text; closed?: boolean};
+export type OpenFile = {doc: SourceBuffer; revision: string | null; generation: Text; closed?: boolean;
+    /** When the oldest unsaved edit was made. */
+    unsavedSince?: number;
+    /** The server refused this file, so automatic saving waits for the user. */
+    blocked?: boolean};
 export type Files = Map<number, OpenFile>;
 export type BuildData = {log: string; engine: string; ms: number; truncated: boolean};
 export type ProjectEntry = {

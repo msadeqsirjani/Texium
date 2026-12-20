@@ -1,7 +1,7 @@
 import type {Overview} from "../ui/panels";
 
 const shortcuts=[
-    ["Save all files","S"],["Compile","Enter"],["Jump to symbol or file","K"],
+    ["Compile","Enter"],["Compile (alternative)","S"],["Jump to symbol or file","K"],
     ["Show current line in PDF","Alt J"],["Show suggestions","Space"],
     ["Find in current file","F"],["Search project","Shift F"],["Bold","B"],["Italic","I"],
     ["Undo","Z"],["Redo","Shift Z"],["Command palette","Shift P"],["Go to line","Shift L"],["Focus mode","Shift M"],

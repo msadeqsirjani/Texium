@@ -35,10 +35,9 @@ export function button(parent: Element, text: string, action: () => void) {
 export function status() {
     for (const node of document.querySelectorAll<HTMLButtonElement>("button[data-index]")) {
         const file = files.get(Number(node.dataset.index));
-        node.dataset.dirty = String(!!file && !file.doc.isClean(file.generation));
+        node.dataset.dirty = String(!!file?.blocked);
     }
     $("state").textContent = dirty() ? "Unsaved changes" : "Saved";
-    $("state").classList.toggle("srOnly", !dirty());
     $("compile").disabled = state.running ? state.running.stopping : state.busy || !files.has(0);
     $("compile").textContent = state.running ? (state.running.stopping ? "Stopping…" : "Stop") : state.busy ? "Working…" : "Recompile";
 }

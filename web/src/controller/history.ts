@@ -1,3 +1,4 @@
+import {flush} from "./autosave";
 import {editor, files, request, state} from "./context";
 import type {HistoryData} from "../history/history";
 import {openFile} from "./documents";
@@ -17,10 +18,11 @@ export function historyData(): HistoryData {
         restore:async (index,text)=>{
             if (state.busy) throw Error("Wait for the current operation to finish.");
             if (index !== state.active && !await openFile(index)) throw Error("Unable to open this file.");
-            const file = files.get(index)!;
-            if (!file.doc.isClean(file.generation)) throw Error("Save your edits before restoring a version.");
+            await flush();
             editor.replaceRange(text,{line:0,ch:0},{line:editor.lastLine(),ch:Infinity});
             editor.setCursor(0,0);
+            // A restored version always starts its own history entry.
+            await flush(false);
         }
     };
 }

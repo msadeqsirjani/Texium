@@ -293,3 +293,12 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 :is(main:not(.closed):not(.reviewing):not(.searching) .rail button:first-child,.searching .rail button:nth-child(2),main.reviewing .rail [data-action=comments]) .lineIcon{display:none}
 .editorMenu .menuCheck{margin-left:auto;width:18px;height:18px;order:9}
 .editorMenu button:has(.menuCheck)>span{flex:1;text-align:left}
+/* Notifications, adapted from Overleaf. Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+#globalAlerts{position:absolute;top:42px;left:0;right:0;height:0;z-index:20;display:flex;flex-direction:column;align-items:center;gap:4px}
+.notification{display:flex;flex:none;min-width:min(400px,94vw);padding:0 16px;border-radius:4px;text-align:left;color:#1b222c;background:#e7f0fb;border:1px solid #c3d0e3}
+.notification-icon{padding:18px 16px 0 0}
+.notification-content{flex-grow:1;padding:16px 0}
+.notification-type-warning{background:#fcf1e3;border-color:#fcc483}
+.notification-type-warning .notification-icon{color:#de8014}
+.notification-type-error{background:#f9f1f1;border-color:#f2cccb}
+.notification-type-error .notification-icon{color:#b83a33}

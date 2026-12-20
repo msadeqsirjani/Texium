@@ -43,8 +43,8 @@ export function SourcePane(){
         <div id="toolOverflow" role="toolbar" aria-label="More editor tools" hidden/>
         <div id="tabs" aria-label="Open files"></div>
         <div id="breadcrumbs"><span id="crumbFolders"/><BreadcrumbFile className="crumbIcon"/><span id="filename">main.tex</span><span id="crumbSection"></span>
-            <span className="crumbStatus"><span id="state" role="status"/><span id="reviewMode"/></span></div>
-        <span id="cursor" className="srOnly"/>
+            <span className="crumbStatus"><span id="reviewMode"/></span></div>
+        <span id="cursor" className="srOnly"/><span id="state" className="srOnly"/>
         <div id="surface"></div>
         <div id="message" role="status" hidden>
             <button id="closeMessage" title="Dismiss error"><X/></button><div id="messageBody"/>

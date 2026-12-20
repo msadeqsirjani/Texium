@@ -38,6 +38,8 @@ class State {
     suggestions!: ReturnType<typeof completion>;
     active = 0;
     busy = false;
+    /** Settles when the automatic save in progress ends. */
+    saving?: Promise<void>;
     running: {id: string; stopping: boolean} | null = null;
     live = false;
     delay = 1200;
@@ -56,6 +58,8 @@ class State {
 export const state = new State();
 
 export const request: Request = async (route, method = "GET", body, index = 0, buildId, revision) => {
+    // Saves hold the project lock for a moment. Let one finish before any other request.
+    if (!(method === "PUT" && route.startsWith("source"))) await state.saving;
     const headers: Record<string, string> = {Authorization: "Bearer " + key, "X-Texium-Project": projectId, "X-Texium-File": String(index)};
     if (state.project) headers["X-Texium-Tree"] = String(state.project.generation);
     if (buildId) headers["X-Texium-Build"] = buildId;

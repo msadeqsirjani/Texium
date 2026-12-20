@@ -2,6 +2,7 @@ import {formattedGroups} from "../editor/format";
 import {renderFiles, type Change} from "../files/files";
 import {dirty, editor, files, key, projectId, request, state} from "./context";
 import {$, all, children, icon, main} from "./dom";
+import {delayedFlush, flush} from "./autosave";
 import {schedule} from "./build";
 import {button, message, report, result, status} from "./notify";
 import {popup} from "./popup";
@@ -57,6 +58,7 @@ editor.on("changes", () => {
     status();
     state.editNumber++;
     result("Preview needs a build", "pending");
+    delayedFlush();
     schedule();
     clearTimeout(refreshTimer);
     refreshTimer = window.setTimeout(() => { outline(); cursor(); }, 160);
@@ -114,10 +116,12 @@ function addTab(index: number): Element {
     $("tabs").append(group);
     return group;
 }
-function closeTab(index: number,group: HTMLElement){
+async function closeTab(index: number,group: HTMLElement){
     const file=files.get(index);
     if(!file || state.busy)return;
-    if(!file.doc.isClean(file.generation))return report(Error("Save "+state.project.files[index]+" before closing its tab."));
+    if(!file.doc.isClean(file.generation)){
+        try{await flush();}catch(error){return report(error);}
+    }
     const next=group.nextElementSibling??group.previousElementSibling;
     if(!next)return;
     file.closed=true;
@@ -131,6 +135,9 @@ export function tree() {
 
 export const changeFile: Change = async (action, item, target, upload) => {
     if (state.busy) throw Error("Wait for the current operation to finish.");
+    // Keep the last edits in the history before the file goes away.
+    if (action === "remove") await flush();
+    if (state.busy) throw Error("Wait for the current operation to finish.");
     const path = ["move","remove"].includes(action) ? item : target;
     if (path.split("/").some(part => !part || part.startsWith(".") || part.includes("\\"))) {
         throw Error("Enter a project path without hidden files or empty segments.");
@@ -143,8 +150,8 @@ export const changeFile: Change = async (action, item, target, upload) => {
     clearTimeout(state.liveTimer);
     status();
     try {
+        await state.saving;
         if (action === "remove" && index >= 0) {
-            if (file && !file.doc.isClean(file.generation)) throw Error("Save your edits before deleting this file.");
             headers["If-Match"] = String(file?.revision ?? (await request("source","GET",undefined,index)).headers.get("etag"));
         }
         const url = "/api/files/"+path.split("/").map(encodeURIComponent).join("/");
@@ -180,6 +187,7 @@ export const changeFile: Change = async (action, item, target, upload) => {
     } finally {
         state.busy = false;
         status();
+        delayedFlush();
         if (dirty()) schedule();
     }
 };

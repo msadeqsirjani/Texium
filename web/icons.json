@@ -144,7 +144,8 @@
   "PdfOutline": "picture_as_pdf@outline",
   "PreviewOutline": "visibility@outline",
   "InfoOutline": "info@outline",
-  "HelpOutline": "help@outline"
+  "HelpOutline": "help@outline",
+  "WarningIcon": "warning"
  },
  "sprite": {
   "bold": "format_bold",

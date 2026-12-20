@@ -33,12 +33,12 @@ export function CompilerPane({hidden}:{hidden:boolean}){
         <label><div>Main document<small>The top-level file that LaTeX compiles.</small></div><Select aria-label="Main document" id="mainFile" defaultValue="main.tex"><option value="main.tex">main.tex</option></Select></label>
         <label>TeX engine<Select aria-label="TeX engine" id="engine"><option value="">Project default</option><option value="pdflatex">pdfLaTeX</option><option value="xelatex">XeLaTeX</option><option value="lualatex">LuaLaTeX</option></Select></label>
         <label><div>Compile on open<small>Build the PDF when you open this project.</small></div><input type="checkbox" defaultChecked id="onOpen"/></label>
-        <label><div>Live compilation<small>Save and compile after you pause typing.</small></div><input type="checkbox" id="automatic"/></label>
+        <label><div>Auto compile<small>Compile after you pause typing.</small></div><input type="checkbox" id="automatic"/></label>
         <label>Typing pause<Select aria-label="Typing pause" id="delay" defaultValue="1200"><option value="600">0.6 seconds</option><option value="1200">1.2 seconds</option><option value="2500">2.5 seconds</option><option value="5000">5 seconds</option></Select></label>
         <label><div>Compile mode<small>Draft mode shows images as boxes for faster builds.</small></div><Select aria-label="Compile mode" id="compileMode" defaultValue="normal"><option value="normal">Normal</option><option value="draft">Fast (draft)</option></Select></label>
         <label><div>Stop on first error<small>Turn off to view the PDF that LaTeX produces despite errors.</small></div><input type="checkbox" defaultChecked id="stopOnError"/></label>
         <label>Open report on error<input type="checkbox" defaultChecked id="showErrors"/></label>
-        <p>Live saves edited files before compiling the main document. These settings apply to the web editor.</p>
+        <p>Edits save automatically after two seconds. These settings apply to the web editor.</p>
     </div>;
 }
 

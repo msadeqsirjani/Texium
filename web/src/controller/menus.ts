@@ -34,7 +34,7 @@ export function headerMenus():Record<MenuName,MenuItem[]>{
         File:[add("New file"),add("New folder"),add("Upload file"),item("Make a copy",copyProject),
             section(),item("Version history",actions.history),item("Word count",wordCount),
             section(),item("Share",actions.share),item("Submit",prepareSubmission),section(),downloads(),section(),item("Settings",actions.settings),
-            section(),item("Save all",actions.save,"Mod+S",state.busy),item("Recompile",actions.compile,"Mod+Enter",state.busy)],
+            section(),item("Recompile",actions.compile,"Mod+Enter",state.busy)],
         Edit:[item("Undo",actions.undo,"Mod+Z",!undo),item("Redo",actions.redo,"Mod+Shift+Z",!redo),
             section(),item("Find",actions.search,"Mod+F"),item("Select all",()=>editor.command("selectAll"),"Mod+A"),
             item("Search project",actions.projectSearch,"Mod+Shift+F"),item("Go to line",lineDialog,"Mod+Shift+L"),

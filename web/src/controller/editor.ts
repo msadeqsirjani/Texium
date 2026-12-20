@@ -5,7 +5,7 @@ import {workspace} from "./workspace";
 import {editor, files, request, state} from "./context";
 import {$, all} from "./dom";
 import {actions} from "./actions";
-import {clearCache, outputFiles, run, settingsChanged, stopBuild} from "./build";
+import {clearCache, compile, outputFiles, settingsChanged, stopBuild} from "./build";
 import {goTo, openFile, tree} from "./documents";
 import {updateView} from "./layout";
 import {report, result} from "./notify";
@@ -39,7 +39,7 @@ try {
     const requestedFile=new URLSearchParams(location.search).get("file");
     const requestedIndex=state.project.files.indexOf(requestedFile ?? "");
     if(requestedIndex>0)await openFile(requestedIndex);
-    if ($("onOpen").checked) await run(true);
+    if ($("onOpen").checked) await compile();
     else result("Ready to compile", "pending");
 } catch (error) {
     if (!state.project && responseOf(error)?.status===404) location.replace("/");

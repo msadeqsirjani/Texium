@@ -50,7 +50,7 @@ window.addEventListener("keydown", event => {
     }
     if(event.shiftKey&&event.code==="KeyM"){event.preventDefault();focusMode();return;}
     if(event.shiftKey&&event.code==="KeyP"){event.preventDefault();palette();return;}
-    const shortcuts: Record<string, () => void> = {k:actions.jump,s:actions.save,Enter:actions.compile,f:actions.search,b:actions.bold,i:actions.italic};
+    const shortcuts: Record<string, () => void> = {k:actions.jump,s:actions.compile,Enter:actions.compile,f:actions.search,b:actions.bold,i:actions.italic};
     const action = shortcuts[event.key];
     if (action) {event.preventDefault(); action();}
 },true);
