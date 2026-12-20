@@ -1,21 +1,23 @@
 // The project timeline. Each saved snapshot holds a file from before a save, so
 // a version shows the file after that save: the next newer snapshot of the same
 // file, or the saved file itself (read as id 0).
-export type Entry = {id:number;file:number;path:string};
-export type Version = {key:string;file:number;path:string;time?:number;id?:number;after:number;before?:number};
+export type Author = {id:number;name:string};
+// On a server each entry names who saved the text that its version shows.
+export type Entry = {id:number;file:number;path:string;authors?:Author[];oldestAuthors?:Author[]};
+export type Version = {key:string;file:number;path:string;time?:number;id?:number;after:number;before?:number;authors?:Author[]};
 
 export function versions(timeline:Entry[]):Version[] {
     const list:Version[] = [];
     const newer = new Map<number,number>();
     for (const entry of timeline) {
         list.push({key:entry.file+":"+entry.id, file:entry.file, path:entry.path, time:entry.id, id:entry.id,
-            after:newer.get(entry.file) ?? 0, before:entry.id});
+            after:newer.get(entry.file) ?? 0, before:entry.id, authors:entry.authors});
         newer.set(entry.file, entry.id);
     }
     // The oldest snapshot of each file is the earliest state the project kept.
     for (const [file, id] of newer) {
-        const path = timeline.find(entry => entry.file === file)!.path;
-        list.push({key:file+":oldest", file, path, after:id});
+        const oldest = timeline.find(entry => entry.file === file && entry.id === id)!;
+        list.push({key:file+":oldest", file, path:oldest.path, after:id, authors:oldest.oldestAuthors});
     }
     return list;
 }

@@ -25,7 +25,7 @@ attachToolbar(runAction);
 $("compile").onclick = () => state.running ? stopBuild() : actions.compile();
 try {
     state.project = await (await request("project")).json();
-    applyRole(state.project.role);
+    applyRole(state.project.role,state.project.user);
     // The main document and compiler belong to the project, so only roles that can edit change them.
     if(!permissions.write)for(const id of ["mainFile","engine","compileMode","stopOnError"])($(id) as HTMLInputElement).disabled=true;
     $("projectName").textContent = state.project.name;

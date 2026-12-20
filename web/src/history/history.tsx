@@ -1,5 +1,6 @@
 // Only roles that can change files restore and label versions, as in Overleaf.
-import {permissions} from "../controller/permissions";
+import {permissions,visitor} from "../controller/permissions";
+import {colorFor} from "../ui/user-color";
 import {Select} from "../ui/select";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
@@ -201,7 +202,7 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                                 <span className="revisionTime">{versionName(v)}</span>
                                 {labels[v.key] && <span className="historyLabel"><Bookmark/>{labels[v.key]}</span>}
                                 <span className="revisionChange"><span>{v.time ? "Edited" : "Saved"}</span> {v.path}</span>
-                                <span className="revisionUser"><i/>You</span>
+                                <Authors version={v}/>
                             </button>
                             {labels[v.key] && <button className="removeLabel" title={"Delete label "+labels[v.key]}
                                 disabled={busy} onClick={()=>saveLabel(v,"")}><X/></button>}
@@ -241,6 +242,15 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
             </form>
         </div>}
     </dialog>;
+}
+
+// Who saved a version, as in Overleaf's change list. Local projects have one author.
+function Authors({version}:{version:Version}){
+    const authors=version.authors??[];
+    if(visitor.id===undefined)return <span className="revisionUser"><i style={{background:colorFor(0,0)}}/>You</span>;
+    if(!authors.length)return <span className="revisionUser"><i style={{background:colorFor(undefined,visitor.id)}}/>Anonymous</span>;
+    return <>{authors.map(author=><span key={author.id} className="revisionUser">
+        <i style={{background:colorFor(author.id,visitor.id)}}/>{author.id===visitor.id?"You":author.name}</span>)}</>;
 }
 
 export function showHistory(data:HistoryData) {
