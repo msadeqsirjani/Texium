@@ -44,6 +44,7 @@ export function SourcePane(){
         <div id="tabs" aria-label="Open files"></div>
         <div id="breadcrumbs"><span id="crumbFolders"/><BreadcrumbFile className="crumbIcon"/><span id="filename">main.tex</span><span id="crumbSection"></span>
             <span className="crumbStatus"><span id="reviewMode"/></span></div>
+        <div id="leaseNotice" className="leaseNotice" role="status" hidden/>
         <span id="cursor" className="srOnly"/><span id="state" className="srOnly"/>
         <div id="surface"></div>
         <div id="fileView"/>

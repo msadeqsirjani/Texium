@@ -1,3 +1,4 @@
+import {leaseOpened} from "./lease";
 import {permissions} from "./permissions";
 import {formattedGroups} from "../editor/format";
 import {renderFileView} from "../files/file-view";
@@ -79,6 +80,7 @@ export async function openFile(index: number) {
     tab.scrollIntoView({block:"nearest",inline:"nearest"});
     state.active = index;
     editor.open(file.doc);
+    leaseOpened(index);
     markReviews();
     const path = state.project.files[index].split("/");
     $("filename").textContent = path.pop()!;

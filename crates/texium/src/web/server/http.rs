@@ -83,7 +83,7 @@ fn needs_json(path: &str) -> bool {
     !path.starts_with("/api/")
         || [
             "session", "setup", "link", "password", "account", "admin", "sharing", "invites",
-            "invite", "join", "lease",
+            "invite", "join",
         ]
         .iter()
         .any(|name| path[5..].split('/').next() == Some(name))
