@@ -1,17 +1,20 @@
 // Open source files for live editing. Every open tab of every person shares the
 // server's text, so this replaces saving whole files.
 import {Connection,liveExtension,openDocument,type Api} from "../live/connection";
+import {Poller} from "../live/poll";
 import {authorization} from "../session";
 import {clientId, editor, files, projectId, state} from "./context";
 import {report, status} from "./notify";
 import type {OpenFile} from "./types";
 
 const headers=()=>({...authorization(),"X-Texium-Project":projectId,"X-Texium-Client":clientId});
-export const liveApi=()=>api;
 const api:Api={
     get:route=>fetch("/api/"+route,{headers:headers()}),
-    post:(route,body)=>fetch("/api/"+route,{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body})
+    post:(route,body,signal)=>fetch("/api/"+route,{method:"POST",headers:{...headers(),"Content-Type":"application/json"},body,signal})
 };
+export const poller=new Poller(api);
+poller.hidden=()=>document.hidden;
+document.addEventListener("visibilitychange",()=>poller.refresh());
 
 export async function openLive(index:number):Promise<OpenFile>{
     const path=state.project.files[index];
@@ -20,7 +23,7 @@ export async function openLive(index:number):Promise<OpenFile>{
     // Requests that check a revision accept "*": the server has every confirmed edit.
     const file:OpenFile={doc,revision:"*",generation:doc.text};
     const active=()=>editor.buffer===doc;
-    file.live=new Connection(api,path,opened.epoch,{
+    file.live=new Connection(api,poller,path,opened.epoch,{
         state:()=>active()?editor.view.state:doc.state,
         apply:transaction=>{
             if(active())editor.view.dispatch(transaction);

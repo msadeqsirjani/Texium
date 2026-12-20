@@ -1,7 +1,7 @@
 // Changes that other people make to the project reach this tab without a reload:
 // the file tree, shared settings, comments, the project name and roles.
-import {pause,connection} from "../live/status";
-import {liveApi} from "./live";
+import type {ProjectEvent} from "../live/poll";
+import {poller} from "./live";
 import {clientId, request, state} from "./context";
 import {$} from "./dom";
 import {applyTree} from "./documents";
@@ -9,14 +9,12 @@ import {report} from "./notify";
 import {refreshReviews} from "./reviews";
 import type {Project} from "./types";
 
-type Event={type:string;client?:string;generation?:number;name?:string};
-
 async function project():Promise<Project|null>{
     try{return await (await request("project")).json();}
     catch{return null;}
 }
 
-async function handle(event:Event){
+async function handle(event:ProjectEvent){
     switch(event.type){
         case "tree":{
             if(state.busy||(event.generation??0)<=state.project.generation)return;
@@ -48,31 +46,15 @@ async function handle(event:Event){
     }
 }
 
-/** Follow the project's events for as long as the page is open. */
-export async function followProject(){
-    const api=liveApi();
-    let next:number|undefined;
-    let failures=0;
-    for(;;){
-        try{
-            const response=await api.get("live/events"+(next===undefined?"":"?since="+next));
-            if(!response.ok)throw Error(await response.text());
-            const answer:{next:number;events?:Event[];reload?:boolean}=await response.json();
-            failures=0;
-            connection.reached();
-            // Too far behind to catch up event by event: show the project as it is now.
-            if(answer.reload){
-                for(const type of ["tree","settings","comments","access"])await handle({type,generation:Infinity});
-                next=undefined;
-                continue;
-            }
-            next=answer.next;
-            for(const event of answer.events??[]){
-                if(event.client===clientId)continue;
-                await handle(event).catch(report);
-            }
-        }catch{
-            await pause([1000,2000,5000,10000][Math.min(failures++,3)]);
-        }
-    }
+/** Follow the project's events for as long as the page is open. Those that come
+ * before the editor has `loaded` wait for it. */
+export function followProject(loaded:Promise<void>){
+    let queue=loaded;
+    poller.onEvents=(events,reload)=>{
+        // Too many were missed to catch up one by one: show the project as it is now.
+        const list:ProjectEvent[]=reload?["tree","settings","comments","access"].map(type=>({type,generation:Infinity})):events;
+        for(const event of list)if(event.client!==clientId)queue=queue.then(()=>handle(event)).catch(report);
+    };
+    // The session ended, or someone removed this person while the tab was offline.
+    poller.onRefused=()=>location.replace("/");
 }
