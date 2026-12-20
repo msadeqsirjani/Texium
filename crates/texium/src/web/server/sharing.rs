@@ -426,7 +426,14 @@ pub fn accept_invite(
 /// Accept an invite sent to one's own email, from the project list.
 pub fn accept_own(db: &Connection, id: i64, user: &User, now: i64) -> Result<String, Failure> {
     let (id, project, role, found) = find_invite(db, "i.id = ?1", &id, now)?;
-    if found["email"] != user.email.as_str() {
+    let confirmed: bool = db
+        .query_row(
+            "SELECT email_confirmed FROM users WHERE id = ?1",
+            [user.id],
+            |row| row.get(0),
+        )
+        .map_err(error)?;
+    if found["email"] != user.email.as_str() || !confirmed {
         return Err(invalid_invite());
     }
     accept(db, id, &project, role, user, now)
@@ -459,6 +466,7 @@ pub fn pending(db: &Connection, user: &User, now: i64) -> Result<Value, Failure>
             "SELECT i.id, p.name, s.name, i.role FROM invites i JOIN projects p ON p.id = i.project_id
              JOIN users s ON s.id = i.sender_id
              WHERE i.email = ?1 AND i.expires_at > ?2 AND p.owner_id != ?3
+                AND (SELECT email_confirmed FROM users WHERE id = ?3)
                 AND NOT EXISTS (SELECT 1 FROM members m WHERE m.project_id = i.project_id AND m.user_id = ?3 AND m.source = 'invite')
              ORDER BY i.created_at",
         )

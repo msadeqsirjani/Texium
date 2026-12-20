@@ -365,6 +365,8 @@ pub struct Person {
     pub activated: bool,
     pub projects: i64,
     pub last_seen: Option<i64>,
+    /// False for people who signed up themselves.
+    pub confirmed: bool,
 }
 
 /// Everyone with an account, for the administrator.
@@ -385,6 +387,7 @@ pub fn people(db: &Connection) -> Result<Vec<Person>, Failure> {
                 activated: row.get("activated")?,
                 projects: row.get("projects")?,
                 last_seen: row.get("seen")?,
+                confirmed: row.get("email_confirmed")?,
             })
         })
         .map_err(error)?;

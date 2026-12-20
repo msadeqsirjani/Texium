@@ -29,6 +29,7 @@ pub async fn list(
                     "admin": person.user.admin, "suspended": person.suspended,
                     "activated": person.activated, "projects": person.projects,
                     "seen": person.last_seen.map(|time| time * 1000), "you": person.user.id == me,
+                    "confirmed": person.confirmed,
                     "storage": {"used": usage.used, "limit": usage.limit, "custom": usage.custom},
                 }));
             }

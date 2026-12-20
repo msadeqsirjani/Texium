@@ -9,6 +9,7 @@ mod library;
 mod limits;
 mod quota;
 mod sharing;
+mod signup;
 mod store;
 
 use super::{assets, compile, project_routes, projects::MAX_ARCHIVE, Failure, Session};
@@ -233,6 +234,7 @@ fn router(server: Arc<Server>) -> Router {
         .route("/reset", page.clone())
         .route("/account", page.clone())
         .route("/admin", page.clone())
+        .route("/register", page.clone())
         .route("/invite", page.clone())
         .route("/join", page)
         .route("/{asset}", get(assets::asset))
@@ -262,6 +264,12 @@ fn router(server: Arc<Server>) -> Router {
             get(admin::limits).put(admin::set_limits),
         )
         .route("/api/account/usage", get(http::usage))
+        .route(
+            "/api/admin/signup",
+            get(signup::setting).put(signup::change),
+        )
+        .route("/api/admin/signup/link", post(signup::new_link))
+        .route("/api/register", post(signup::sign_up))
         .route("/api/projects", get(library::list).post(library::bundle))
         .route(
             "/api/projects/settings",

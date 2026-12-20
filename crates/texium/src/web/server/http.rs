@@ -6,7 +6,7 @@ use super::super::{
 };
 use super::{
     accounts::{self, Purpose, User, SESSION_SECONDS},
-    library, now, quota,
+    library, now, quota, signup,
     store::{self, Setting},
     Server,
 };
@@ -43,9 +43,12 @@ enum Gate {
 fn gate(method: &Method, route: &str) -> Option<Gate> {
     let gate = match (method.as_str(), route) {
         // Invite pages explain themselves to visitors who are not signed in.
-        ("GET", "/login" | "/setup" | "/activate" | "/reset" | "/invite" | "/join")
+        (
+            "GET",
+            "/login" | "/setup" | "/activate" | "/reset" | "/invite" | "/join" | "/register",
+        )
         | ("GET" | "POST", "/api/session")
-        | ("POST", "/api/setup" | "/api/link" | "/api/password") => Gate::Open,
+        | ("POST", "/api/setup" | "/api/link" | "/api/password" | "/api/register") => Gate::Open,
         ("GET", "/account")
         | ("DELETE", "/api/session")
         | ("PUT", "/api/account" | "/api/account/password")
@@ -57,7 +60,8 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
         | ("GET" | "POST", "/api/admin/users")
         | ("PUT" | "DELETE", "/api/admin/users/{id}")
         | ("POST", "/api/admin/users/{id}/link")
-        | ("GET" | "PUT", "/api/admin/limits") => Gate::Admin,
+        | ("GET" | "PUT", "/api/admin/limits" | "/api/admin/signup")
+        | ("POST", "/api/admin/signup/link") => Gate::Admin,
         // The handler saves only the settings that the role allows.
         ("PUT", "/api/preferences") => Gate::Project(Capability::Read),
         ("GET", "/api/sharing") => Gate::Project(Capability::Review),
@@ -85,7 +89,7 @@ fn needs_json(path: &str) -> bool {
     !path.starts_with("/api/")
         || [
             "session", "setup", "link", "password", "account", "admin", "sharing", "invites",
-            "invite", "join",
+            "invite", "join", "register",
         ]
         .iter()
         .any(|name| path[5..].split('/').next() == Some(name))
@@ -122,7 +126,7 @@ impl Server {
             .filter(|token| token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()))
     }
     // A proxy on this machine names the browser in the last X-Forwarded-For entry.
-    fn address(&self, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    pub(super) fn address(&self, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
         let forwarded = headers
             .get_all("x-forwarded-for")
             .iter()
@@ -336,8 +340,26 @@ pub async fn page(visitor: Guest, route: MatchedPath) -> Response {
 }
 
 pub async fn session(State(server): State<Arc<Server>>, visitor: Guest) -> Result<String, Failure> {
-    let ready = server.run(accounts::has_users).await?;
-    Ok(json!({"user": visitor.0.map(|v| describe(&v.user)), "ready": ready}).to_string())
+    let (ready, open) = server
+        .run(|db| {
+            Ok((
+                accounts::has_users(db)?,
+                signup::mode(db)? == signup::Mode::Open,
+            ))
+        })
+        .await?;
+    let user = visitor.0.map(|v| describe(&v.user));
+    // The login page offers to register only when anyone may.
+    Ok(json!({"user": user, "ready": ready, "signUp": open}).to_string())
+}
+
+impl Server {
+    pub(super) fn signed_in(&self, user: &User, token: &str) -> Response {
+        signed_in(self, user, token)
+    }
+    pub(super) fn hash(&self, password: &str) -> Result<String, Failure> {
+        hashing(self, || accounts::hash_password(password))
+    }
 }
 
 fn signed_in(server: &Server, user: &User, token: &str) -> Response {

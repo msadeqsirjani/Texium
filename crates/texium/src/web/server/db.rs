@@ -105,6 +105,10 @@ ALTER TABLE projects ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
 -- NULL uses the server's default limit.
 ALTER TABLE users ADD COLUMN storage_limit INTEGER;
 ",
+    "
+-- People who sign up themselves have an address that nobody confirmed.
+ALTER TABLE users ADD COLUMN email_confirmed INTEGER NOT NULL DEFAULT 1;
+",
 ];
 
 fn failure(error: rusqlite::Error) -> io::Error {
