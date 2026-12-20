@@ -22,14 +22,42 @@ const enter=()=>location.replace(returnAfterLogin()??"/"+location.search);
 
 function Login(){
     const [open,setOpen]=useState(false);
-    useEffect(()=>{void request<{signUp:boolean}>("session").then(session=>setOpen(session.signUp),()=>{});},[]);
+    const [mail,setMail]=useState(false);
+    useEffect(()=>{void request<{signUp:boolean;mail:boolean}>("session").then(session=>{setOpen(session.signUp);setMail(session.mail);},()=>{});},[]);
     return <Card title="Log in">
         <Form action="Log in" busy="Logging in" submit={async({email,password})=>{await request("session","POST",{email,password});enter();}}>
             <Field label="Email" name="email" type="email" autoComplete="username" autoFocus/>
             <Field label="Password" name="password" type="password" autoComplete="current-password"/>
         </Form>
-        <p className="accountNote">Forgot your password? Ask your administrator for a reset link.</p>
+        <p className="accountNote">{mail?<a href="/forgot">Forgot your password?</a>:"Forgot your password? Ask your administrator for a reset link."}</p>
         {open&&<p className="accountNote">Don’t have an account? <a href="/register">Register</a></p>}
+    </Card>;
+}
+
+// Ask for a reset link by email. Wording follows Overleaf's password reset page.
+function Forgot(){
+    return <Card title="Password Reset">
+        <p>Enter your email address, and we'll send you a link to reset your password.</p>
+        <Form action="Request password reset" busy="Requesting" submit={async({email})=>{
+            await request("password/reset","POST",{email});
+            return "Check your email. If an account uses this address, we sent it a link to reset the password.";
+        }}>
+            <Field label="Email" name="email" type="email" autoComplete="username" autoFocus/>
+        </Form>
+        <p className="accountNote"><a href="/login">Back to log in</a></p>
+    </Card>;
+}
+
+// Confirm an email address with the link from the confirmation email.
+function Confirm(){
+    const [token]=useState(()=>location.hash.slice(1));
+    const [email,setEmail]=useState<string>();
+    const [error,setError]=useState("");
+    useEffect(()=>{void request<{email:string}>("confirm","POST",{token}).then(done=>setEmail(done.email),(e:Error)=>setError(e.message));},[token]);
+    if(!email)return <Unusable title="Confirm your email address" error={error}/>;
+    return <Card title="Email confirmed">
+        <Notification type="success" content={<>Thank you. {email} is confirmed.</>}/>
+        <p className="accountNote"><a href="/">Go to your projects</a></p>
     </Card>;
 }
 
@@ -166,6 +194,8 @@ export function AccountPages(){
         case "/invite":return <JoinPage kind="invite"/>;
         case "/join":return <JoinPage kind="join"/>;
         case "/register":return <Register/>;
+        case "/forgot":return <Forgot/>;
+        case "/confirm":return <Confirm/>;
         default:return <Login/>;
     }
 }

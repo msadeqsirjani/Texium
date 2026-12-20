@@ -25,8 +25,8 @@ export async function call<T=unknown>(project:string,path:string,method="GET",bo
 
 export const share={
     list:(project:string)=>call<Sharing>(project,"sharing"),
-    invite:(project:string,email:string,role:MemberRole)=>call<{invite:Invite;link:string}>(project,"sharing/invites","POST",{email,role}),
-    resend:(project:string,invite:Invite)=>call<{email:string;link:string}>(project,"sharing/invites/"+invite.id+"/resend","POST",{}),
+    invite:(project:string,email:string,role:MemberRole)=>call<{invite:Invite;link:string;emailed:boolean}>(project,"sharing/invites","POST",{email,role}),
+    resend:(project:string,invite:Invite)=>call<{email:string;link:string;emailed:boolean}>(project,"sharing/invites/"+invite.id+"/resend","POST",{}),
     revoke:(project:string,invite:Invite)=>call(project,"sharing/invites/"+invite.id,"DELETE"),
     setRole:(project:string,member:Member,role:MemberRole)=>call(project,"sharing/members/"+member.id,"PUT",{role}),
     remove:(project:string,member:Member)=>call(project,"sharing/members/"+member.id,"DELETE"),

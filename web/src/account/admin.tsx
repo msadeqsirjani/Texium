@@ -9,7 +9,7 @@ import {SignUp} from "./signup";
 import {DefaultLimits,StorageCell,StorageEditor,type Storage} from "./limits";
 
 type Person={id:number;email:string;name:string;admin:boolean;suspended:boolean;activated:boolean;projects:number;seen:number|null;you:boolean;storage:Storage;confirmed:boolean};
-type Link={link:string;time:string;email:string};
+type Link={link:string;time:string;email:string;emailed?:boolean};
 
 export function Admin(){
     const [user,setUser]=useState<User>();
@@ -32,7 +32,7 @@ export function Admin(){
         catch(e){setError(e instanceof Error?e.message:String(e));}
     }
     const sendLink=(person:Person)=>act(async()=>{
-        const made=await request<{link:string;time:string}>("admin/users/"+person.id+"/link","POST",{});
+        const made=await request<{link:string;time:string;emailed?:boolean}>("admin/users/"+person.id+"/link","POST",{});
         setLink({...made,email:person.email});
     });
     const time=(value:number|null)=>value?new Date(value).toLocaleString(undefined,{dateStyle:"medium",timeStyle:"short"}):"Never";
@@ -42,16 +42,18 @@ export function Admin(){
         <main className="accountSettings accountWide"><h1>Manage users</h1>
             {error&&<Notification type="error" content={error}/>}
             <section><h2>Add a user</h2>
-                <p>Texium sends no email. Copy the activation link and send it yourself.</p>
+                <p>When this server has email, the new person gets their activation link by email. Otherwise, copy the link and send it yourself.</p>
                 <Form action="Add user" busy="Adding" submit={async({email,name})=>{
-                    const made=await request<{link:string;time:string}>("admin/users","POST",{email,name});
+                    const made=await request<{link:string;time:string;emailed?:boolean}>("admin/users","POST",{email,name});
                     setLink({...made,email});await load();
                     return "Added "+email+".";
                 }}>
                     <Field label="Email" name="email" type="email" autoComplete="off"/>
                     <Field label="Name" name="name" autoComplete="off" maxLength={80}/>
                 </Form>
-                {link&&<CopyLink link={link.link} label={"Link for "+link.email}><p>Send this link to {link.email}. It works once, for {link.time}.</p></CopyLink>}
+                {link&&(link.emailed
+                    ?<Notification type="success" content={<>We emailed the link to {link.email}. It works once, for {link.time}.</>}/>
+                    :<CopyLink link={link.link} label={"Link for "+link.email}><p>Send this link to {link.email}. It works once, for {link.time}.</p></CopyLink>)}
             </section>
             <SignUp/>
             <DefaultLimits changed={()=>void load()}/>

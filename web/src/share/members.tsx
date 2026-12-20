@@ -75,7 +75,7 @@ function TransferOwnership({member,cancel}:{member:Member;cancel:()=>void}){
 export function InviteRow({invite}:{invite:Invite}){
     const {project,owner,busy,monitor,sent}=useShare();
     async function resend(){
-        let made:{email:string;link:string}|undefined;
+        let made:{email:string;link:string;emailed:boolean}|undefined;
         await monitor(async()=>{made=await share.resend(project,invite);},"Invite resent.");
         if(made)sent(made);
     }

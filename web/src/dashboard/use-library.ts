@@ -20,6 +20,8 @@ export function useLibrary(){
     const [confirmation,confirm]=useState<{group:Project[];status:"archived"|"trash"|"leave"}>();
     const [invites,setInvites]=useState<PendingInvite[]>([]);
     const [storage,setStorage]=useState<{used:number;limit:number}>();
+    // An address to confirm by email, with whether the confirmation was sent again.
+    const [unconfirmed,setUnconfirmed]=useState<{email:string;resent:boolean}>();
     const [busy,setBusy]=useState(false);
     const [info,showInfo]=useState("");
     const [expanded,expand]=useState(true);
@@ -37,8 +39,14 @@ export function useLibrary(){
         if(serverMode){
             setInvites(await request("invites").then(r=>r.json()));
             setStorage(await request("account/usage").then(r=>r.json()));
+            const session:{mail:boolean;user:{email:string;confirmed:boolean}|null}=await request("session").then(r=>r.json());
+            if(session.mail&&session.user&&!session.user.confirmed)setUnconfirmed(current=>current??{email:session.user!.email,resent:false});
         }
     }
+    const resendConfirmation=()=>run(async()=>{
+        await request("account/confirmation","POST",JSON.stringify({}),undefined,"application/json");
+        setUnconfirmed(current=>current&&{...current,resent:true});
+    });
     // Accept an invite from its notice. The notice then offers to open the project.
     const joinInvite=(invite:PendingInvite)=>run(async()=>{
         const {id}=await (await request("invites/"+invite.id,"POST",JSON.stringify({}),undefined,"application/json")).json();
@@ -167,7 +175,7 @@ export function useLibrary(){
     return {
         loaded:!!items,projects,active,tags,settings,visible,rows,targets,selected,title,
         view,query,sort,asc,busy,error,progress,compact,expanded,expand,body,
-        invites,joinInvite,storage,form,setForm,info,showInfo,confirmation,newOptions,account,newTag,editTag,showHelp,
+        invites,joinInvite,storage,unconfirmed,resendConfirmation,form,setForm,info,showInfo,confirmation,newOptions,account,newTag,editTag,showHelp,
         navigate,search,clearQuery:()=>setQuery(""),sortBy,chooseRow,chooseAll,clearSelection,
         download,pdf,move,confirmMove,cancelMove,toggleStar,removeTag,applyTags,saveForm
     };

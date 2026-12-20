@@ -11,7 +11,7 @@ import {AddCollaborators} from "./add-collaborators";
 import {LinkSharing} from "./link-sharing";
 import {EditMember,InviteRow,OwnerInfo,ViewMember} from "./members";
 
-type Sent={email:string;link:string};
+type Sent={email:string;link:string;emailed?:boolean};
 type Context={
     project:string;name:string;sharing:Sharing;owner:boolean;busy:boolean;
     // Run a request, then show `success` and reload the list.
@@ -43,7 +43,7 @@ export function ShareDialog({project,name,role,dismiss}:{project:string;name:str
         <div className="shareBody">
             {sharing&&<ShareContext.Provider value={{project,name,sharing,owner,busy,monitor,sent:setLink}}>
                 {owner?<AddCollaborators/>:<p className="shareNotice">{sharing.linkSharing?"To change access permissions, please ask the project owner":"To add more collaborators or turn on link sharing, please ask the project owner"}</p>}
-                {link&&<CopyLink link={link.link} label={"Invite link for "+link.email}>
+                {link&&!link.emailed&&<CopyLink link={link.link} label={"Invite link for "+link.email}>
                     <p>Send this link to {link.email}. It works once, for 30 days.</p></CopyLink>}
                 {owner&&<LinkSharing/>}
                 <OwnerInfo/>

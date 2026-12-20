@@ -14,11 +14,11 @@ export function AddCollaborators(){
         const members=[sharing.owner,...sharing.members].map(person=>person.email);
         const wanted=emails.split(",").map(email=>email.trim().toLowerCase()).filter(email=>email&&!members.includes(email));
         if(!wanted.length)return;
-        let last:{email:string;link:string}|undefined;
+        let last:{email:string;link:string;emailed:boolean}|undefined;
         const done=await monitor(async()=>{
             for(const email of wanted){
                 const made=await share.invite(project,email,role);
-                last={email:made.invite.email,link:made.link};
+                last={email:made.invite.email,link:made.link,emailed:made.emailed};
             }
         },wanted.length>1?"Invites sent.":"Invite sent.");
         if(last)sent(last);

@@ -13,7 +13,7 @@ import {useLibrary} from "./use-library";
 export function Projects(){
     const library=useLibrary();
     const {theme,dark}=useTheme();
-    const {body,busy,confirmation,error,form,info,invites,joinInvite,loaded,progress,rows,saveForm,setForm,storage,tags,visible}=library;
+    const {body,busy,confirmation,error,form,info,invites,joinInvite,loaded,progress,resendConfirmation,rows,saveForm,setForm,storage,tags,unconfirmed,visible}=library;
     const used=storage?storage.used/storage.limit:0;
     return <div id="projects" data-dark={dark}>
         <Header library={library} dark={dark}/>
@@ -21,6 +21,10 @@ export function Projects(){
             <Sidebar library={library} theme={theme}/>
             <div className="libraryBody" ref={body}>
                 <Toolbar library={library}/>
+                {unconfirmed&&<div className="libraryNotices"><Notification type="warning" content={<span className="noticeLine">
+                    {/* Wording follows Overleaf's confirm-email notification. */}
+                    <span>Please confirm your email {unconfirmed.email} by clicking on the link in the confirmation email.</span>
+                    {unconfirmed.resent?<span>Email sent.</span>:<button disabled={busy} onClick={resendConfirmation}>Resend confirmation email</button>}</span>}/></div>}
                 {used>=0.9&&<div className="libraryNotices"><Notification type={used>=1?"error":"warning"} content={<span className="noticeLine">
                     <span>{used>=1?"Your storage is full. You cannot add to your projects until you delete files or projects.":
                         "You have used "+Math.round(used*100)+"% of your storage ("+formatBytes(storage!.used)+" of "+formatBytes(storage!.limit)+")."}</span>
