@@ -2,7 +2,7 @@
 use super::super::{
     assets, auth, error,
     policy::{self, Capability},
-    Failure,
+    Author, Failure,
 };
 use super::{
     accounts::{self, Purpose, User, SESSION_SECONDS},
@@ -59,6 +59,7 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
         // The handler saves only the settings that the role allows.
         ("PUT", "/api/preferences") => Gate::Project(Capability::Read),
         ("GET", "/api/sharing") => Gate::Project(Capability::Review),
+        ("POST" | "DELETE", "/api/lease") => Gate::Project(Capability::Write),
         ("DELETE", "/api/sharing/membership") => Gate::Project(Capability::Read),
         (
             "POST",
@@ -82,7 +83,7 @@ fn needs_json(path: &str) -> bool {
     !path.starts_with("/api/")
         || [
             "session", "setup", "link", "password", "account", "admin", "sharing", "invites",
-            "invite", "join",
+            "invite", "join", "lease",
         ]
         .iter()
         .any(|name| path[5..].split('/').next() == Some(name))
@@ -210,6 +211,12 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
                 .await;
             match opened {
                 Ok((session, access)) => {
+                    let name = visitor.user.name.clone();
+                    req.extensions_mut().insert(Author {
+                        id: user,
+                        name,
+                        role: access.role,
+                    });
                     req.extensions_mut().insert(session);
                     req.extensions_mut().insert(access);
                 }

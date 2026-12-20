@@ -231,6 +231,7 @@ pub async fn project(
                 serde_json::from_str(&documents::describe(&session, preferences)?)
                     .map_err(projects::bad)?;
             answer["role"] = access.role.name().into();
+            answer["user"] = json!({"id": user.id, "name": user.name});
             Ok(answer.to_string())
         })
         .await

@@ -7,6 +7,7 @@ mod compile;
 mod documents;
 mod files;
 mod history;
+mod leases;
 mod output;
 mod policy;
 mod projects;
@@ -19,7 +20,7 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     middleware,
     routing::{get, post},
-    Router,
+    Extension, Router,
 };
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -32,6 +33,19 @@ use texium_core::DEFAULT_SOURCE;
 const LIMIT: usize = 2 * 1024 * 1024;
 type Failure = (StatusCode, String);
 
+/// The signed-in person behind a change on a server. Local sessions have none,
+/// so their changes keep the names that the editor writes.
+#[derive(Clone, Debug)]
+struct Author {
+    id: i64,
+    name: String,
+    role: policy::Role,
+}
+type Signed = Option<Extension<Author>>;
+
+/// The running build of a project: its id, its stop flag and who started it.
+type Running = (String, Arc<AtomicBool>, Option<i64>);
+
 struct Session {
     /// The project name a server keeps in its database. Local projects read theirs from disk.
     title: Mutex<Option<String>>,
@@ -39,9 +53,10 @@ struct Session {
     root: std::path::PathBuf,
     writer: Mutex<()>,
     comment_writer: Mutex<()>,
-    active: Mutex<Option<(String, Arc<AtomicBool>)>>,
+    active: Mutex<Option<Running>>,
     report: Mutex<(u64, String)>,
     preview: Mutex<Option<(u64, std::path::PathBuf)>>,
+    leases: Mutex<leases::Leases>,
 }
 
 impl Session {
@@ -56,6 +71,7 @@ impl Session {
             active: Mutex::default(),
             report: Mutex::default(),
             preview: Mutex::default(),
+            leases: Mutex::default(),
         })
     }
     fn title(&self) -> Option<String> {
