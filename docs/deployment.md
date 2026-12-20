@@ -151,6 +151,17 @@ Texium sends no email. Send each printed link yourself. To copy projects that
 someone made with `texium serve`, use `texium server import`. See the
 [README](../README.md#server-with-accounts).
 
+## Limits
+
+Each person's projects may use 1 GB of storage. Projects shared with someone
+count for their owner, and build output does not count. Change the default, or
+give one person their own limit, on the **Manage users** page. When an owner's
+storage is full, nobody can add to their projects until files or projects are
+deleted. Deleting always works.
+
+Each person may also start 200 builds in 10 minutes and create 20 projects in a
+minute, as on Overleaf.
+
 ## Builds
 
 The server runs one build per processor at a time. Other builds wait for a free

@@ -2,8 +2,8 @@
 
 Status: all four milestones are done. Builds run in a sandbox (bubblewrap on
 Linux, `sandbox-exec` on macOS), so `--trust-users` is needed only on machines
-without one. Open sign-up is next. It also needs limits per person, such as
-projects, storage and builds per hour.
+without one. Each person has a storage limit, and rates for builds and new
+projects follow Overleaf. Open sign-up is next.
 
 Changes made while building milestone 4:
 

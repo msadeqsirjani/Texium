@@ -386,8 +386,8 @@ Each prints a link to send to that person. Texium sends no email itself. A link
 works once: 24 hours for setup, 7 days for activation and 1 hour for a reset.
 Sessions end after five days without a visit.
 
-Administrators can also add, suspend and restore users, and make new links, on
-the **Manage users** page (`/admin`). A person who owns projects cannot be deleted.
+Administrators can also add, suspend and restore users, make new links, and set
+storage limits on the **Manage users** page (`/admin`). A person who owns projects cannot be deleted.
 Suspend the account instead.
 
 To copy projects that you made with `texium serve`, give the folder and the owner.
