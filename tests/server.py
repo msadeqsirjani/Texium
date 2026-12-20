@@ -356,7 +356,7 @@ def main():
                       ("POST", "/api/sharing/invites", {"email": "x@example.org", "role": "nobody"}, "owner"),
                       ("PUT", "/api/sharing/links", {}, "owner"), ("POST", "/api/sharing/owner", {}, "owner"),
                       ("PUT", f"/api/sharing/members/{them}", {}, "owner"), ("DELETE", "/api/sharing/invites/0", None, "owner"),
-                      ("GET", "/api/live/pull?path=main.tex&epoch=0&version=0", None, "restricted"),
+                      ("POST", "/api/live/poll", "{}", "restricted"),
                       ("POST", "/api/live/push", "{}", "editor")]
             def check(client, role):
                 for method, path, body, needed in routes:
@@ -404,20 +404,22 @@ def main():
                 "updates": [{"clientID": "c" + str(id(client)), "changes": changes}]} | extra, **at)
             assert push(ada, version, [units(text), [0, "\n% Ada"]]) == {"ok": True, "version": version + 1}
             assert push(bo, version, [units(text), [0, "\n% Bo"]]) == {"ok": False}
-            missed = bo.request("GET", f"/api/live/pull?path=main.tex&epoch={epoch}&version={version}", 200, **at)
-            assert [u["changes"] for u in missed["updates"]] == [[units(text), [0, "\n% Ada"]]]
+            poll = lambda client, version, since=None: client.request(
+                "POST", "/api/live/poll", 200, {"since": since, "files": {"main.tex": {"epoch": epoch, "version": version}}}, **at)
+            missed = poll(bo, version)
+            assert [u["changes"] for u in missed["files"]["main.tex"]["updates"]] == [[units(text), [0, "\n% Ada"]]]
             text += "\n% Ada"
             with ThreadPoolExecutor(max_workers=1) as worker:
-                waiting = worker.submit(ada.request, "GET",
-                                        f"/api/live/pull?path=main.tex&epoch={epoch}&version={version + 1}", 200, **at)
+                waiting = worker.submit(poll, ada, version + 1, missed["next"])
                 time.sleep(0.5)
                 assert not waiting.done()
                 assert push(bo, version + 1, [units(text), [0, "\n% Bo"]])["ok"]
-                assert len(waiting.result(timeout=5)["updates"]) == 1
+                assert len(waiting.result(timeout=5)["files"]["main.tex"]["updates"]) == 1
             text += "\n% Bo"
             push(bo, version + 2, [units(text) + 5], 400)
             push(bo, version + 2, [units(text)], 410, epoch=epoch + 99)
-            bo.request("GET", f"/api/live/pull?path=main.tex&epoch={epoch}&version={version + 9}", 410, **at)
+            assert poll(bo, version + 9)["files"] == {"main.tex": {"gone": True}}
+            bo.request("POST", "/api/live/poll", 400, {"files": {"main.tex": {}}}, **at)
             bo.request("GET", "/api/live/document?path=missing.tex", 404, **at)
             # The text reaches the disk two seconds after the first edit, with both authors.
             deadline = time.monotonic() + 6
@@ -429,8 +431,8 @@ def main():
             assert sorted(a["name"] for a in newest["authors"]) == ["Ada Lovelace", "Ellas"], newest
             # A saved version, such as a restore, reaches live editors as one update.
             ada.request("PUT", "/api/source", 200, text + "\n% Restored", If_Match="*", **at)
-            restored = bo.request("GET", f"/api/live/pull?path=main.tex&epoch={epoch}&version={version + 2}", 200, **at)
-            assert restored["updates"][0]["clientID"] == "server"
+            restored = poll(bo, version + 2)
+            assert restored["files"]["main.tex"]["updates"][0]["clientID"] == "server"
 
             # Only the person who started a build stops it. The file is edited live by now,
             # so builds compile whatever the server has: "If-Match: *".
@@ -511,24 +513,26 @@ def main():
             assert all(p["id"] != made for p in ada.request("GET", "/api/projects", 200))
 
             # Changes to the project reach open editors as events, but not the tab that made them.
-            since = dee.request("GET", "/api/live/events", 200, **at)["next"]
+            events = lambda since, wait=True: dee.request("POST", "/api/live/poll", 200, {"since": since, "wait": wait}, **at)
+            since = events(None)["next"]
             generation = bo.request("GET", "/api/project", 200, **at)["generation"]
             bo.request("PUT", "/api/files/notes.tex", 200, "", X_Texium_Tree=str(generation), X_Texium_Client="botab", **at)
             bo.request("PUT", f"/api/projects/{made}", 200, meta | {"displayName": "Thesis renamed"})
             bo.request("PUT", f"/api/sharing/members/{people['dee@example.org']['id']}", 200, {"role": "editor"}, **at)
-            news = dee.request("GET", f"/api/live/events?since={since}", 200, **at)
+            news = events(since)
             kinds = [(e["type"], e.get("client")) for e in news["events"]]
             assert kinds == [("tree", "botab"), ("rename", None), ("access", None)], kinds
             assert news["events"][1]["name"] == "Thesis renamed"
             bo.request("GET", "/api/comments", 200, **at)
             comments = bo.etag
             with ThreadPoolExecutor(max_workers=1) as worker:
-                waiting = worker.submit(dee.request, "GET", f"/api/live/events?since={news['next']}", 200, **at)
+                assert events(news["next"], wait=False)["events"] == []
+                waiting = worker.submit(events, news["next"])
                 time.sleep(0.5)
                 assert not waiting.done()
                 bo.request("PUT", "/api/comments", 200, "[]", If_Match=comments, **at)
                 assert waiting.result(timeout=5)["events"][0]["type"] == "comments"
-            assert dee.request("GET", "/api/live/events?since=999999", 200, **at)["reload"]
+            assert events(999999)["reload"]
 
             # Storage counts against the owner. A full account can delete, but not add.
             assert ada.request("GET", "/api/admin/limits", 200) == {"storage": 1 << 30}
