@@ -62,6 +62,7 @@ export function attachReview(){
             requestAnimationFrame(()=>editor.focus());
         },
         readOnly:!permissions.write,
+        me:state.project.user&&{id:state.project.user.id,owner:permissions.owner},
         tracked:permissions.review?{
             async load(){
                 const response=await request("changes");

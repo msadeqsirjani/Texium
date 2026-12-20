@@ -11,6 +11,7 @@ let modeRoot:Root|undefined,saveTimer=0;
 export const review={
     attach(next:Host){
         host=next;
+        state.me=next.me;
         Object.assign(session,{host:next,render,setOpen:(open:boolean)=>review.setOpen(open),persistLater});
         const scroller=next.editor.view.scrollDOM;
         panel=document.createElement("div");panel.className="reviewPanel";panel.hidden=true;

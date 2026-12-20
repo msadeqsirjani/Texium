@@ -2,7 +2,7 @@ import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {ChevronDown,ChevronRight,Refresh,Trash2} from "../ui/icons";
 import {Entry,User} from "./entry";
-import {commit,key,state,stamp,type Thread} from "./store";
+import {commit,key,state,stamp,type Thread,mayDelete} from "./store";
 
 export function OverviewFile({file,threads,current,remove}:{file:string;threads:Thread[];current:boolean;remove:(t:Thread)=>void}){
     const [collapsed,setCollapsed]=useState(false);
@@ -34,7 +34,7 @@ export function Resolved({threads,close,remove}:{threads:Thread[];close:()=>void
                 <span>{thread.path}</span>
                 <div>
                     <button title="Reopen" onClick={()=>commit(state.threads.map(t=>key(t)===key(thread)?{...t,resolved:false}:t))}><Refresh/></button>
-                    <button title="Delete" onClick={()=>remove(thread)}><Trash2/></button>
+                    {mayDelete(thread.messages)&&<button title="Delete" onClick={()=>remove(thread)}><Trash2/></button>}
                 </div>
             </div>
             {thread.quote&&<div className="reviewQuoted"><small>Quoted text</small><span>{thread.quote}</span></div>}

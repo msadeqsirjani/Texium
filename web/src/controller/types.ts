@@ -8,6 +8,8 @@ export type Project = {
     preferences: Record<string, string | boolean> | null;
     /** The role of the visitor. Local projects have no role, which means Owner. */
     role?: import("../share/api").Role;
+    /** The signed-in person on a server. */
+    user?: {id: number; name: string};
 };
 export type Tree = Pick<Project, "files" | "folders" | "assets" | "generation">;
 export type OpenFile = {doc: SourceBuffer; revision: string | null; generation: Text; closed?: boolean;

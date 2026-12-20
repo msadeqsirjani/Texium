@@ -1,6 +1,6 @@
 import {useEffect,useState,type KeyboardEvent} from "react";
 import {Check,EllipsisVertical} from "../ui/icons";
-import {commit,key,session,state,stamp,type Thread,type Message} from "./store";
+import {commit,key,mayDelete,mayEdit,session,state,stamp,type Thread,type Message} from "./store";
 
 export function User({name}:{name:string}){
     return <div className="reviewUser"><span className="reviewUserBadge"/>{name}</div>;
@@ -52,14 +52,14 @@ export function Entry({thread,top,remove,overview}:{thread:Thread;top?:number;re
                 <div><User name={message.author}/><div className="reviewTime">{stamp(message.time)}</div></div>
                 <div className="reviewActions">
                     {!index&&<button title="Resolve comment" disabled={pending} onClick={()=>commit(update(thread.messages,{resolved:true}))}><Check/></button>}
-                    <div className="reviewOptions">
+                    {(mayEdit(message)||mayDelete(index?[message]:thread.messages))&&<div className="reviewOptions">
                         <button title="More options" aria-haspopup="menu" aria-expanded={menu===index} onClick={()=>setMenu(menu===index?undefined:index)}><EllipsisVertical/></button>
                         {menu===index&&<div className="reviewMenu" role="menu">
-                            <button role="menuitem" onClick={()=>{setMenu(undefined);setEditing(index);}}>Edit</button>
-                            <button role="menuitem" onClick={()=>{setMenu(undefined);
-                                if(index)void commit(update(thread.messages.filter((_,i)=>i!==index)));else remove(thread);}}>Delete</button>
+                            {mayEdit(message)&&<button role="menuitem" onClick={()=>{setMenu(undefined);setEditing(index);}}>Edit</button>}
+                            {mayDelete(index?[message]:thread.messages)&&<button role="menuitem" onClick={()=>{setMenu(undefined);
+                                if(index)void commit(update(thread.messages.filter((_,i)=>i!==index)));else remove(thread);}}>Delete</button>}
                         </div>}
-                    </div>
+                    </div>}
                 </div>
             </div>
             {editing===index?<textarea className="reviewInput" aria-label="Edit comment" autoFocus defaultValue={message.text}
