@@ -1,0 +1,446 @@
+//! Requests for signing in and managing one's own account.
+use super::super::{assets, auth, error, Failure};
+use super::{
+    accounts::{self, Purpose, User, SESSION_SECONDS},
+    now, Server,
+};
+use axum::{
+    extract::{ConnectInfo, MatchedPath, Request, State},
+    http::{header, HeaderMap, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Redirect, Response},
+    Extension,
+};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
+
+/// The person behind a request, with the token of their session.
+#[derive(Clone)]
+pub struct Visitor {
+    pub user: User,
+    token: String,
+}
+type Guest = Extension<Option<Visitor>>;
+
+const PAGES: &[&str] = &["/login", "/setup", "/activate", "/reset"];
+
+// Routes that work without an account. Every other route needs a session.
+fn open_to_all(method: &Method, route: &str) -> bool {
+    matches!(
+        (method.as_str(), route),
+        ("GET" | "HEAD", "/" | "/{asset}")
+            | ("GET" | "POST", "/api/session")
+            | ("POST", "/api/setup" | "/api/link" | "/api/password")
+    ) || (*method == Method::GET && PAGES.contains(&route))
+}
+
+impl Server {
+    fn cookie_name(&self) -> &'static str {
+        // Browsers accept a __Host- cookie only over HTTPS and only for this host.
+        if self.secure() {
+            "__Host-texium"
+        } else {
+            "texium"
+        }
+    }
+    fn cookie(&self, token: &str, seconds: i64) -> header::HeaderValue {
+        let secure = if self.secure() { "; Secure" } else { "" };
+        format!(
+            "{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={seconds}{secure}",
+            self.cookie_name()
+        )
+        .parse()
+        .expect("cookie from known characters")
+    }
+    fn token(&self, headers: &HeaderMap) -> Option<String> {
+        headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(';'))
+            .find_map(|pair| {
+                let (name, value) = pair.trim().split_once('=')?;
+                (name == self.cookie_name()).then(|| value.to_owned())
+            })
+            .filter(|token| token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+    // A proxy on this machine names the browser in the last X-Forwarded-For entry.
+    fn address(&self, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+        let forwarded = headers
+            .get_all("x-forwarded-for")
+            .iter()
+            .next_back()
+            .and_then(|value| value.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+        match forwarded {
+            Some(address) if self.secure() && peer.ip().is_loopback() => address,
+            _ => peer.ip(),
+        }
+    }
+}
+
+/// Check host, origin, body type and session before any handler runs.
+pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Next) -> Response {
+    let headers = req.headers();
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    if host.is_none_or(|h| !h.eq_ignore_ascii_case(server.host())) {
+        return (
+            StatusCode::MISDIRECTED_REQUEST,
+            "Open this server through its own address.",
+        )
+            .into_response();
+    }
+    let reads = matches!(*req.method(), Method::GET | Method::HEAD);
+    if !reads {
+        // Another site can make a browser send the cookie, but not this origin or body type.
+        let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
+        let json = headers
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+        if origin != Some(&server.origin) || !json {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+    }
+    let token = server.token(headers);
+    let visitor = match &token {
+        None => Ok(None),
+        Some(token) => {
+            let token = token.clone();
+            server
+                .run(move |db| accounts::visit(db, &token, now()))
+                .await
+        }
+    };
+    let visit = match visitor {
+        Ok(visit) => visit,
+        Err(failure) => return finish(failure.into_response()),
+    };
+    let renewed = visit.as_ref().is_some_and(|visit| visit.renewed);
+    let visitor = visit.zip(token).map(|(visit, token)| Visitor {
+        user: visit.user,
+        token,
+    });
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| path.as_str().to_owned());
+    if let (None, Some(route)) = (&visitor, route) {
+        if !open_to_all(req.method(), &route) {
+            return finish(if route.starts_with("/api/") {
+                (StatusCode::UNAUTHORIZED, "Log in to continue.").into_response()
+            } else {
+                Redirect::to("/login").into_response()
+            });
+        }
+    }
+    let token = visitor.as_ref().map(|visitor| visitor.token.clone());
+    req.extensions_mut().insert(visitor);
+    let mut res = next.run(req).await;
+    if let (true, Some(token)) = (renewed, token) {
+        // Signing in or out sets its own cookie.
+        if !res.headers().contains_key(header::SET_COOKIE) {
+            res.headers_mut()
+                .insert(header::SET_COOKIE, server.cookie(&token, SESSION_SECONDS));
+        }
+    }
+    finish(res)
+}
+
+fn finish(mut res: Response) -> Response {
+    auth::harden(&mut res);
+    res
+}
+
+fn fields<const N: usize>(body: &str, names: [&str; N]) -> Result<[String; N], Failure> {
+    let value: Value = serde_json::from_str(body)
+        .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid request.".to_owned()))?;
+    let mut missing = false;
+    let found = names.map(|name| match value[name].as_str() {
+        Some(text) => text.to_owned(),
+        None => {
+            missing = true;
+            String::new()
+        }
+    });
+    if missing {
+        return Err((StatusCode::BAD_REQUEST, "Fill in every field.".into()));
+    }
+    Ok(found)
+}
+
+fn describe(user: &User) -> Value {
+    json!({"email": user.email, "name": user.name, "admin": user.admin})
+}
+
+pub async fn home(State(server): State<Arc<Server>>, visitor: Guest) -> Result<Redirect, Failure> {
+    if visitor.0.is_some() {
+        return Ok(Redirect::to("/account"));
+    }
+    let ready = server.run(accounts::has_users).await?;
+    Ok(Redirect::to(if ready { "/login" } else { "/setup" }))
+}
+
+/// Account pages. Their scripts read one-time tokens from the URL fragment,
+/// which browsers never send to the server.
+pub async fn page(visitor: Guest, route: MatchedPath) -> Response {
+    if visitor.0.is_some() && route.as_str() == "/login" {
+        return Redirect::to("/account").into_response();
+    }
+    assets::page("system").into_response()
+}
+
+pub async fn session(State(server): State<Arc<Server>>, visitor: Guest) -> Result<String, Failure> {
+    let ready = server.run(accounts::has_users).await?;
+    Ok(json!({"user": visitor.0.map(|v| describe(&v.user)), "ready": ready}).to_string())
+}
+
+fn signed_in(server: &Server, user: &User, token: &str) -> Response {
+    (
+        [(header::SET_COOKIE, server.cookie(token, SESSION_SECONDS))],
+        describe(user).to_string(),
+    )
+        .into_response()
+}
+
+// Hashing is slow on purpose. One at a time keeps a flood of attempts from using every core.
+fn hashing<T>(server: &Server, work: impl FnOnce() -> T) -> T {
+    let _turn = server.hashing.lock().unwrap_or_else(|e| e.into_inner());
+    work()
+}
+
+fn slow_down() -> Failure {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        "This account has had too many login requests. Please wait 2 minutes before trying to log in again.".into(),
+    )
+}
+
+pub async fn sign_in(
+    State(server): State<Arc<Server>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<Response, Failure> {
+    let [email, password] = fields(&body, ["email", "password"])?;
+    let email = email.trim().to_lowercase();
+    let address = server.address(peer, &headers);
+    // Ten attempts per email in two minutes, as in Overleaf, and more per address.
+    let key = format!("login:{email}");
+    if !server.limits.take(&key, 10, 120, now())
+        || !server
+            .limits
+            .take(&format!("address:{address}"), 60, 120, now())
+    {
+        return Err(slow_down());
+    }
+    server
+        .clone()
+        .blocking(move |server| {
+            let found = accounts::find(&server.db(), &email)?;
+            let stored = found.as_ref().and_then(|(_, hash, _)| hash.as_deref());
+            let correct = password.len() <= 1024
+                && hashing(server, || accounts::verify_password(&password, stored));
+            let Some((user, _, suspended)) = found.filter(|_| correct) else {
+                return Err((
+                    StatusCode::UNAUTHORIZED,
+                    "Your email or password is incorrect. Please try again.".into(),
+                ));
+            };
+            if suspended {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "This account is suspended. Contact your administrator.".into(),
+                ));
+            }
+            let token = accounts::start_session(&server.db(), user.id, now())?;
+            server.limits.clear(&key);
+            Ok(signed_in(server, &user, &token))
+        })
+        .await
+}
+
+pub async fn sign_out(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+) -> Result<Response, Failure> {
+    if let Some(visitor) = visitor {
+        server
+            .run(move |db| accounts::end_session(db, &visitor.token))
+            .await?;
+    }
+    Ok(([(header::SET_COOKIE, server.cookie("", 0))], "{}").into_response())
+}
+
+pub async fn set_up(State(server): State<Arc<Server>>, body: String) -> Result<Response, Failure> {
+    let [token, email, name, password] = fields(&body, ["token", "email", "name", "password"])?;
+    let email = accounts::clean_email(&email)?;
+    let name = accounts::clean_name(&name)?;
+    server
+        .clone()
+        .blocking(move |server| {
+            // Check the link before spending time on the password.
+            accounts::read_link(&server.db(), &token, now())?;
+            accounts::check_password(&password, &email)?;
+            let hash = hashing(server, || accounts::hash_password(&password))?;
+            let mut db = server.db();
+            let id = accounts::set_up(&mut db, &token, &email, &name, &hash, now())?;
+            let session = accounts::start_session(&db, id, now())?;
+            let user = User {
+                id,
+                email,
+                name,
+                admin: true,
+            };
+            Ok(signed_in(server, &user, &session))
+        })
+        .await
+}
+
+pub async fn link(State(server): State<Arc<Server>>, body: String) -> Result<String, Failure> {
+    let [token] = fields(&body, ["token"])?;
+    let link = server
+        .run(move |db| accounts::read_link(db, &token, now()))
+        .await?;
+    Ok(
+        json!({"purpose": link.purpose.name(), "user": link.user.map(|user| describe(&user))})
+            .to_string(),
+    )
+}
+
+pub async fn set_password(
+    State(server): State<Arc<Server>>,
+    body: String,
+) -> Result<Response, Failure> {
+    let [token, name, password] = fields(&body, ["token", "name", "password"])?;
+    server
+        .clone()
+        .blocking(move |server| {
+            let link = accounts::read_link(&server.db(), &token, now())?;
+            let mut user = link.user.ok_or_else(accounts::expired)?;
+            if link.purpose == Purpose::Activate {
+                user.name = accounts::clean_name(&name)?;
+            }
+            accounts::check_password(&password, &user.email)?;
+            let hash = hashing(server, || accounts::hash_password(&password))?;
+            let mut db = server.db();
+            accounts::use_link(&mut db, &token, Some(&user.name), &hash, now())?;
+            server.limits.clear(&format!("login:{}", user.email));
+            let session = accounts::start_session(&db, user.id, now())?;
+            Ok(signed_in(server, &user, &session))
+        })
+        .await
+}
+
+fn me(visitor: Option<Visitor>) -> Result<Visitor, Failure> {
+    visitor.ok_or((StatusCode::UNAUTHORIZED, "Log in to continue.".into()))
+}
+
+pub async fn rename(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+    body: String,
+) -> Result<String, Failure> {
+    let visitor = me(visitor)?;
+    let [name] = fields(&body, ["name"])?;
+    let name = accounts::clean_name(&name)?;
+    server
+        .run(move |db| {
+            accounts::rename(db, visitor.user.id, &name)?;
+            Ok(describe(&User {
+                name,
+                ..visitor.user
+            })
+            .to_string())
+        })
+        .await
+}
+
+pub async fn change_password(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+    body: String,
+) -> Result<&'static str, Failure> {
+    let visitor = me(visitor)?;
+    let [current, password] = fields(&body, ["current", "password"])?;
+    // A stolen session must not allow endless guesses at the password.
+    let key = format!("change:{}", visitor.user.id);
+    if !server.limits.take(&key, 10, 120, now()) {
+        return Err(slow_down());
+    }
+    server
+        .clone()
+        .blocking(move |server| {
+            let stored = accounts::find(&server.db(), &visitor.user.email)?.and_then(|(_, hash, _)| hash);
+            if current.len() > 1024
+                || !hashing(server, || accounts::verify_password(&current, stored.as_deref()))
+            {
+                return Err((StatusCode::FORBIDDEN, "Your old password is wrong.".into()));
+            }
+            if current == password {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "The password you entered is the same as your current password. Please try a different password.".into(),
+                ));
+            }
+            accounts::check_password(&password, &visitor.user.email)?;
+            let hash = hashing(server, || accounts::hash_password(&password))?;
+            let mut db = server.db();
+            accounts::change_password(&mut db, visitor.user.id, &hash, &visitor.token, now())?;
+            server.limits.clear(&key);
+            Ok("{}")
+        })
+        .await
+}
+
+pub async fn sessions(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+) -> Result<String, Failure> {
+    let visitor = me(visitor)?;
+    let list = server
+        .run(move |db| accounts::other_sessions(db, visitor.user.id, &visitor.token, now()))
+        .await?;
+    Ok(Value::from(
+        list.into_iter()
+            .map(|(created, seen)| json!({"created": created * 1000, "seen": seen * 1000}))
+            .collect::<Vec<_>>(),
+    )
+    .to_string())
+}
+
+pub async fn end_sessions(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+) -> Result<&'static str, Failure> {
+    let visitor = me(visitor)?;
+    server
+        .run(move |db| accounts::end_other_sessions(db, visitor.user.id, &visitor.token))
+        .await?;
+    Ok("{}")
+}
+
+impl Server {
+    pub fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.database.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Run a short query away from the async threads.
+    async fn run<T: Send + 'static>(
+        self: &Arc<Self>,
+        query: impl FnOnce(&Connection) -> Result<T, Failure> + Send + 'static,
+    ) -> Result<T, Failure> {
+        self.clone()
+            .blocking(move |server| query(&server.db()))
+            .await
+    }
+    async fn blocking<T: Send + 'static>(
+        self: Arc<Self>,
+        work: impl FnOnce(&Server) -> Result<T, Failure> + Send + 'static,
+    ) -> Result<T, Failure> {
+        tokio::task::spawn_blocking(move || work(&self))
+            .await
+            .map_err(error)?
+    }
+}

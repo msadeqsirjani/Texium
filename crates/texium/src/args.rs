@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::web::server::Command;
 use texium_core::{BuildMode, Engine, DEFAULT_SOURCE};
 
 pub(crate) const HELP: &str = "\
@@ -20,6 +21,9 @@ Usage:
   texium runtime upgrade [DIRECTORY]
   texium runtime import|export DIRECTORY
   texium serve
+  texium server start --data DIR [--listen ADDRESS] [--url URL] [--trust-users]
+  texium server add-user EMAIL --data DIR [--name NAME]
+  texium server reset-password EMAIL --data DIR
   texium doctor
   texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|makeindex|kpsewhich> [ARGS...]
   texium <latex|tex|pdftex|xetex|luatex> [ARGS...]
@@ -29,6 +33,7 @@ Usage:
 
 SOURCE defaults to main.tex. --engine overrides the Texium.toml setting.
 ENGINE is pdflatex (default), xelatex, or lualatex.
+serve opens an editor for one person. server has accounts for several people.
 --locked requires a matching package lock and disables automatic additions.
 Use -- before a path beginning with a hyphen.";
 
@@ -52,6 +57,7 @@ pub(crate) enum CliCommand {
     Export(PathBuf),
     Runtime(RuntimeAction),
     Serve,
+    Server(Command),
     Doctor,
 }
 
@@ -79,6 +85,7 @@ impl CliCommand {
                         | "build"
                         | "watch"
                         | "serve"
+                        | "server"
                         | "doctor"
                         | "add"
                         | "tree"
@@ -156,9 +163,58 @@ impl CliCommand {
                 _ => Err("usage: texium runtime install|verify|upgrade [DIR]|rollback|import DIR|export DIR".into()),
             },
             Some("serve") if args.is_empty() => Ok(Self::Serve),
+            Some("server") => server_args(args).map(Self::Server),
             Some("doctor") if args.is_empty() => Ok(Self::Doctor),
             _ => Err("invalid command or arguments; run texium --help".into()),
         }
+    }
+}
+
+fn server_args(args: &[OsString]) -> Result<Command, String> {
+    const USAGE: &str = "usage: texium server start|add-user EMAIL|reset-password EMAIL --data DIR; run texium --help";
+    let (verb, rest) = args.split_first().ok_or(USAGE)?;
+    let (mut data, mut email, mut name) = (None, None, None);
+    let (mut listen, mut url, mut trust_users) = (None, None, false);
+    let mut rest = rest.iter();
+    while let Some(arg) = rest.next() {
+        let mut value = || {
+            rest.next()
+                .ok_or(format!("{} needs a value", arg.display()))
+        };
+        let text = |value: &OsString| value.to_str().map(str::to_owned).ok_or(USAGE);
+        match arg.to_str() {
+            Some("--data") => data = Some(PathBuf::from(value()?)),
+            Some("--listen") => listen = Some(text(value()?)?),
+            Some("--url") => url = Some(text(value()?)?),
+            Some("--name") => name = Some(text(value()?)?),
+            Some("--trust-users") => trust_users = true,
+            Some(arg) if !arg.starts_with('-') && email.is_none() => email = Some(arg.to_owned()),
+            _ => return Err(USAGE.into()),
+        }
+    }
+    let data = data.ok_or("choose a folder for the server data with --data DIR")?;
+    match (verb.to_str(), email) {
+        (Some("start"), None) if name.is_none() => {
+            let listen = listen.unwrap_or_else(|| "127.0.0.1:8040".into());
+            let listen = listen.parse().map_err(|_| {
+                format!("invalid --listen {listen}: use an address such as 127.0.0.1:8040")
+            })?;
+            Ok(Command::Start {
+                data,
+                listen,
+                url,
+                trust_users,
+            })
+        }
+        (Some("add-user"), Some(email)) if listen.is_none() && url.is_none() && !trust_users => {
+            Ok(Command::AddUser { data, email, name })
+        }
+        (Some("reset-password"), Some(email))
+            if listen.is_none() && url.is_none() && name.is_none() && !trust_users =>
+        {
+            Ok(Command::ResetPassword { data, email })
+        }
+        _ => Err(USAGE.into()),
     }
 }
 
@@ -226,6 +282,43 @@ mod tests {
                 mode: BuildMode::Once,
             }
         );
+    }
+
+    #[test]
+    fn server_commands() {
+        let parse = |text: &str| {
+            CliCommand::parse(&text.split(' ').map(OsString::from).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            parse("server start --data d").unwrap(),
+            CliCommand::Server(Command::Start {
+                data: "d".into(),
+                listen: "127.0.0.1:8040".parse().unwrap(),
+                url: None,
+                trust_users: false,
+            })
+        );
+        assert_eq!(
+            parse("server add-user a@b.org --name Ada --data d").unwrap(),
+            CliCommand::Server(Command::AddUser {
+                data: "d".into(),
+                email: "a@b.org".into(),
+                name: Some("Ada".into()),
+            })
+        );
+        for bad in [
+            "server",
+            "server start",
+            "server start --data",
+            "server start a@b.org --data d",
+            "server start --data d --listen here",
+            "server add-user --data d",
+            "server add-user a@b.org c@d.org --data d",
+            "server reset-password a@b.org --data d --trust-users",
+            "server stop --data d",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

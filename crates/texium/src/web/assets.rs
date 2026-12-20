@@ -28,6 +28,11 @@ pub(super) async fn index() -> Html<String> {
         "dark" => "dark",
         _ => "system",
     };
+    page(mode)
+}
+
+/// The page that loads every screen. `mode` is light, dark or system.
+pub(super) fn page(mode: &str) -> Html<String> {
     let page = embedded("index.html").map_or("", |(_, data)| {
         std::str::from_utf8(data).unwrap_or_default()
     });

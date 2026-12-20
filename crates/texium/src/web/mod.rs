@@ -10,6 +10,7 @@ mod history;
 mod output;
 mod policy;
 mod projects;
+pub mod server;
 mod sync;
 mod tools;
 
