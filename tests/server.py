@@ -26,7 +26,7 @@ class Client:
             headers["Cookie"] = f"theme=dark; {self.name}={self.session}"
         headers |= {key.replace("_", "-"): value for key, value in changes.items()}
         headers = {key: value for key, value in headers.items() if value is not None}
-        body = None if data is None else json.dumps(data)
+        body = None if data is None else data if isinstance(data, str) else json.dumps(data)
         conn = HTTPConnection(*self.address, timeout=20)
         try:
             conn.putrequest(method, path, skip_host=True)
@@ -46,6 +46,7 @@ class Client:
         if found:
             self.session = found[1] or None
         self.location = res.getheader("Location")
+        self.etag = res.getheader("ETag")
         return json.loads(text) if text[:1] in "{[" and text else text
 
 
@@ -119,7 +120,7 @@ def main():
             assert "Secure" not in ada.set_cookie
             ada.request("POST", "/api/setup", 410, account | {"email": "eve@example.org"})
             ada.request("GET", "/login", 303)
-            assert ada.location == "/account"
+            assert ada.location == "/"
             assert ada.request("GET", "/api/session", 200)["user"]["email"] == "ada@example.org"
 
             # Without a session, pages lead to the login page and data is refused.
@@ -132,9 +133,9 @@ def main():
             guest.session = "f" * 64
             guest.request("GET", "/api/account/sessions", 401)
             guest.session = None
-            # Project routes of the local editor do not exist here.
+            # Projects need a session.
             for path in ("/api/projects", "/api/project", "/api/source", "/api/archive"):
-                assert guest.request("GET", path, 404) == "" and ada.request("GET", path, 404) == ""
+                guest.request("GET", path, 401)
 
             # The answer never shows whether an email has an account.
             wrong = guest.request("POST", "/api/session", 401, {"email": "ada@example.org", "password": "wrong"})
@@ -190,6 +191,67 @@ def main():
             other.request("GET", "/api/account/sessions", 401)
             secrets = [setup, token, ada.session, "analytical engine", "bring it to jerome"]
 
+            # Each person sees only their own projects.
+            bo.request("POST", "/api/session", 200, {"email": "bo@example.org", "password": "bring it to jerome"})
+            assert ada.request("GET", "/api/projects", 200) == []
+            made = ada.request("POST", "/api/projects/blank/Thesis", 200, "")["id"]
+            listed = ada.request("GET", "/api/projects", 200)
+            assert [item["name"] for item in listed] == ["Thesis"] and listed[0]["id"] == made
+            ada.request("GET", "/api/project", 404)
+            ada.request("GET", "/api/project", 404, X_Texium_Project="../" + made)
+            opened = ada.request("GET", "/api/project", 200, X_Texium_Project=made)
+            assert opened["name"] == "Thesis" and "main.tex" in opened["files"]
+            text = ada.request("GET", "/api/source", 200, X_Texium_Project=made)
+            changed = text.replace("\\begin{document}", "\\begin{document}\nKept on the server.")
+            ada.request("PUT", "/api/source", 200, changed, X_Texium_Project=made, If_Match=ada.etag)
+            assert "Kept on the server." in ada.request("GET", "/api/source", 200, X_Texium_Project=made)
+            meta = {"status": "active", "starred": True, "tags": ["thesis"]}
+            ada.request("PUT", f"/api/projects/{made}", 200, meta | {"displayName": "Thesis 2026"})
+            item = ada.request("GET", "/api/projects", 200)[0]
+            assert item["name"] == "Thesis 2026" and item["meta"]["starred"] and item["meta"]["tags"] == ["thesis"], item
+            assert bo.request("GET", "/api/projects", 200) == []
+            for method, path, body in (("GET", "/api/project", None), ("GET", "/api/source", None),
+                                       ("GET", "/api/archive", None), ("POST", "/api/build", {}),
+                                       ("PUT", "/api/source", "stolen"), ("PUT", "/api/preferences", {})):
+                bo.request(method, path, 404, body, X_Texium_Project=made)
+            bo.request("PUT", f"/api/projects/{made}", 404, meta | {"displayName": "Mine"})
+            bo.request("POST", "/api/projects", 404, [[made, 0]])
+            assert "Kept on the server." in ada.request("GET", "/api/source", 200, X_Texium_Project=made)
+
+            # Administrators manage accounts. Nobody changes their own here.
+            bo.request("GET", "/api/admin/users", 403)
+            bo.request("GET", "/admin", 303)
+            people = {person["email"]: person for person in ada.request("GET", "/api/admin/users", 200)}
+            assert people["ada@example.org"]["you"] and people["ada@example.org"]["projects"] == 1
+            me, them = people["ada@example.org"]["id"], people["bo@example.org"]["id"]
+            ada.request("PUT", f"/api/admin/users/{me}", 409, {"admin": False})
+            ada.request("DELETE", f"/api/admin/users/{me}", 409)
+            ada.request("PUT", f"/api/admin/users/{them}", 200, {"suspended": True})
+            bo.request("GET", "/api/projects", 401)
+            assert "suspended" in bo.request("POST", "/api/session", 403,
+                                             {"email": "bo@example.org", "password": "bring it to jerome"})
+            ada.request("PUT", f"/api/admin/users/{them}", 200, {"suspended": False})
+            assert "/reset#" in ada.request("POST", f"/api/admin/users/{them}/link", 200, {})["link"]
+            added = ada.request("POST", "/api/admin/users", 200, {"email": "cy@example.org", "name": "Cy"})
+            assert "/activate#" in added["link"] and added["time"] == "7 days"
+            ada.request("POST", "/api/admin/users", 409, {"email": "cy@example.org", "name": "Cy"})
+
+            # Import copies local projects. The originals stay.
+            local = temp / "local"
+            (local / "Texium Projects/Notes").mkdir(parents=True)
+            (local / "main.tex").write_text("\\documentclass{article}\\begin{document}Local\\end{document}")
+            (local / "Texium Projects/Notes/main.tex").write_text("notes")
+            (local / "Texium Projects/Notes/.secret").write_text("x")
+            imported = command(binary, "import", local, "--owner", "bo@example.org", "--data", data)
+            assert "Imported local" in imported and "Imported Notes" in imported, imported
+            command(binary, "import", local, "--owner", "eve@example.org", "--data", data, ok=False)
+            bo.request("POST", "/api/session", 200, {"email": "bo@example.org", "password": "bring it to jerome"})
+            names = sorted(item["name"] for item in bo.request("GET", "/api/projects", 200))
+            assert names == ["Notes", "local"], names
+            assert (local / "Texium Projects/Notes/.secret").exists()
+            assert not list((data / "projects").glob("*/.secret"))
+            ada.request("DELETE", f"/api/admin/users/{them}", 409)
+
         # Sessions survive a restart. Nothing readable is stored.
         with serving(binary, data, "--url", "https://tex.example.org", "--trust-users") as (output, _):
             assert "setup" not in output and "https://tex.example.org/" in output
@@ -198,7 +260,8 @@ def main():
             assert stored.count("$argon2id$v=19$m=19456,t=2,p=1$") == 2
             assert not [secret for secret in secrets if secret in stored]
             actions = [row[0] for row in db.execute("SELECT action FROM audit ORDER BY id")]
-            assert {"set up server", "add user", "activate account", "change password", "reset password", "sign in"} == set(actions)
+            assert {"set up server", "add user", "activate account", "change password", "reset password", "sign in",
+                    f"suspend user {them}", f"restore user {them}"} <= set(actions), actions
 
         with subprocess.Popen([binary, "server", "start", "--data", data, "--listen", "127.0.0.1:18040",
                                "--url", "https://tex.example.org", "--trust-users"], stdout=subprocess.PIPE, text=True) as server:
@@ -226,6 +289,7 @@ def main():
                 server.terminate()
         print("Verified setup, activation, login limits, password changes, resets and sessions")
         print("Verified host, origin and cookie rules, proxy addresses and stored secrets")
+        print("Verified private projects, administration and import")
 
 
 if __name__ == "__main__":
