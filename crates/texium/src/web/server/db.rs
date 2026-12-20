@@ -242,7 +242,15 @@ mod tests {
         assert!(lock(&dir).unwrap_err().to_string().contains("already uses"));
         open(&dir, true).unwrap();
         drop(claimed);
-        lock(&dir).unwrap();
+        // Other tests spawn processes. A child shares the lock's file until it
+        // calls exec, so the lock can stay held for a moment after the drop.
+        let relocked = (0..100).find_map(|_| {
+            lock(&dir).ok().or_else(|| {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                None
+            })
+        });
+        assert!(relocked.is_some());
         // Opening again keeps the data and runs no migration twice.
         open(&dir, false).unwrap();
         #[cfg(unix)]
