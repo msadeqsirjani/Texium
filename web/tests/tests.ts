@@ -35,7 +35,8 @@ try {
         await click("[data-action="+action+"]:visible");
         if(option)await page.locator("#popup").getByText(option,{exact:true}).click();
     };
-    const save=async()=>{await visible('#state:text-is("Unsaved changes")');await page.keyboard.press("ControlOrMeta+s");};
+    // Edits save by themselves two seconds after they start.
+    const save=()=>visible('#state:text-is("Saved")');
     const choice=async (label:string,name:string)=>{
         await page.getByRole("combobox",{name:label,exact:true}).click();
         await page.getByRole("option",{name,exact:true}).click();
@@ -292,7 +293,7 @@ try {
     await page.fill("#replacement","Welcome");await click("#replaceOne");await click("#closeSearch");
     await click("[data-action=undo]");
     await click("[data-action=redo]");
-    await save();await visible("#compile:enabled");await visible('#state:text-is("Saved")');
+    await save();await visible("#compile:enabled");
     assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Welcome"));
     console.log("Menus, export, settings changes, reset, replace, undo and redo passed");
     const history=()=>click("[data-action=history]");
@@ -320,14 +321,10 @@ try {
     if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/history.png")});
     await click('.revisionPick:has-text("Oldest kept version")');
     await click("#restore");await hidden("#history");
-    await visible('#state:text-is("Unsaved changes")');
-    assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Welcome"));
-    await history();await visible("#restore:disabled");await visible('#history .versionNote:has-text("Save your edits")');
-    await click("#history .dialogClose");await hidden("#history");
-    await click("[data-action=undo]");await visible('#state:text-is("Saved")');
-    await history();await click('.revisionPick:has-text("Oldest kept version")');await click("#restore");await hidden("#history");
-    await save();await visible("#compile:enabled");
-    assert(readFileSync(join(cwd,"main.tex"),"utf8").includes("Hello"));
+    const onDisk=(text:string)=>assert(readFileSync(join(cwd,"main.tex"),"utf8").includes(text),text);
+    await save();onDisk("Hello");
+    await click("[data-action=undo]");await save();onDisk("Welcome");
+    await click("[data-action=redo]");await save();onDisk("Hello");
     await history();await visible('#history del.removed:has-text("Welcome")');
     assert.equal(await page.locator(".revisionPick").count(),3);
     await visible('.revisionPick:has-text("First draft")');
@@ -341,7 +338,7 @@ try {
     assert(await page.locator("#history").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await click("#history .historyBack");
     await page.setViewportSize({width:1440,height:800});
-    console.log("Source diff, restore, undo, dirty protection and second snapshot passed");
+    console.log("Source diff, restore, undo and second snapshot passed");
     await click("#toggleTree");await hidden("#tree");
     await click("#toggleTree");await visible("#tree");
     await click("#toggleOutline");await hidden("#outline");
@@ -456,8 +453,8 @@ try {
     assert.equal(await getText(),nested);
     await click("#code");await visible('#code[aria-pressed="true"]');assert.equal(await getText(),nested);
     await click('#tabs [aria-label="Close parts/note.tex"]');
-    await visible("#message.error");await visible('#filename[title="parts/note.tex"]');
-    await click("#closeMessage");
+    await hidden('#tabs button[title="parts/note.tex"]');
+    await click('#tree button[title="parts/note.tex"]');await visible('#filename[title="parts/note.tex"]');
     await selectText("");
     await tool("figureMenu","From project files");
     await visible("#insertForm button[type=submit]:disabled");
@@ -540,7 +537,7 @@ try {
     await page.setViewportSize({width:1440,height:800});await click("#code");
     await more("sample.png","Delete");await submit();
     console.log("PDF and PNG figure previews, editing, undo and missing file handling passed");
-    await selectText(originalMain);await save();await visible('#state:text-is("Saved")');
+    await selectText(originalMain);await save();
     await click('#tabs button[title="parts/note.tex"]');
     await click('#tabs [aria-label="Close parts/note.tex"]');
     await hidden('#tabs button[title="parts/note.tex"]');
@@ -557,9 +554,8 @@ try {
     await menu(".style","Section");
     assert.equal(await getText(),"\\section{Test heading}");
     await menu(".style","Normal text");
-    await more("parts/note.tex","Delete");await click("#fileSubmit");await visible("#fileError:not(:empty)");await click("#fileCancel");
     await more("parts/note.tex","Rename or move");await submit("renamed.tex");
-    await save();await visible("#compile:enabled");await visible('#state:text-is("Saved")');
+    await save();await visible("#compile:enabled");
     assert.equal(readFileSync(join(cwd,"renamed.tex"),"utf8"),"Test heading");
     await add("Upload file");
     await page.setInputFiles("#fileUpload",{name:"references.bib",mimeType:"text/plain",buffer:Buffer.from("% reference")});

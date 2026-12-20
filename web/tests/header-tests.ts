@@ -88,7 +88,7 @@ try {
     await select(original.replace("\\end{document}","\\input{notes}\n\\end{document}"));
     const [converted]=await Promise.all([page.waitForEvent("download"),menu("File","Download","Markdown (.md)")]);
     assert(readFileSync(await converted.path(),"utf8").includes("Included words"));
-    await select(original);await menu("File","Save all");await visible('#state:text-is("Saved")');
+    await select(original);await visible('#state:text-is("Saved")');
     console.log("Header flyouts, keyboard traversal, File actions, count and downloads passed");
     for(const [label,selector] of [["Show breadcrumbs","#breadcrumbs"],["Show editor tabs","#tabs"]]){
         const before=await page.isVisible(selector);

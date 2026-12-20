@@ -192,7 +192,7 @@ try {
     await page.waitForTimeout(1200);
     const stored:{path:string;kind:string;text:string}[]=JSON.parse(readFileSync(join(cwd,".texium/changes.json"),"utf8"));
     assert.deepEqual(stored.map(c=>[c.path,c.kind,c.text]),[["extra.tex","delete","Extra"]]);
-    await view.click();await page.keyboard.press("ControlOrMeta+s");await visible('#state:text-is("Saved")');
+    await visible('#state:text-is("Saved")');
     await page.reload({waitUntil:"domcontentloaded"});await page.waitForSelector("#pdf canvas",{timeout:40000});
     await open("extra.tex");
     await visible('.cm-trackDelete:text-is("Extra")');await visible(".reviewModeToggle.reviewing");
@@ -203,12 +203,12 @@ try {
     assert.equal(await page.locator("#surface .cm-content").getAttribute("contenteditable"),"false");
     await mode("Editing");
     await edit(0,0,"Plain ");assert.equal(await page.locator(".cm-trackInsert").count(),0);
-    await view.click();await page.keyboard.press("ControlOrMeta+s");await visible('#state:text-is("Saved")');
+    await visible('#state:text-is("Saved")');
     await click('[title="Close review panel"]');
     console.log("Track changes, review modes and persistence passed");
 
     await open("unclosed.tex");await edit(0,0,"% note\n");
-    await view.click();await page.keyboard.press("ControlOrMeta+s");await visible('#state:text-is("Saved")');
+    await visible('#state:text-is("Saved")');
     await click("[data-action=history]");await visible("#history");
     await page.locator('.revisionChange:has-text("extra.tex")').first().waitFor();
     await page.locator('.revisionChange:has-text("unclosed.tex")').first().waitFor();
