@@ -1,5 +1,5 @@
 // Requests and downloads for the project dashboard.
-import {authorization} from "../session";
+import {authorization,refused} from "../session";
 import type {Project} from "./model";
 
 function saveBlob(blob:Blob,name:string){
@@ -8,14 +8,16 @@ function saveBlob(blob:Blob,name:string){
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 
-export async function request(path:string,method="GET",body?:BodyInit,p?:Project){
+export async function request(path:string,method="GET",body?:BodyInit,p?:Project,type?:string){
     const headers=new Headers(authorization());
+    if(type)headers.set("Content-Type",type);
     if(p){
         headers.set("X-Texium-Project",p.id);
         headers.set("X-Texium-Tree",String(p.generation));
     }
     const result=await fetch("/api/"+path,{method,headers,body});
-    if(result.status===403)throw Error("Open the link from your Texium terminal to reconnect.");
+    const reason=refused(result.status);
+    if(reason)throw Error(reason);
     if(!result.ok)throw Error(await result.text()||result.statusText);
     return result;
 }

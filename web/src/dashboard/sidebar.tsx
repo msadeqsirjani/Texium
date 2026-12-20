@@ -2,6 +2,7 @@ import {setTheme,useTheme} from "../ui/theme";
 import {EllipsisVertical,Monitor,Moon,Sun,PhDotsThreeVertical,PhPlus,PhQuestion,PhTagSimple,PhUser} from "../ui/icons";
 import {Dropdown} from "./dropdown";
 import {filters} from "./model";
+import {serverMode} from "../session";
 import type {Library} from "./use-library";
 
 // Views, tags, account and theme.
@@ -32,7 +33,7 @@ export function Sidebar({library,theme}:{library:Library;theme:ReturnType<typeof
             <hr/>{navButton("library")}{navButton("trash")}
         </div>
         <div className="account">
-            <Dropdown label="Account" options={account}><PhUser/><span>{settings.name||"Local workspace"}</span><EllipsisVertical/></Dropdown>
+            <Dropdown label="Account" options={account}><PhUser/><span>{settings.name||(serverMode?"Account":"Local workspace")}</span><EllipsisVertical/></Dropdown>
             <div className="themes"><button title="Help" onClick={showHelp}><PhQuestion/></button>
                 {([["light",Sun],["system",Monitor],["dark",Moon]] as const).map(([key,Icon])=>
                     <button key={key} title={key+" theme"} aria-pressed={theme===key} onClick={()=>{setTheme(key);}}><Icon/></button>)}

@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {compilePdf,downloadProjects,request} from "./api";
 import {allTags,arrange,filters,inView,templates,type Meta,type Project,type Settings,type SortKey} from "./model";
 import type {ProjectAction} from "./project-form";
+import {serverMode} from "../session";
 
 export type Library=ReturnType<typeof useLibrary>;
 
@@ -30,7 +31,7 @@ export function useLibrary(){
             request("projects").then(r=>r.json()),request("projects/settings").then(r=>r.json())
         ]);
         setItems(list.map(p=>({...p,meta:Object.assign({status:"active",starred:false,tags:[]},p.meta)})));
-        setSettings({tags:prefs.tags??[],name:prefs.name??""});
+        setSettings({tags:prefs.tags??[],name:prefs.name??"",admin:prefs.admin});
     }
     useEffect(()=>{
         const refresh=()=>load().catch(e=>setError(e.message));
@@ -137,7 +138,12 @@ export function useLibrary(){
     function search(text:string){setQuery(text);clearSelection();body.current?.scrollTo(0,0);}
     const newOptions=templates.map(([template,text])=>({template,text,action:()=>setForm({type:template,targets:[],shared:view==="shared"})}));
     const profile=()=>setForm({type:"profile",initial:settings.name,targets:[]});
-    const account=[{text:"Edit profile",action:profile},{text:"Starred projects",action:()=>navigate("star")},{text:"Refresh projects",action:()=>run(load)}];
+    // On a server the name belongs to the account, which has its own page.
+    const account=serverMode?[{text:"Account settings",action:()=>location.assign("/account")},
+        ...(settings.admin?[{text:"Manage users",action:()=>location.assign("/admin")}]:[]),
+        {text:"Starred projects",action:()=>navigate("star")},
+        {text:"Log out",action:()=>run(async()=>{await request("session","DELETE",JSON.stringify({}),undefined,"application/json");location.assign("/login");})}]:
+        [{text:"Edit profile",action:profile},{text:"Starred projects",action:()=>navigate("star")},{text:"Refresh projects",action:()=>run(load)}];
     const newTag=()=>setForm({type:"newTag",targets:[]});
     const showHelp=()=>showInfo("Dashboard help");
     const editTag=(name:string)=>setForm({type:"editTag",targets:[],initial:name});

@@ -16,7 +16,7 @@ export function ConfirmMove({library:{busy,cancelMove,confirmMove,confirmation,e
         closeLabel="Close confirmation" pending={busy} dismiss={cancelMove}>
         <p>You are about to {confirmation.status==="trash"?"trash":"archive"} the following projects.</p>
         <ul>{confirmation.group.map(p=><li key={p.id}>{p.name}</li>)}</ul>
-        <p>You can restore them at any time. Your local files will stay in place.</p>
+        <p>You can restore them at any time. Their files stay in place.</p>
         {error && <p role="alert">{error}</p>}
         <footer><button type="button" disabled={busy} onClick={e=>e.currentTarget.closest("dialog")?.close()}>Cancel</button>
         <button className="danger" disabled={busy} onClick={confirmMove}>Confirm</button></footer>

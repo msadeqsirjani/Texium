@@ -1,5 +1,5 @@
 import {SourceEditor} from "../editor/source";
-import {authorization} from "../session";
+import {authorization, refused} from "../session";
 import {commandDialog, type Command} from "../ui/commands";
 import type {PDFDocumentProxy} from "pdfjs-dist";
 import type {completion} from "../editor/completion";
@@ -65,7 +65,8 @@ export const request: Request = async (route, method = "GET", body, index = 0, b
     if (buildId) headers["X-Texium-Build"] = buildId;
     if (method !== "GET" && route !== "preferences" && !route.startsWith("projects/")) headers["If-Match"] = String(revision ?? files.get(index)!.revision);
     const response = await fetch("/api/" + route, {method, headers, body});
-    if (response.status === 403 && method === "GET") throw Error("Open the private URL printed by texium serve.");
+    const reason = refused(response.status);
+    if (reason && (method === "GET" || response.status === 401)) throw Error(reason);
     if (!response.ok) throw new RequestError(await response.text() || response.statusText, response);
     return response;
 };

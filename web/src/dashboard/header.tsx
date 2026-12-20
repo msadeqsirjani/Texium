@@ -3,13 +3,14 @@ import {Select} from "../ui/select";
 import {ChevronDown,EllipsisVertical} from "../ui/icons";
 import {Dropdown} from "./dropdown";
 import {filters} from "./model";
+import {serverMode} from "../session";
 import type {Library} from "./use-library";
 
 // Brand, help menus and, on small screens, the view picker that replaces the sidebar.
 export function Header({library,dark}:{library:Library;dark:boolean}){
     const {account,editTag,navigate,newOptions,newTag,showHelp,tags,view}=library;
     return <div className="libraryHeader">
-        <button className="brand" onClick={()=>navigate("active")}><strong><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 5h28l-4 6H6zM9 13h14l-7 15z"/></svg>Texium</strong><span>Local LaTeX workspace</span></button>
+        <button className="brand" onClick={()=>navigate("active")}><strong><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 5h28l-4 6H6zM9 13h14l-7 15z"/></svg>Texium</strong><span>{serverMode?"LaTeX projects":"Local LaTeX workspace"}</span></button>
         <nav aria-label="Workspace">
             <Dropdown label="Templates" options={newOptions.slice(0,3)}>Templates<ChevronDown/></Dropdown>
             <Dropdown label="Help" options={[{text:"Dashboard help",action:showHelp},

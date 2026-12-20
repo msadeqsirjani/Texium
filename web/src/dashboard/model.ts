@@ -9,7 +9,7 @@ export const templates=[
     ["report","Report"],["import","Upload project ZIP"]
 ] as const;
 export type Template=typeof templates[number][0];
-export type Settings={name:string;tags:ProjectTag[]};
+export type Settings={name:string;tags:ProjectTag[];admin?:boolean};
 export const colors=["#ee8b34","#2cc764","#e9c739","#128354","#5470ce","#a06acd","#da5875","#657286"];
 export const filters=[
     ["active","All projects",PhFolder],["owned","Your projects",UserRound],["shared","Shared with you",UsersRound],

@@ -23,10 +23,23 @@ body:has(.accountPage,.accountSettings){min-height:100dvh;overflow:auto;backgrou
 .accountCard .accountNote{margin:16px 0 0;font-size:14px;color:var(--muted)}
 .accountNote a{display:inline;padding:0;height:auto;color:var(--accent-ink);text-decoration:underline}
 .accountHeader{display:flex;align-items:center;gap:16px;height:56px;padding:0 24px;background:var(--panel)}
-.accountHeader .accountBrand{margin-right:auto;font-size:22px}
+.accountHeader .accountBrand{font-size:22px}
+.accountHeader .accountHome{margin-right:auto;padding:0;height:auto;text-decoration:none}
+.accountHeader>a:not(.accountHome){font-weight:600;color:var(--accent-ink)}
 .accountHeader>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:560px){.accountHeader{gap:12px;padding:0 12px}.accountHeader>span{display:none}}
 .accountSettings{max-width:960px;margin:0 auto;padding:32px 16px}
 .accountSettings>.notification{margin-bottom:16px}
 .accountColumns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin-bottom:16px;align-items:start}
 .accountSettings table{width:100%;border-collapse:collapse;margin-bottom:16px;font-size:14px}
 .accountSettings :is(th,td){padding:8px 8px 8px 0;text-align:left;border-bottom:1px solid var(--line)}
+.accountWide{max-width:1100px}
+.accountUsers{overflow-x:auto}
+.accountActions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.accountActions button{height:30px;padding:0 10px;border:1px solid var(--subtle);border-radius:15px;font-size:13px}
+.accountUsers .danger{color:var(--danger);border-color:var(--danger)}
+.accountLink{display:flex;gap:8px;align-items:center;margin-top:12px}
+.accountLink input{flex:1;min-width:0;height:36px;padding:0 8px;font:13px monospace;border:1px solid var(--subtle);border-radius:4px;background:var(--hover);color:var(--ink)}
+.accountLink button{height:36px;padding:0 14px;border:1px solid var(--subtle);border-radius:18px;font-weight:600}
+.accountBadge{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;background:var(--hover);color:var(--muted)}
+.accountBadge.warn{background:#fcf1e3;color:#8f5514}

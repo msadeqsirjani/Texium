@@ -4,12 +4,11 @@ import {useEffect,useState,type ReactNode} from "react";
 import {Notification} from "../ui/notification";
 import {request,type Link,type User,type Visit} from "./api";
 import {Field,Form} from "./form";
+import {Admin} from "./admin";
+import {AccountHeader,Brand} from "./header";
 
 const passwordHelp="At least 8 characters, without your email address.";
 
-function Brand(){
-    return <div className="accountBrand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M2 5h28l-4 6H6zM9 13h14l-7 15z"/></svg>Texium</div>;
-}
 function Card({title,children}:{title:string;children:ReactNode}){
     useEffect(()=>{document.title=title+" · Texium";},[title]);
     return <main className="accountPage"><Brand/><section className="accountCard"><h1>{title}</h1>{children}</section></main>;
@@ -20,7 +19,8 @@ function NewPassword(){
         <Field label="Confirm new password" name="confirm" type="password" autoComplete="new-password"/>
     </>;
 }
-const enter=()=>location.replace("/");
+// Return to the project of a link that led to the login page.
+const enter=()=>location.replace("/"+location.search);
 
 function Login(){
     return <Card title="Log in">
@@ -108,11 +108,9 @@ function Account(){
     },[]);
     if(!user)return <main className="accountPage"><Brand/>{error&&<Notification type="error" content={error}/>}</main>;
     return <>
-        <header className="accountHeader"><Brand/><span>{user.name}</span>
-            <button className="accountSecondary" onClick={()=>{request("session","DELETE").then(()=>location.replace("/login"),(e:Error)=>setError(e.message));}}>Log out</button></header>
+        <AccountHeader user={user} page="account" failed={setError}/>
         <main className="accountSettings"><h1>Account settings</h1>
             {error&&<Notification type="error" content={error}/>}
-            <Notification type="info" content="Projects are not available on this server yet. Use texium serve to edit a project on your own computer."/>
             <div className="accountColumns">
                 <section><h2>Update account info</h2>
                     <Form action="Update" busy="Saving" submit={async({name})=>{setUser(await request<User>("account","PUT",{name}));return "Your name was updated.";}}>
@@ -136,6 +134,7 @@ export function AccountPages(){
         case "/activate":return <Choose purpose="activate"/>;
         case "/reset":return <Choose purpose="reset"/>;
         case "/account":return <Account/>;
+        case "/admin":return <Admin/>;
         default:return <Login/>;
     }
 }
