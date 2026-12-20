@@ -8,6 +8,7 @@ mod documents;
 mod files;
 mod history;
 mod output;
+mod policy;
 mod projects;
 mod sync;
 mod tools;

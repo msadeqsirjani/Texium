@@ -1,7 +1,10 @@
 //! Restrict the local server to its own origin and session key.
-use super::projects;
+use super::{
+    policy::{self, Role},
+    projects,
+};
 use axum::{
-    extract::{Request, State},
+    extract::{MatchedPath, Request, State},
     http::{header, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -33,6 +36,17 @@ pub(super) async fn guard(
     {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // The only person who can reach a local session owns every project in it.
+    let role = Role::Owner;
+    if let Some(route) = req.extensions().get::<MatchedPath>() {
+        match policy::required(req.method(), route.as_str()) {
+            None => return StatusCode::METHOD_NOT_ALLOWED.into_response(),
+            Some(needed) if !policy::allows(role, needed) => {
+                return StatusCode::FORBIDDEN.into_response()
+            }
+            Some(_) => {}
+        }
+    }
     let path = req.uri().path();
     let image_worker = path == "/image-import.js";
     if path.starts_with("/api/") && path != "/api/projects" && !path.starts_with("/api/projects/") {
@@ -48,15 +62,21 @@ pub(super) async fn guard(
         }
     }
     let mut res = next.run(req).await;
-    let headers = res.headers_mut();
-    headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    headers.insert(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; worker-src 'self'; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'".parse().unwrap());
+    harden(&mut res);
     if image_worker {
-        headers.insert(
+        res.headers_mut().insert(
             header::CONTENT_SECURITY_POLICY,
             "default-src 'none'; connect-src https:".parse().unwrap(),
         );
     }
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     res
+}
+
+/// Headers for every response: no caching, no framing and no outside content.
+pub(super) fn harden(res: &mut Response) {
+    let headers = res.headers_mut();
+    headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    headers.insert(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; worker-src 'self'; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'".parse().unwrap());
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
 }
