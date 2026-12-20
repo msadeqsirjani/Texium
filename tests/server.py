@@ -39,7 +39,8 @@ class Client:
             text = res.read().decode(errors="replace")
         finally:
             conn.close()
-        assert res.status == status, (method, path, res.status, text[:300])
+        allowed = status if isinstance(status, (tuple, set)) else (status,)
+        assert res.status in allowed, (method, path, res.status, text[:300])
         assert res.getheader("Cache-Control") == "no-store" or res.status in (403, 421)
         self.set_cookie = res.getheader("Set-Cookie") or ""
         found = re.match(rf"{re.escape(self.name)}=([^;]*)", self.set_cookie)
@@ -252,12 +253,105 @@ def main():
             assert not list((data / "projects").glob("*/.secret"))
             ada.request("DELETE", f"/api/admin/users/{them}", 409)
 
+            # Share a project: invite Bo as Viewer, change the role, then remove him.
+            at = {"X_Texium_Project": made}
+            invite = lambda status, email, role="viewer": ada.request(
+                "POST", "/api/sharing/invites", status, {"email": email, "role": role}, **at)
+            invite(409, "ADA@example.org")
+            invite(400, "bo@example.org", "owner")
+            invite(400, "not an email")
+            invite(200, "bo@example.org", "editor")
+            sent = invite(200, "bo@example.org")
+            assert sent["invite"]["role"] == "viewer" and "/invite#" in sent["link"]
+            token = sent["link"].split("#")[1]
+            secrets.append(token)
+            bo.request("POST", "/api/sharing/invites", 404, {"email": "cy@example.org", "role": "viewer"}, **at)
+            sharing = ada.request("GET", "/api/sharing", 200, **at)
+            assert sharing["owner"]["email"] == "ada@example.org" and sharing["members"] == []
+            assert [i["email"] for i in sharing["invites"]] == ["bo@example.org"] and not sharing["linkSharing"]
+            assert [i["project"] for i in bo.request("GET", "/api/invites", 200)] == ["Thesis 2026"]
+            offer = bo.request("POST", "/api/invite", 200, {"token": token})
+            assert offer == {"project": "Thesis 2026", "sender": "Ada Lovelace", "email": "bo@example.org", "role": "viewer"}
+            guest.request("POST", "/api/invite", 401, {"token": token})
+            assert bo.request("POST", "/api/invite", 200, {"token": token, "accept": True}) == {"id": made}
+            bo.request("POST", "/api/invite", 410, {"token": token, "accept": True})
+            assert bo.request("GET", "/api/invites", 200) == []
+            shared = next(p for p in bo.request("GET", "/api/projects", 200) if p["id"] == made)
+            assert shared["role"] == "viewer" and shared["meta"]["sharedBy"] == "Ada Lovelace"
+            assert bo.request("GET", "/api/project", 200, **at)["role"] == "viewer"
+            assert "links" not in bo.request("GET", "/api/sharing", 200, **at)
+
+            # Each role is refused below its requirement. Allowed requests carry a stale
+            # file tree or a bad body, so they change nothing.
+            rank = ["restricted", "viewer", "reviewer", "editor", "owner"]
+            routes = [("GET", "/api/source", None, "restricted"), ("GET", "/api/archive", None, "restricted"),
+                      ("GET", "/api/comments", None, "viewer"), ("GET", "/api/changes", None, "viewer"),
+                      ("GET", "/api/history", None, "viewer"), ("GET", "/api/review", None, "viewer"),
+                      ("GET", "/api/sharing", None, "viewer"), ("PUT", "/api/comments", "[", "reviewer"),
+                      ("PUT", "/api/source", "x", "editor"), ("PUT", "/api/changes", "[", "editor"),
+                      ("DELETE", "/api/output", None, "editor"), ("PUT", "/api/files/x.tex", "", "editor"),
+                      ("POST", "/api/sharing/invites", {"email": "x@example.org", "role": "nobody"}, "owner"),
+                      ("PUT", "/api/sharing/links", {}, "owner"), ("POST", "/api/sharing/owner", {}, "owner"),
+                      ("PUT", f"/api/sharing/members/{them}", {}, "owner"), ("DELETE", "/api/sharing/invites/0", None, "owner")]
+            def check(client, role):
+                for method, path, body, needed in routes:
+                    refused = rank.index(role) < rank.index(needed)
+                    client.request(method, path, 403 if refused else (200, 204, 400, 404, 409, 412), body,
+                                   X_Texium_Tree="999999", **at)
+            people = {person["email"]: person for person in ada.request("GET", "/api/admin/users", 200)}
+            for role in ("viewer", "reviewer", "editor"):
+                ada.request("PUT", f"/api/sharing/members/{them}", 200, {"role": role}, **at)
+                check(bo, role)
+            ada.request("PUT", f"/api/sharing/members/{them}", 400, {"role": "owner"}, **at)
+            text = bo.request("GET", "/api/source", 200, **at)
+            bo.request("PUT", "/api/source", 200, text + "\n% Bo", If_Match=bo.etag, **at)
+            bo.request("PUT", f"/api/projects/{made}", 403, meta | {"displayName": "Bo's"})
+            bo.request("PUT", f"/api/projects/{made}", 200, meta | {"starred": False})
+            assert ada.request("GET", "/api/projects", 200)[0]["meta"]["starred"]
+
+            # Sharing links. A Viewer by link sees neither comments, history nor members.
+            ada.request("PUT", "/api/sharing/links", 200, {"enabled": True}, **at)
+            links = ada.request("GET", "/api/sharing", 200, **at)["links"]
+            assert sorted(links) == ["editor", "viewer"] and all("/join#" in link for link in links.values())
+            _, dee_link = link(command(binary, "add-user", "dee@example.org", "--name", "Dee", "--data", data), "activate")
+            dee = new()
+            dee.request("POST", "/api/password", 200, {"token": dee_link, "name": "Dee", "password": "dee's password"})
+            view = links["viewer"].split("#")[1]
+            assert dee.request("POST", "/api/join", 200, {"token": view}) == {"project": "Thesis 2026", "owner": "Ada Lovelace", "role": "viewer"}
+            dee.request("GET", "/api/project", 404, **at)
+            assert dee.request("POST", "/api/join", 200, {"token": view, "accept": True}) == {"id": made}
+            assert dee.request("GET", "/api/project", 200, **at)["role"] == "restricted"
+            check(dee, "restricted")
+            assert ada.request("GET", "/api/sharing", 200, **at)["members"][0]["email"] == "bo@example.org"
+            dee.request("POST", "/api/join", 404, {"token": "f" * 64})
+            ada.request("PUT", "/api/sharing/links", 200, {"enabled": False}, **at)
+            dee.request("GET", "/api/project", 404, **at)
+            assert dee.request("GET", "/api/projects", 200) == []
+            dee.request("POST", "/api/join", 404, {"token": view})
+            ada.request("PUT", "/api/sharing/links", 200, {"enabled": True}, **at)
+            assert ada.request("GET", "/api/sharing", 200, **at)["links"] == links
+            dee.request("POST", "/api/join", 200, {"token": links["editor"].split("#")[1], "accept": True})
+            assert dee.request("GET", "/api/project", 200, **at)["role"] == "editor"
+
+            # Give the project to Bo. Ada stays as an Editor and can leave.
+            people = {person["email"]: person for person in ada.request("GET", "/api/admin/users", 200)}
+            ada.request("POST", "/api/sharing/owner", 400, {"user": people["dee@example.org"]["id"]}, **at)
+            ada.request("POST", "/api/sharing/owner", 200, {"user": them}, **at)
+            assert ada.request("GET", "/api/project", 200, **at)["role"] == "editor"
+            ada.request("PUT", "/api/sharing/links", 403, {"enabled": False}, **at)
+            bo.request("DELETE", "/api/sharing/membership", 409, **at)
+            bo.request("PUT", f"/api/projects/{made}", 200, meta | {"displayName": "Thesis by Bo"})
+            ada.request("DELETE", "/api/sharing/membership", 200, **at)
+            ada.request("GET", "/api/project", 404, **at)
+            bo.request("DELETE", f"/api/sharing/members/{people['ada@example.org']['id']}", 404, **at)
+            assert all(p["id"] != made for p in ada.request("GET", "/api/projects", 200))
+
         # Sessions survive a restart. Nothing readable is stored.
         with serving(binary, data, "--url", "https://tex.example.org", "--trust-users") as (output, _):
             assert "setup" not in output and "https://tex.example.org/" in output
         with sqlite3.connect(data / "texium.db") as db:
             stored = "\n".join(db.iterdump())
-            assert stored.count("$argon2id$v=19$m=19456,t=2,p=1$") == 2
+            assert stored.count("$argon2id$v=19$m=19456,t=2,p=1$") == 3
             assert not [secret for secret in secrets if secret in stored]
             actions = [row[0] for row in db.execute("SELECT action FROM audit ORDER BY id")]
             assert {"set up server", "add user", "activate account", "change password", "reset password", "sign in",
@@ -290,6 +384,7 @@ def main():
         print("Verified setup, activation, login limits, password changes, resets and sessions")
         print("Verified host, origin and cookie rules, proxy addresses and stored secrets")
         print("Verified private projects, administration and import")
+        print("Verified invites, roles on every route, sharing links, ownership transfer and leaving")
 
 
 if __name__ == "__main__":
