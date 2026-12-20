@@ -1,5 +1,10 @@
 Third-party software bundled in the Texium web editor.
 
+Overleaf Community Edition (adapted source code)
+Copyright (c) Overleaf, 2014-2025. GNU Affero General Public License, version 3.
+https://github.com/overleaf/overleaf
+See the LICENSE and NOTICE files of Texium.
+
 Material Symbols Rounded
 Apache License
                            Version 2.0, January 2004
