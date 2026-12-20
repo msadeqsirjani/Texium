@@ -11,13 +11,26 @@ const layoutIcons:Record<string,LucideIcon>={
 // Toolbar menus name their leading icon.
 const itemIcons={inline:InlineMath,display:DisplayMath,upload:UploadFilled,inbox:Inbox,folder:FolderOpen,web:Public,bullets:List,numbers:ListOrdered};
 export type MenuItem={label:string;icon?:keyof typeof itemIcons;run?:(()=>void);children?:MenuItem[];shortcut?:string;disabled?:boolean;
-    checked?:boolean;trailing?:boolean;radio?:boolean;heading?:boolean};
+    checked?:boolean;trailing?:boolean;radio?:boolean;heading?:boolean;
+    // A text field instead of a command. Enter passes its value on.
+    input?:{value:string;submit:(value:string)=>void}};
 type Options={anchor:HTMLElement;items:MenuItem[];close:(restore:boolean)=>void;switchMenu:(direction:number)=>void;
     last?:boolean;header?:boolean};
 const enabled=(menu:HTMLElement)=>Array.from(menu.querySelectorAll<HTMLButtonElement>(":scope > button:not(:disabled):not(.menuBack)"));
 const apple=/Mac|iPhone|iPad/.test(navigator.platform);
 function shortcut(text:string){
     return apple?text.replace("Mod+","⌘ ").replace("Alt+","⌥ ").replace("Shift+","⇧ "):text.replace("Mod+","Ctrl+");
+}
+// Adapted from Overleaf (pdf-zoom-dropdown.tsx). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only.
+function MenuInput({label,value,submit,close}:{label:string;value:string;submit:(value:string)=>void;close:()=>void}){
+    const [text,setText]=useState(value);
+    return <div className="menuInput"><input type="text" inputMode="numeric" aria-label={label} value={text}
+        onFocus={event=>event.target.select()} onChange={event=>setText(event.target.value.replace(/[^0-9%]/g,""))}
+        onKeyDown={event=>{
+            // Arrow keys, Tab and Escape keep moving through the menu.
+            if(!["ArrowUp","ArrowDown","Tab","Escape"].includes(event.key))event.stopPropagation();
+            if(event.key==="Enter"&&/\d/.test(text)){event.preventDefault();close();submit(text);}
+        }}/></div>;
 }
 function Level(props:Options & {depth:number;back?:()=>void}){
     const {anchor,items,close,switchMenu,depth,back}=props;
@@ -99,8 +112,9 @@ function Level(props:Options & {depth:number;back?:()=>void}){
             aria-label={anchor.dataset.label||anchor.title||anchor.textContent?.trim()||"Actions"} ref={ref}
             onKeyDown={keydown} onScroll={()=>collapse()}>
             {depth>0&&<button className="menuBack" onClick={back} role="menuitem" tabIndex={-1}><ChevronRight/>{anchor.dataset.label}</button>}
-            {items.map(({label,icon,trailing,run,children,heading,disabled,checked,radio,shortcut:keys},index)=>{
+            {items.map(({label,icon,trailing,run,children,heading,disabled,checked,radio,shortcut:keys,input},index)=>{
                 const leading=items.some(entry=>entry.checked!==undefined&&!entry.trailing||entry.label in layoutIcons);
+                if(input)return <MenuInput key={index} label={label} {...input} close={()=>close(true)}/>;
                 if(heading)return <div key={index} className="menuHeading" role={label?"presentation":"separator"}>{label}</div>;
                 const Layout=label in layoutIcons?layoutIcons[label]:undefined;
                 const Icon=icon?itemIcons[icon]:Layout??(checked&&!trailing?Check:undefined);

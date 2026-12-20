@@ -241,7 +241,7 @@ $("prev").onclick = () => jump(-1);
 $("next").onclick = () => jump(1);
 export function resize(factor: number) {
     if (!state.pdf) return;
-    state.zoom = factor ? Math.max(.25, Math.min(4, Number((viewer.firstElementChild as HTMLElement).dataset.scale) * factor)) : 0;
+    state.zoom = factor ? Math.max(.1*4/3, Math.min(9.99*4/3, Number((viewer.firstElementChild as HTMLElement).dataset.scale) * factor)) : 0;
     render().catch(report);
 }
 $("plus").onclick = () => resize(1.2);
@@ -252,7 +252,10 @@ export function setZoom(value: string) {
     state.zoom = value === "width" || state.fitPage || fitHeight ? 0 : value === "actual" ? 4/3 : Number(value)/75;
     render().catch(report);
 }
+// Accept zoom values between 10% and 999%.
+const customZoom = (text: string) => setZoom(String(Math.max(10, Math.min(999, Number(text.replace(/%/g, ""))))));
 $("zoom").onclick = () => popup($("zoom"), [
+    {label:"Custom zoom",input:{value:$("zoomLabel").textContent!,submit:customZoom}}, section(),
     item("Zoom in",()=>resize(1.2),"Mod++"), item("Zoom out",()=>resize(1/1.2),"Mod+-"),
     item("Fit to width",()=>setZoom("width"),"Mod+0"), item("Fit to height",()=>setZoom("height"),"Mod+9"),
     section(), item("Presentation mode",present,null,!document.fullscreenEnabled),
