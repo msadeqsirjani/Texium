@@ -205,6 +205,20 @@ try {
     await bo.keyboard.type(" Bo too.");
     await ada.locator(".cm-content",{hasText:"Ada was here. Bo too."}).waitFor({timeout:5000});
     await ada.locator('#state:text-is("Saved")').waitFor();await bo.locator('#state:text-is("Saved")').waitFor();
+    // Each sees the other's name on the cursor and in the header, and can go there.
+    await ada.locator(".remoteCursor").waitFor();
+    const cursor=(await ada.locator(".remoteCursor").boundingBox())!;
+    await ada.mouse.move(cursor.x+1,cursor.y+cursor.height/2,{steps:3});
+    await ada.locator(".cursorLabel",{hasText:"Ellas"}).waitFor();await shot(ada,"presence");
+    assert.equal(await ada.locator("#onlineUsers button").count(),1);
+    const circle=(await ada.locator("#onlineUsers .onlineCircle").boundingBox())!;
+    assert.deepEqual([circle.width,circle.height],[24,24]);
+    await ada.click('#tree button[title="sections/introduction.tex"]');await ada.locator('#filename[title="sections/introduction.tex"]').waitFor();
+    await bo.locator('#onlineUsers button[aria-label="Ada Lovelace, in sections/introduction.tex"]').waitFor();
+    await bo.locator(".remoteCursor").waitFor({state:"detached"});
+    await ada.click('#onlineUsers button[aria-label="Ellas, in main.tex"]');
+    await ada.locator('#filename[title="main.tex"]').waitFor();
+    await ada.locator(".cm-activeLine",{hasText:"Bo too."}).waitFor();
     await bo.click("[data-action=history]");
     await bo.locator(".revision").first().locator(".revisionUser",{hasText:"Ada Lovelace"}).waitFor();
     await bo.locator(".revision").first().locator(".revisionUser",{hasText:"You"}).waitFor();
@@ -218,7 +232,8 @@ try {
     await choose(ada,"Role of bo@example.org","Remove access");
     await ada.locator(".confirmChange").getByRole("button",{name:"Confirm"}).click();await ada.getByText("Access removed.").waitFor();
     assert.equal(await ada.locator(".projectMember",{hasText:"bo@example.org"}).count(),0);
-    await bo.reload();await at(bo,"/");await dashboard(bo);
+    // Bo's open editor leaves the project by itself.
+    await at(bo,"/");await dashboard(bo);
     console.log("Invite, Viewer and Editor roles, link sharing and removal passed");
 
     // An invite waits on the project list. Leaving works from the trash.

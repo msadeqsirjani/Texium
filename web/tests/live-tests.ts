@@ -114,6 +114,25 @@ try{
     assert(disk.includes("left side")&&disk.includes("right side"),disk);
     console.log("Two tabs typing at once share one text");
 
+    // Each tab shows where the other's cursor is, also while text above it changes.
+    const top=async()=>(await left.locator(".remoteCursor").boundingBox())!.y;
+    await right.locator(".cm-line",{hasText:"Second line"}).click();
+    await left.locator(".remoteCursor").waitFor();await sleep(600);
+    const second=await top();
+    const row=(await left.locator(".cm-line",{hasText:"Second line"}).boundingBox())!;
+    assert(Math.abs(second-row.y)<row.height,"the cursor is on another line");
+    await left.locator(".cm-line",{hasText:"First line"}).click();await left.keyboard.press("Home");await left.keyboard.press("Enter");
+    await sleep(600);assert(Math.abs(await top()-second-row.height)<3,"the cursor did not move with its line");
+    await left.keyboard.press("Backspace");
+    await right.locator(".cm-line",{hasText:"First line"}).click();await sleep(600);
+    assert(await top()<second-row.height/2,"the cursor did not follow a click");
+    const passing=await browser.newPage();
+    await passing.goto(url.origin+"/?project=root"+url.hash);await passing.click('#tree button[title="shared.tex"]');
+    await left.waitForFunction(()=>document.querySelectorAll(".remoteCursor").length===2);
+    await passing.close({runBeforeUnload:true});
+    await left.waitForFunction(()=>document.querySelectorAll(".remoteCursor").length===1,undefined,{timeout:5000});
+    console.log("Cursors of other tabs follow edits and disappear with the tab");
+
     // A file made elsewhere appears in the open tabs at once.
     const project=await (await api.get("project")).json();
     const created=await fetch(url.origin+"/api/files/later.tex",{method:"PUT",
@@ -134,10 +153,11 @@ try{
     await right.locator(".cm-line",{hasText:"Second line"}).click();await right.keyboard.press("End");
     await right.keyboard.type(" offline");
     await right.getByText("Lost Connection").waitFor({timeout:15000});
-    await right.getByText(/Reconnecting in \d+ secs\./).waitFor();
+    // Waits grow. During a long one, only the button explains a quick return.
+    await right.getByText(/Reconnecting in (?:[89]|10) secs\./).waitFor({timeout:40000});
     await right.unroute("**/api/live/**");
-    await right.getByRole("button",{name:"Try Now"}).click();
-    await right.getByText("Lost Connection").waitFor({state:"hidden",timeout:15000});
+    await right.getByRole("button",{name:"Try Now"}).dispatchEvent("click");
+    await right.getByText("Lost Connection").waitFor({state:"hidden",timeout:3000});
     await left.locator(".cm-content",{hasText:"Second line offline"}).waitFor({timeout:15000});
     console.log("Lost connection notice and reconnecting passed");
 
