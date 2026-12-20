@@ -1,7 +1,7 @@
 //! Project metadata, editor preferences and source reads and saves.
 use super::{
-    change, compile::compile_settings, error, history, projects, read_source, revision, selected,
-    Failure, Session, LIMIT,
+    change, compile::compile_settings, error, history, read_source, revision, selected, Failure,
+    Session, LIMIT,
 };
 use axum::{
     extract::RawQuery,
@@ -17,19 +17,32 @@ use texium_core::Build;
 pub(super) async fn project(
     Extension(session): Extension<Arc<Session>>,
 ) -> Result<String, Failure> {
+    let preferences = saved_preferences(&session);
+    describe(&session, preferences)
+}
+
+pub(super) fn saved_preferences(session: &Session) -> Option<serde_json::Value> {
+    let text = read_source(session.root.join(".texium/editor.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// What the editor needs to know when it opens a project.
+pub(super) fn describe(
+    session: &Session,
+    preferences: Option<serde_json::Value>,
+) -> Result<String, Failure> {
     let dir = session.root.canonicalize().map_err(error)?;
-    let main = compile_settings(&session)?.main;
+    let main = compile_settings(session)?.main;
     let tree = session.tree.lock().map_err(error)?;
     Ok(serde_json::json!({
-        "name": projects::display_name(&dir).unwrap_or_else(||dir.file_name().unwrap_or_default().to_string_lossy().into_owned()),
+        "name": session.title().unwrap_or_else(||dir.file_name().unwrap_or_default().to_string_lossy().into_owned()),
         "files": tree.files, "folders":tree.folders,"assets":tree.assets,"generation":tree.generation,
         "version": env!("CARGO_PKG_VERSION"),
         "engine": Build::from_project(&session.root.join(&main), None).ok().map(|job| job.engine().executable()),
         "main": main,
         "runtime": dir.join("Texium.runtime.lock").is_file(),
         "locked": dir.join("Texium.lock").is_file(),
-        "preferences": read_source(session.root.join(".texium/editor.json")).ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()),
+        "preferences": preferences,
     })
     .to_string())
 }
@@ -38,11 +51,21 @@ pub(super) async fn preferences(
     Extension(session): Extension<Arc<Session>>,
     body: String,
 ) -> Result<StatusCode, Failure> {
-    if body.len() > 4096
-        || !serde_json::from_str::<serde_json::Value>(&body).is_ok_and(|v| v.is_object())
-    {
-        return Err((StatusCode::BAD_REQUEST, "Invalid editor preferences".into()));
+    check_preferences(&body)?;
+    save_preferences(&session, &body)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(super) fn check_preferences(
+    body: &str,
+) -> Result<serde_json::Map<String, serde_json::Value>, Failure> {
+    match serde_json::from_str(body) {
+        Ok(serde_json::Value::Object(values)) if body.len() <= 4096 => Ok(values),
+        _ => Err((StatusCode::BAD_REQUEST, "Invalid editor preferences".into())),
     }
+}
+
+pub(super) fn save_preferences(session: &Session, body: &str) -> Result<(), Failure> {
     let dir = &session.root.join(".texium");
     fs::create_dir_all(dir).map_err(error)?;
     if !fs::symlink_metadata(dir).map_err(error)?.is_dir() {
@@ -51,7 +74,7 @@ pub(super) async fn preferences(
     let mut file = tempfile::NamedTempFile::new_in(dir).map_err(error)?;
     file.write_all(body.as_bytes()).map_err(error)?;
     file.persist(dir.join("editor.json")).map_err(error)?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 pub(super) async fn source(

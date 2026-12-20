@@ -59,8 +59,7 @@ fn run_document_tool(
     } else {
         command.args(["--sandbox", "--from=latex", "--to", format]);
         if format == "html" {
-            let title =
-                super::projects::display_name(&session.root).unwrap_or_else(|| "Texium".into());
+            let title = session.title().unwrap_or_else(|| "Texium".into());
             command.args(["--standalone", "--metadata", &format!("pagetitle={title}")]);
         }
         // Pandoc's sandbox cannot resolve included source files itself.

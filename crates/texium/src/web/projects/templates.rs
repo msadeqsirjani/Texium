@@ -48,6 +48,15 @@ pub(super) fn create_project(
     vacant()?;
     let stage = tempfile::tempdir_in(base).map_err(error)?;
     let root = stage.path();
+    fill(root, template, body)?;
+    vacant()?;
+    fs::rename(root, &target).map_err(error)?;
+    let id = library.register(target).map_err(error)?;
+    Ok(serde_json::json!({"id":id}).to_string())
+}
+
+/// Write the first files of a project into an empty folder.
+pub(in crate::web) fn fill(root: &Path, template: &str, body: &[u8]) -> Result<(), Failure> {
     match template {
         "blank" => {
             texium_core::init(root).map_err(error)?;
@@ -104,8 +113,5 @@ Summarize the results.
         }
         _ => return Err(bad("Unknown template.")),
     }
-    vacant()?;
-    fs::rename(root, &target).map_err(error)?;
-    let id = library.register(target).map_err(error)?;
-    Ok(serde_json::json!({"id":id}).to_string())
+    Ok(())
 }

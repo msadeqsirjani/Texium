@@ -48,7 +48,7 @@ pub(super) async fn guard(
         }
     }
     let path = req.uri().path();
-    let image_worker = path == "/image-import.js";
+    let path_name = path.to_owned();
     if path.starts_with("/api/") && path != "/api/projects" && !path.starts_with("/api/projects/") {
         let id = match headers.get("x-texium-project") {
             None => "root",
@@ -62,21 +62,21 @@ pub(super) async fn guard(
         }
     }
     let mut res = next.run(req).await;
-    harden(&mut res);
-    if image_worker {
-        res.headers_mut().insert(
-            header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; connect-src https:".parse().unwrap(),
-        );
-    }
+    harden(&mut res, &path_name);
     res
 }
 
 /// Headers for every response: no caching, no framing and no outside content.
-pub(super) fn harden(res: &mut Response) {
+pub(super) fn harden(res: &mut Response, path: &str) {
     let headers = res.headers_mut();
     headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    headers.insert(header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; worker-src 'self'; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'".parse().unwrap());
+    // The worker that imports figures fetches images from other sites and does nothing else.
+    let policy = if path == "/image-import.js" {
+        "default-src 'none'; connect-src https:"
+    } else {
+        "default-src 'none'; script-src 'self'; worker-src 'self'; font-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src blob:; frame-ancestors 'none'; base-uri 'none'"
+    };
+    headers.insert(header::CONTENT_SECURITY_POLICY, policy.parse().unwrap());
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
     headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
 }

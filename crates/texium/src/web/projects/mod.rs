@@ -3,7 +3,7 @@ mod archive;
 mod templates;
 mod workspace;
 use super::{error, files, read_source, Failure, Session, DEFAULT_SOURCE};
-pub(super) use archive::{bundle, export, review};
+pub(super) use archive::{bundle, export, pack_all, review};
 use axum::{
     extract::{Path as Route, State},
     http::StatusCode,
@@ -17,8 +17,8 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
-pub(super) use templates::create;
-pub(super) use workspace::{save_settings, save_theme, settings};
+pub(super) use templates::{create, fill};
+pub(super) use workspace::{check_settings, is_theme, save_settings, save_theme, settings};
 
 pub(in crate::web) const FOLDER: &str = "Texium Projects";
 pub(in crate::web) const MAX_ARCHIVE: usize = 32 * 1024 * 1024;
@@ -33,7 +33,7 @@ struct Entry {
 #[derive(Default)]
 pub(super) struct Library(Mutex<HashMap<String, Entry>>);
 
-fn bad(message: impl ToString) -> Failure {
+pub(super) fn bad(message: impl ToString) -> Failure {
     (StatusCode::BAD_REQUEST, message.to_string())
 }
 fn real_dir(path: &Path) -> bool {
@@ -121,22 +121,13 @@ impl Library {
         if let Some(session) = &entry.session {
             return Ok(session.clone());
         }
-        read_source(entry.root.join(DEFAULT_SOURCE)).map_err(error)?;
-        let session = Arc::new(Session {
-            root: entry.root.clone(),
-            tree: Mutex::new(files::Tree::scan(&entry.root, 0).map_err(error)?),
-            writer: Mutex::new(()),
-            comment_writer: Mutex::new(()),
-            active: Mutex::default(),
-            report: Mutex::default(),
-            preview: Mutex::default(),
-        });
+        let session = Arc::new(Session::open(entry.root.clone())?);
         entry.session = Some(session.clone());
         Ok(session)
     }
 }
 
-fn metadata(raw: &str) -> Result<serde_json::Value, Failure> {
+pub(super) fn metadata(raw: &str) -> Result<serde_json::Value, Failure> {
     let value: serde_json::Value = serde_json::from_str(raw).map_err(bad)?;
     let status = value["status"]
         .as_str()
@@ -231,26 +222,31 @@ fn project_list(library: &Library) -> Result<String, Failure> {
             if !real_dir(&root) || (root != Path::new(".") && !real_dir(Path::new(FOLDER))) {
                 return item;
             }
-            if let Ok(tree) = files::Tree::scan(&root, 0) {
-                let edited = tree
-                    .files
-                    .iter()
-                    .chain(&tree.assets)
-                    .filter_map(|name| fs::symlink_metadata(root.join(name)).ok()?.modified().ok())
-                    .max()
-                    .unwrap_or(UNIX_EPOCH);
-                item["modified"] = serde_json::json!(edited
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis());
-                item["bibliographies"] = serde_json::json!(tree
-                    .files
-                    .iter()
-                    .filter(|f| f.ends_with(".bib"))
-                    .collect::<Vec<_>>());
-            }
+            summarize(&root, &mut item);
             item
         })
         .collect::<Vec<_>>();
     Ok(serde_json::json!(projects).to_string())
+}
+
+/// Add the time of the last change and the bibliographies to a project in a list.
+pub(super) fn summarize(root: &Path, item: &mut serde_json::Value) {
+    if let Ok(tree) = files::Tree::scan(root, 0) {
+        let edited = tree
+            .files
+            .iter()
+            .chain(&tree.assets)
+            .filter_map(|name| fs::symlink_metadata(root.join(name)).ok()?.modified().ok())
+            .max()
+            .unwrap_or(UNIX_EPOCH);
+        item["modified"] = serde_json::json!(edited
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis());
+        item["bibliographies"] = serde_json::json!(tree
+            .files
+            .iter()
+            .filter(|f| f.ends_with(".bib"))
+            .collect::<Vec<_>>());
+    }
 }

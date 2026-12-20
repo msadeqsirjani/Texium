@@ -28,13 +28,18 @@ pub(super) async fn index() -> Html<String> {
         "dark" => "dark",
         _ => "system",
     };
-    page(mode)
+    page(mode, false)
 }
 
-/// The page that loads every screen. `mode` is light, dark or system.
-pub(super) fn page(mode: &str) -> Html<String> {
+/// The page that loads every screen, with a light, dark or system theme. Scripts
+/// look at data-mode to tell a server with accounts from a local session.
+pub(super) fn page(theme: &str, server: bool) -> Html<String> {
+    let mode = if server { "server" } else { "local" };
     let page = embedded("index.html").map_or("", |(_, data)| {
         std::str::from_utf8(data).unwrap_or_default()
     });
-    Html(page.replace(r#"data-theme="system""#, &format!(r#"data-theme="{mode}""#)))
+    Html(page.replace(
+        r#"data-theme="system""#,
+        &format!(r#"data-theme="{theme}" data-mode="{mode}""#),
+    ))
 }

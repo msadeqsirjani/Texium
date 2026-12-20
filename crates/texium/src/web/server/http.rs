@@ -1,11 +1,17 @@
 //! Requests for signing in and managing one's own account.
-use super::super::{assets, auth, error, Failure};
+use super::super::{
+    assets, auth, error,
+    policy::{self, Capability},
+    Failure,
+};
 use super::{
     accounts::{self, Purpose, User, SESSION_SECONDS},
-    now, Server,
+    library, now,
+    store::{self, Setting},
+    Server,
 };
 use axum::{
-    extract::{ConnectInfo, MatchedPath, Request, State},
+    extract::{ConnectInfo, MatchedPath, RawQuery, Request, State},
     http::{header, HeaderMap, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Redirect, Response},
@@ -24,18 +30,47 @@ pub struct Visitor {
     pub user: User,
     token: String,
 }
-type Guest = Extension<Option<Visitor>>;
+pub type Guest = Extension<Option<Visitor>>;
 
-const PAGES: &[&str] = &["/login", "/setup", "/activate", "/reset"];
+enum Gate {
+    Open,
+    SignedIn,
+    Admin,
+    Project(Capability),
+}
 
-// Routes that work without an account. Every other route needs a session.
-fn open_to_all(method: &Method, route: &str) -> bool {
-    matches!(
-        (method.as_str(), route),
-        ("GET" | "HEAD", "/" | "/{asset}")
-            | ("GET" | "POST", "/api/session")
-            | ("POST", "/api/setup" | "/api/link" | "/api/password")
-    ) || (*method == Method::GET && PAGES.contains(&route))
+// What a route needs before its handler runs. A route without an entry is refused.
+fn gate(method: &Method, route: &str) -> Option<Gate> {
+    let gate = match (method.as_str(), route) {
+        ("GET", "/login" | "/setup" | "/activate" | "/reset")
+        | ("GET" | "POST", "/api/session")
+        | ("POST", "/api/setup" | "/api/link" | "/api/password") => Gate::Open,
+        ("GET", "/account")
+        | ("DELETE", "/api/session")
+        | ("PUT", "/api/account" | "/api/account/password")
+        | ("GET" | "DELETE", "/api/account/sessions") => Gate::SignedIn,
+        ("GET", "/admin")
+        | ("GET" | "POST", "/api/admin/users")
+        | ("PUT" | "DELETE", "/api/admin/users/{id}")
+        | ("POST", "/api/admin/users/{id}/link") => Gate::Admin,
+        // The handler saves only the settings that the role allows.
+        ("PUT", "/api/preferences") => Gate::Project(Capability::Read),
+        // "/" itself sends visitors without a session to the login page.
+        _ => match policy::required(method, route)? {
+            Capability::Asset => Gate::Open,
+            Capability::Workspace => Gate::SignedIn,
+            needed => Gate::Project(needed),
+        },
+    };
+    Some(gate)
+}
+
+// Account requests carry JSON. Project requests also carry sources and archives.
+fn needs_json(path: &str) -> bool {
+    !path.starts_with("/api/")
+        || ["session", "setup", "link", "password", "account", "admin"]
+            .iter()
+            .any(|name| path[5..].split('/').next() == Some(name))
 }
 
 impl Server {
@@ -84,6 +119,7 @@ impl Server {
 
 /// Check host, origin, body type and session before any handler runs.
 pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_owned();
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
     if host.is_none_or(|h| !h.eq_ignore_ascii_case(server.host())) {
@@ -97,9 +133,10 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
     if !reads {
         // Another site can make a browser send the cookie, but not this origin or body type.
         let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
-        let json = headers
-            .get(header::CONTENT_TYPE)
-            .is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
+        let json = !needs_json(&path)
+            || headers
+                .get(header::CONTENT_TYPE)
+                .is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
         if origin != Some(&server.origin) || !json {
             return StatusCode::FORBIDDEN.into_response();
         }
@@ -116,7 +153,7 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
     };
     let visit = match visitor {
         Ok(visit) => visit,
-        Err(failure) => return finish(failure.into_response()),
+        Err(failure) => return finish(failure.into_response(), &path),
     };
     let renewed = visit.as_ref().is_some_and(|visit| visit.renewed);
     let visitor = visit.zip(token).map(|(visit, token)| Visitor {
@@ -127,13 +164,42 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
         .extensions()
         .get::<MatchedPath>()
         .map(|path| path.as_str().to_owned());
-    if let (None, Some(route)) = (&visitor, route) {
-        if !open_to_all(req.method(), &route) {
-            return finish(if route.starts_with("/api/") {
-                (StatusCode::UNAUTHORIZED, "Log in to continue.").into_response()
-            } else {
-                Redirect::to("/login").into_response()
-            });
+    if let Some(route) = route {
+        let Some(gate) = gate(req.method(), &route) else {
+            return finish(StatusCode::METHOD_NOT_ALLOWED.into_response(), &path);
+        };
+        let refusal = match (&gate, &visitor) {
+            (Gate::Open, _) => None,
+            (_, None) if route.starts_with("/api/") => {
+                Some((StatusCode::UNAUTHORIZED, "Log in to continue.").into_response())
+            }
+            (_, None) => Some(Redirect::to("/login").into_response()),
+            (Gate::Admin, Some(visitor)) if !visitor.user.admin => {
+                Some(if reads && route == "/admin" {
+                    Redirect::to("/").into_response()
+                } else {
+                    (StatusCode::FORBIDDEN, "Only administrators can do this.").into_response()
+                })
+            }
+            _ => None,
+        };
+        if let Some(refusal) = refusal {
+            return finish(refusal, &path);
+        }
+        if let (Gate::Project(needed), Some(visitor)) = (gate, &visitor) {
+            let id = project_id(&req);
+            let user = visitor.user.id;
+            let opened = server
+                .clone()
+                .blocking(move |server| server.open(&id, user, needed))
+                .await;
+            match opened {
+                Ok((session, access)) => {
+                    req.extensions_mut().insert(session);
+                    req.extensions_mut().insert(access);
+                }
+                Err(failure) => return finish(failure.into_response(), &path),
+            }
         }
     }
     let token = visitor.as_ref().map(|visitor| visitor.token.clone());
@@ -146,15 +212,23 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
                 .insert(header::SET_COOKIE, server.cookie(&token, SESSION_SECONDS));
         }
     }
-    finish(res)
+    finish(res, &path)
 }
 
-fn finish(mut res: Response) -> Response {
-    auth::harden(&mut res);
+fn project_id(req: &Request) -> String {
+    req.headers()
+        .get("x-texium-project")
+        .and_then(|id| id.to_str().ok())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn finish(mut res: Response, path: &str) -> Response {
+    auth::harden(&mut res, path);
     res
 }
 
-fn fields<const N: usize>(body: &str, names: [&str; N]) -> Result<[String; N], Failure> {
+pub fn fields<const N: usize>(body: &str, names: [&str; N]) -> Result<[String; N], Failure> {
     let value: Value = serde_json::from_str(body)
         .map_err(|_| (StatusCode::BAD_REQUEST, "Invalid request.".to_owned()))?;
     let mut missing = false;
@@ -175,21 +249,34 @@ fn describe(user: &User) -> Value {
     json!({"email": user.email, "name": user.name, "admin": user.admin})
 }
 
-pub async fn home(State(server): State<Arc<Server>>, visitor: Guest) -> Result<Redirect, Failure> {
-    if visitor.0.is_some() {
-        return Ok(Redirect::to("/account"));
+/// The project list, or one project with ?project=ID.
+pub async fn home(
+    State(server): State<Arc<Server>>,
+    visitor: Guest,
+    RawQuery(query): RawQuery,
+) -> Result<Response, Failure> {
+    if let Some(visitor) = visitor.0 {
+        let theme = server
+            .run(move |db| store::setting(db, visitor.user.id, Setting::Theme))
+            .await?;
+        return Ok(assets::page(theme.as_deref().unwrap_or("system"), true).into_response());
     }
     let ready = server.run(accounts::has_users).await?;
-    Ok(Redirect::to(if ready { "/login" } else { "/setup" }))
+    let page = if ready {
+        library::after_login(query.as_deref())
+    } else {
+        "/setup".into()
+    };
+    Ok(Redirect::to(&page).into_response())
 }
 
 /// Account pages. Their scripts read one-time tokens from the URL fragment,
 /// which browsers never send to the server.
 pub async fn page(visitor: Guest, route: MatchedPath) -> Response {
     if visitor.0.is_some() && route.as_str() == "/login" {
-        return Redirect::to("/account").into_response();
+        return Redirect::to("/").into_response();
     }
-    assets::page("system").into_response()
+    assets::page("system", true).into_response()
 }
 
 pub async fn session(State(server): State<Arc<Server>>, visitor: Guest) -> Result<String, Failure> {
@@ -334,7 +421,7 @@ pub async fn set_password(
         .await
 }
 
-fn me(visitor: Option<Visitor>) -> Result<Visitor, Failure> {
+pub fn me(visitor: Option<Visitor>) -> Result<Visitor, Failure> {
     visitor.ok_or((StatusCode::UNAUTHORIZED, "Log in to continue.".into()))
 }
 
@@ -427,7 +514,7 @@ impl Server {
         self.database.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// Run a short query away from the async threads.
-    async fn run<T: Send + 'static>(
+    pub async fn run<T: Send + 'static>(
         self: &Arc<Self>,
         query: impl FnOnce(&Connection) -> Result<T, Failure> + Send + 'static,
     ) -> Result<T, Failure> {
@@ -435,7 +522,7 @@ impl Server {
             .blocking(move |server| query(&server.db()))
             .await
     }
-    async fn blocking<T: Send + 'static>(
+    pub async fn blocking<T: Send + 'static>(
         self: Arc<Self>,
         work: impl FnOnce(&Server) -> Result<T, Failure> + Send + 'static,
     ) -> Result<T, Failure> {

@@ -8,9 +8,11 @@ use std::{
 };
 
 const FILE: &str = "texium.db";
+const LOCK: &str = "server.lock";
 
 // Append new migrations. Never edit one that has been released.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,7 +43,32 @@ CREATE TABLE audit (
     user_id INTEGER,
     action TEXT NOT NULL
 ) STRICT;
-"];
+",
+    "
+CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    owner_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX projects_owner ON projects(owner_id);
+CREATE TABLE user_projects (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'active',
+    starred INTEGER NOT NULL DEFAULT 0,
+    tags TEXT NOT NULL DEFAULT '[]',
+    last_opened INTEGER,
+    PRIMARY KEY (project_id, user_id)
+) STRICT;
+CREATE TABLE user_settings (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    theme TEXT,
+    tags TEXT,
+    editor TEXT
+) STRICT;
+",
+];
 
 fn failure(error: rusqlite::Error) -> io::Error {
     io::Error::other(format!("Server database: {error}"))
@@ -58,6 +85,34 @@ fn private(_path: &Path, _mode: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// Claim the data folder for one server. The lock lasts until the file closes.
+pub fn lock(dir: &Path) -> io::Result<fs::File> {
+    if !dir.join(FILE).is_file() {
+        match fs::read_dir(dir) {
+            Ok(entries) => {
+                if entries.flatten().any(|entry| entry.file_name() != LOCK) {
+                    return Err(io::Error::other(format!(
+                        "{} is not empty. Choose a new folder for the server data.",
+                        dir.display()
+                    )));
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => fs::create_dir_all(dir)?,
+            Err(error) => return Err(error),
+        }
+        private(dir, 0o700)?;
+    }
+    let file = fs::File::create(dir.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(io::Error::other(format!(
+            "Another Texium server already uses {}.",
+            dir.display()
+        ))),
+        Err(fs::TryLockError::Error(error)) => Err(error),
+    }
+}
+
 /// Open the database of an existing server, or create one if `create` is set.
 pub fn open(dir: &Path, create: bool) -> io::Result<Connection> {
     let path = dir.join(FILE);
@@ -71,19 +126,6 @@ pub fn open(dir: &Path, create: bool) -> io::Result<Connection> {
                 ),
             ));
         }
-        match fs::read_dir(dir) {
-            Ok(mut entries) => {
-                if entries.next().is_some() {
-                    return Err(io::Error::other(format!(
-                        "{} is not empty. Choose a new folder for the server data.",
-                        dir.display()
-                    )));
-                }
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => fs::create_dir_all(dir)?,
-            Err(error) => return Err(error),
-        }
-        private(dir, 0o700)?;
         fs::File::create_new(&path)?;
         private(&path, 0o600)?;
     }
@@ -143,7 +185,11 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("data");
         assert!(open(&dir, false).is_err());
+        let claimed = lock(&dir).unwrap();
+        assert!(lock(&dir).unwrap_err().to_string().contains("already uses"));
         open(&dir, true).unwrap();
+        drop(claimed);
+        lock(&dir).unwrap();
         // Opening again keeps the data and runs no migration twice.
         open(&dir, false).unwrap();
         #[cfg(unix)]
@@ -156,13 +202,14 @@ mod tests {
         let other = temp.path().join("paper");
         fs::create_dir(&other).unwrap();
         fs::write(other.join("main.tex"), "").unwrap();
-        assert!(open(&other, true).is_err());
+        assert!(lock(&other).is_err());
     }
 
     #[test]
     fn refuses_data_from_a_newer_version() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("data");
+        let _claimed = lock(&dir).unwrap();
         let db = open(&dir, true).unwrap();
         db.pragma_update(None, "user_version", 999).unwrap();
         drop(db);

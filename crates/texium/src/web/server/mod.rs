@@ -1,11 +1,14 @@
-//! `texium server`: accounts for several people. Projects and sharing follow the
-//! plan in docs/accounts-and-sharing.md; until then no project route exists here.
+//! `texium server`: accounts and projects for several people in one place.
+//! See docs/accounts-and-sharing.md for the plan.
 mod accounts;
+mod admin;
 mod db;
 mod http;
+mod library;
 mod limits;
+mod store;
 
-use super::{assets, Failure};
+use super::{assets, project_routes, projects::MAX_ARCHIVE, Failure, Session};
 use accounts::Purpose;
 use axum::{
     extract::DefaultBodyLimit,
@@ -15,6 +18,7 @@ use axum::{
 };
 use rusqlite::Connection;
 use std::{
+    collections::HashMap,
     io,
     net::{IpAddr, SocketAddr},
     path::PathBuf,
@@ -39,12 +43,22 @@ pub enum Command {
         data: PathBuf,
         email: String,
     },
+    Import {
+        data: PathBuf,
+        path: PathBuf,
+        owner: String,
+    },
 }
 
 struct Server {
     database: Mutex<Connection>,
     hashing: Mutex<()>,
     limits: limits::Limits,
+    data: PathBuf,
+    /// Projects in use, by id.
+    open: Mutex<HashMap<String, Arc<Session>>>,
+    /// Held while the server runs, so no second one uses the same data.
+    _lock: std::fs::File,
     /// Scheme and authority that browsers use, such as https://tex.example.org
     origin: String,
 }
@@ -157,15 +171,21 @@ pub fn run(command: Command) -> io::Result<()> {
             let (user, hash, _) = accounts::find(&db, &email)
                 .map_err(failure)?
                 .ok_or_else(|| io::Error::other(format!("{email} has no account.")))?;
-            // Someone who never chose a password still needs to activate the account.
-            let (purpose, time) = match hash {
-                Some(_) => (Purpose::Reset, "1 hour"),
-                None => (Purpose::Activate, "7 days"),
-            };
-            let token =
-                accounts::create_link(&db, Some(user.id), purpose, now()).map_err(failure)?;
+            let (link, time) =
+                admin::password_link(&db, &origin, user.id, hash.is_some()).map_err(failure)?;
             println!("Send this link to {email}. It works once, for {time}:");
-            println!("{origin}/{}#{token}", purpose.name());
+            println!("{link}");
+            Ok(())
+        }
+        Command::Import { data, path, owner } => {
+            let (db, _) = existing(&data)?;
+            let email = accounts::clean_email(&owner).map_err(failure)?;
+            let (user, _, _) = accounts::find(&db, &email)
+                .map_err(failure)?
+                .ok_or_else(|| io::Error::other(format!("{email} has no account.")))?;
+            for name in store::import(&data, &db, &user, &path, now()).map_err(failure)? {
+                println!("Imported {name} for {email}");
+            }
             Ok(())
         }
     }
@@ -187,7 +207,8 @@ fn router(server: Arc<Server>) -> Router {
         .route("/setup", page.clone())
         .route("/activate", page.clone())
         .route("/reset", page.clone())
-        .route("/account", page)
+        .route("/account", page.clone())
+        .route("/admin", page)
         .route("/{asset}", get(assets::asset))
         .route(
             "/api/session",
@@ -204,13 +225,36 @@ fn router(server: Arc<Server>) -> Router {
             "/api/account/sessions",
             get(http::sessions).delete(http::end_sessions),
         )
-        .layer(DefaultBodyLimit::max(16 * 1024))
+        .route("/api/admin/users", get(admin::list).post(admin::add))
+        .route(
+            "/api/admin/users/{id}",
+            put(admin::change).delete(admin::delete),
+        )
+        .route("/api/admin/users/{id}/link", post(admin::link))
+        .route("/api/projects", get(library::list).post(library::bundle))
+        .route(
+            "/api/projects/settings",
+            get(library::settings).put(library::save_settings),
+        )
+        .route("/api/projects/theme", put(library::save_theme))
+        .route("/api/projects/{id}", put(library::update))
+        .route("/api/project", get(library::project))
+        .route("/api/preferences", put(library::preferences))
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .route(
+            "/api/projects/{template}/{name}",
+            post(library::create).layer(DefaultBodyLimit::max(MAX_ARCHIVE)),
+        )
+        .merge(project_routes())
         .layer(middleware::from_fn_with_state(server.clone(), http::guard))
         .with_state(server)
 }
 
 fn start(data: &std::path::Path, listen: SocketAddr, url: Option<String>) -> io::Result<()> {
+    let lock = db::lock(data)?;
     let database = db::open(data, true)?;
+    // Builds change the working directory, so every path must be absolute.
+    let data = data.canonicalize()?;
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen).await?;
         let origin = match url {
@@ -232,6 +276,9 @@ fn start(data: &std::path::Path, listen: SocketAddr, url: Option<String>) -> io:
             database: Mutex::new(database),
             hashing: Mutex::default(),
             limits: limits::Limits::default(),
+            data,
+            open: Mutex::default(),
+            _lock: lock,
             origin,
         });
         let app = router(server).into_make_service_with_connect_info::<SocketAddr>();

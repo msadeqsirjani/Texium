@@ -154,7 +154,7 @@ fn record(db: &Connection, user: Option<i64>, action: &str, now: i64) -> Result<
     Ok(())
 }
 
-fn user(row: &rusqlite::Row) -> rusqlite::Result<User> {
+pub fn user(row: &rusqlite::Row) -> rusqlite::Result<User> {
     Ok(User {
         id: row.get("id")?,
         email: row.get("email")?,
@@ -315,6 +315,39 @@ pub fn rename(db: &Connection, id: i64, name: &str) -> Result<(), Failure> {
     )
     .map_err(error)?;
     Ok(())
+}
+
+/// Suspend or restore an account. Suspending ends its sessions and links.
+pub fn suspend(
+    db: &Connection,
+    id: i64,
+    suspended: bool,
+    by: i64,
+    now: i64,
+) -> Result<(), Failure> {
+    db.execute(
+        "UPDATE users SET suspended = ?1 WHERE id = ?2",
+        params![suspended, id],
+    )
+    .map_err(error)?;
+    if suspended {
+        for table in ["sessions", "one_time_tokens"] {
+            db.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [id])
+                .map_err(error)?;
+        }
+    }
+    let action = if suspended { "suspend" } else { "restore" };
+    record(db, Some(by), &format!("{action} user {id}"), now)
+}
+
+pub fn set_admin(db: &Connection, id: i64, admin: bool, by: i64, now: i64) -> Result<(), Failure> {
+    db.execute(
+        "UPDATE users SET is_admin = ?1 WHERE id = ?2",
+        params![admin, id],
+    )
+    .map_err(error)?;
+    let action = if admin { "make admin" } else { "remove admin" };
+    record(db, Some(by), &format!("{action} {id}"), now)
 }
 
 /// Change a password and sign out every other session.

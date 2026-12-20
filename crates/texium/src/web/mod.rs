@@ -33,6 +33,8 @@ const LIMIT: usize = 2 * 1024 * 1024;
 type Failure = (StatusCode, String);
 
 struct Session {
+    /// The project name a server keeps in its database. Local projects read theirs from disk.
+    title: Mutex<Option<String>>,
     tree: Mutex<files::Tree>,
     root: std::path::PathBuf,
     writer: Mutex<()>,
@@ -40,6 +42,61 @@ struct Session {
     active: Mutex<Option<(String, Arc<AtomicBool>)>>,
     report: Mutex<(u64, String)>,
     preview: Mutex<Option<(u64, std::path::PathBuf)>>,
+}
+
+impl Session {
+    fn open(root: std::path::PathBuf) -> Result<Self, Failure> {
+        read_source(root.join(DEFAULT_SOURCE)).map_err(error)?;
+        Ok(Self {
+            title: Mutex::default(),
+            tree: Mutex::new(files::Tree::scan(&root, 0).map_err(error)?),
+            root,
+            writer: Mutex::new(()),
+            comment_writer: Mutex::new(()),
+            active: Mutex::default(),
+            report: Mutex::default(),
+            preview: Mutex::default(),
+        })
+    }
+    fn title(&self) -> Option<String> {
+        let title = self.title.lock().unwrap_or_else(|e| e.into_inner());
+        title.clone().or_else(|| projects::display_name(&self.root))
+    }
+}
+
+/// Routes that act on one open project, in a local session and on a server.
+/// The guard of each opens the project and checks the rights of the visitor.
+fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
+    use axum::routing::{delete, put};
+    Router::new()
+        .route("/api/document/{format}", get(tools::document))
+        .route("/api/comments", get(comments::list).put(comments::save))
+        .route("/api/changes", get(changes::list).put(changes::save))
+        .route("/api/review", get(projects::review))
+        .route("/api/archive", get(projects::export))
+        .route("/api/history", get(history::list))
+        .route("/api/history/project", get(history::project))
+        .route("/api/history/{id}", get(history::snapshot))
+        .route("/api/history/labels", get(history::labels))
+        .route("/api/history/{id}/label", put(history::set_label))
+        .route("/api/figures", get(files::figures))
+        .route("/api/figure/{index}", get(files::figure))
+        .route("/api/source", get(documents::source).put(documents::save))
+        .route(
+            "/api/files/{*path}",
+            put(files::update)
+                .post(files::update)
+                .patch(files::update)
+                .delete(files::update),
+        )
+        .route("/api/output", get(output::list).delete(output::clear))
+        .route("/api/output/{engine}/{name}", get(output::download))
+        .route("/api/build", post(compile::build))
+        .route("/api/build/{id}", delete(compile::cancel_build))
+        .route("/api/report/{id}", get(compile::report))
+        .route("/api/sync/{id}/view/{line}", get(sync::view))
+        .route("/api/sync/{id}/edit/{page}/{x}/{y}", get(sync::edit))
+        .layer(DefaultBodyLimit::max(LIMIT))
 }
 
 pub fn serve() -> io::Result<()> {
@@ -74,41 +131,9 @@ pub fn serve() -> io::Result<()> {
                 "/api/projects/{template}/{name}",
                 post(projects::create).layer(DefaultBodyLimit::max(projects::MAX_ARCHIVE)),
             )
-            .route("/api/document/{format}", get(tools::document))
-            .route("/api/comments", get(comments::list).put(comments::save))
-            .route("/api/changes", get(changes::list).put(changes::save))
-            .route("/api/review", get(projects::review))
-            .route("/api/archive", get(projects::export))
             .route("/api/project", get(documents::project))
             .route("/{asset}", get(assets::asset))
-            .route("/api/history", get(history::list))
-            .route("/api/history/project", get(history::project))
-            .route("/api/history/{id}", get(history::snapshot))
-            .route("/api/history/labels", get(history::labels))
-            .route(
-                "/api/history/{id}/label",
-                axum::routing::put(history::set_label),
-            )
-            .route("/api/figures", get(files::figures))
-            .route("/api/figure/{index}", get(files::figure))
-            .route("/api/source", get(documents::source).put(documents::save))
-            .route(
-                "/api/files/{*path}",
-                axum::routing::put(files::update)
-                    .post(files::update)
-                    .patch(files::update)
-                    .delete(files::update),
-            )
-            .route("/api/output", get(output::list).delete(output::clear))
-            .route("/api/output/{engine}/{name}", get(output::download))
-            .route("/api/build", post(compile::build))
-            .route(
-                "/api/build/{id}",
-                axum::routing::delete(compile::cancel_build),
-            )
-            .route("/api/report/{id}", get(compile::report))
-            .route("/api/sync/{id}/view/{line}", get(sync::view))
-            .route("/api/sync/{id}/edit/{page}/{x}/{y}", get(sync::edit))
+            .merge(project_routes())
             .route(
                 "/api/preferences",
                 axum::routing::put(documents::preferences),

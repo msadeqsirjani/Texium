@@ -12,7 +12,13 @@ pub(in crate::web) async fn settings() -> Result<String, Failure> {
 }
 
 pub(in crate::web) async fn save_settings(body: String) -> Result<(), Failure> {
-    let data: serde_json::Value = serde_json::from_str(&body).map_err(bad)?;
+    check_settings(&body)?;
+    save_workspace("library.json", &body)
+}
+
+/// Validate a display name and the list of tags with their colours.
+pub(in crate::web) fn check_settings(body: &str) -> Result<serde_json::Value, Failure> {
+    let data: serde_json::Value = serde_json::from_str(body).map_err(bad)?;
     let tags = data["tags"]
         .as_array()
         .ok_or_else(|| bad("Invalid tags."))?;
@@ -32,11 +38,15 @@ pub(in crate::web) async fn save_settings(body: String) -> Result<(), Failure> {
     {
         return Err(bad("Invalid workspace name or tag list."));
     }
-    save_workspace("library.json", &body)
+    Ok(data)
+}
+
+pub(in crate::web) fn is_theme(name: &str) -> bool {
+    matches!(name, "light" | "dark" | "system")
 }
 
 pub(in crate::web) async fn save_theme(body: String) -> Result<(), Failure> {
-    if !matches!(body.as_str(), "light" | "dark" | "system") {
+    if !is_theme(&body) {
         return Err(bad("Invalid theme."));
     }
     save_workspace("theme", &body)

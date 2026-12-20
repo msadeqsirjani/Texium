@@ -24,6 +24,7 @@ Usage:
   texium server start --data DIR [--listen ADDRESS] [--url URL] [--trust-users]
   texium server add-user EMAIL --data DIR [--name NAME]
   texium server reset-password EMAIL --data DIR
+  texium server import DIRECTORY --owner EMAIL --data DIR
   texium doctor
   texium <pdflatex|xelatex|lualatex|latexmk|bibtex|biber|makeindex|kpsewhich> [ARGS...]
   texium <latex|tex|pdftex|xetex|luatex> [ARGS...]
@@ -33,7 +34,7 @@ Usage:
 
 SOURCE defaults to main.tex. --engine overrides the Texium.toml setting.
 ENGINE is pdflatex (default), xelatex, or lualatex.
-serve opens an editor for one person. server has accounts for several people.
+serve opens an editor for one person. server is a web app with accounts and projects.
 --locked requires a matching package lock and disables automatic additions.
 Use -- before a path beginning with a hyphen.";
 
@@ -171,30 +172,35 @@ impl CliCommand {
 }
 
 fn server_args(args: &[OsString]) -> Result<Command, String> {
-    const USAGE: &str = "usage: texium server start|add-user EMAIL|reset-password EMAIL --data DIR; run texium --help";
+    const USAGE: &str = "usage: texium server start|add-user EMAIL|reset-password EMAIL|import DIRECTORY --data DIR; run texium --help";
     let (verb, rest) = args.split_first().ok_or(USAGE)?;
-    let (mut data, mut email, mut name) = (None, None, None);
+    let (mut data, mut target, mut name, mut owner) = (None, None, None, None);
     let (mut listen, mut url, mut trust_users) = (None, None, false);
     let mut rest = rest.iter();
+    let text = |value: &OsString| value.to_str().map(str::to_owned).ok_or(USAGE);
     while let Some(arg) = rest.next() {
         let mut value = || {
             rest.next()
                 .ok_or(format!("{} needs a value", arg.display()))
         };
-        let text = |value: &OsString| value.to_str().map(str::to_owned).ok_or(USAGE);
         match arg.to_str() {
             Some("--data") => data = Some(PathBuf::from(value()?)),
             Some("--listen") => listen = Some(text(value()?)?),
             Some("--url") => url = Some(text(value()?)?),
             Some("--name") => name = Some(text(value()?)?),
+            Some("--owner") => owner = Some(text(value()?)?),
             Some("--trust-users") => trust_users = true,
-            Some(arg) if !arg.starts_with('-') && email.is_none() => email = Some(arg.to_owned()),
+            _ if !arg.as_encoded_bytes().starts_with(b"-") && target.is_none() => {
+                target = Some(arg.clone())
+            }
             _ => return Err(USAGE.into()),
         }
     }
     let data = data.ok_or("choose a folder for the server data with --data DIR")?;
-    match (verb.to_str(), email) {
-        (Some("start"), None) if name.is_none() => {
+    // Options that belong to another command are mistakes, not extras.
+    let serving = listen.is_some() || url.is_some() || trust_users;
+    match (verb.to_str(), target) {
+        (Some("start"), None) if name.is_none() && owner.is_none() => {
             let listen = listen.unwrap_or_else(|| "127.0.0.1:8040".into());
             let listen = listen.parse().map_err(|_| {
                 format!("invalid --listen {listen}: use an address such as 127.0.0.1:8040")
@@ -206,14 +212,22 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
                 trust_users,
             })
         }
-        (Some("add-user"), Some(email)) if listen.is_none() && url.is_none() && !trust_users => {
-            Ok(Command::AddUser { data, email, name })
+        (Some("add-user"), Some(email)) if !serving && owner.is_none() => Ok(Command::AddUser {
+            data,
+            email: text(&email)?,
+            name,
+        }),
+        (Some("reset-password"), Some(email)) if !serving && name.is_none() && owner.is_none() => {
+            Ok(Command::ResetPassword {
+                data,
+                email: text(&email)?,
+            })
         }
-        (Some("reset-password"), Some(email))
-            if listen.is_none() && url.is_none() && name.is_none() && !trust_users =>
-        {
-            Ok(Command::ResetPassword { data, email })
-        }
+        (Some("import"), Some(path)) if !serving && name.is_none() => Ok(Command::Import {
+            data,
+            path: path.into(),
+            owner: owner.ok_or("choose who gets the projects with --owner EMAIL")?,
+        }),
         _ => Err(USAGE.into()),
     }
 }
@@ -306,8 +320,18 @@ mod tests {
                 name: Some("Ada".into()),
             })
         );
+        assert_eq!(
+            parse("server import paper --owner a@b.org --data d").unwrap(),
+            CliCommand::Server(Command::Import {
+                data: "d".into(),
+                path: "paper".into(),
+                owner: "a@b.org".into(),
+            })
+        );
         for bad in [
             "server",
+            "server import paper --data d",
+            "server start --data d --owner a@b.org",
             "server start",
             "server start --data",
             "server start a@b.org --data d",

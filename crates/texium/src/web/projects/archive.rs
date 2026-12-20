@@ -25,17 +25,9 @@ pub(in crate::web) async fn bundle(
         return Err(bad("Choose between 1 and 100 projects."));
     }
     let bytes = tokio::task::spawn_blocking(move || {
-        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        let mut remaining = MAX_ARCHIVE;
-        for (number, (id, generation)) in projects.iter().enumerate() {
-            let session = library.open(id, false)?;
-            let mut headers = HeaderMap::new();
-            headers.insert("x-texium-tree", (*generation).into());
-            let bytes = pack(&session, &headers, false)?;
-            if bytes.len() > remaining {
-                return Err(bad("Choose fewer projects. The download limit is 32 MiB."));
-            }
-            remaining -= bytes.len();
+        let mut chosen = Vec::new();
+        for (id, generation) in projects {
+            let session = library.open(&id, false)?;
             let name = session
                 .root
                 .canonicalize()
@@ -44,19 +36,38 @@ pub(in crate::web) async fn bundle(
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            writer
-                .start_file(
-                    format!("{}-{}.zip", number + 1, name),
-                    SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
-                )
-                .map_err(error)?;
-            writer.write_all(&bytes).map_err(error)?;
+            chosen.push((name, session, generation));
         }
-        Ok(writer.finish().map_err(error)?.into_inner())
+        pack_all(&chosen)
     })
     .await
     .map_err(error)??;
     Ok(([(header::CONTENT_TYPE, "application/zip")], bytes))
+}
+
+/// One ZIP that holds a ZIP of each project.
+pub(in crate::web) fn pack_all(
+    projects: &[(String, Arc<Session>, u64)],
+) -> Result<Vec<u8>, Failure> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let mut remaining = MAX_ARCHIVE;
+    for (number, (name, session, generation)) in projects.iter().enumerate() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-texium-tree", (*generation).into());
+        let bytes = pack(session, &headers, false)?;
+        if bytes.len() > remaining {
+            return Err(bad("Choose fewer projects. The download limit is 32 MiB."));
+        }
+        remaining -= bytes.len();
+        writer
+            .start_file(
+                format!("{}-{}.zip", number + 1, name),
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored),
+            )
+            .map_err(error)?;
+        writer.write_all(&bytes).map_err(error)?;
+    }
+    Ok(writer.finish().map_err(error)?.into_inner())
 }
 
 pub(super) fn unpack(root: &Path, body: &[u8]) -> Result<(), Failure> {
