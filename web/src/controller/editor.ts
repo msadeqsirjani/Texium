@@ -1,3 +1,4 @@
+import {applyRole,permissions} from "./permissions";
 import {completion} from "../editor/completion";
 import {dialogs} from "../ui/panels";
 import {search} from "./search";
@@ -24,6 +25,9 @@ attachToolbar(runAction);
 $("compile").onclick = () => state.running ? stopBuild() : actions.compile();
 try {
     state.project = await (await request("project")).json();
+    applyRole(state.project.role);
+    // The main document and compiler belong to the project, so only roles that can edit change them.
+    if(!permissions.write)for(const id of ["mainFile","engine","compileMode","stopOnError"])($(id) as HTMLInputElement).disabled=true;
     $("projectName").textContent = state.project.name;
     document.title = state.project.name + " · Texium";
     state.panels = workspace({dialogs,editor,request,project:state.project,files,goTo,apply:settingsChanged,report,clearCache,outputFiles});

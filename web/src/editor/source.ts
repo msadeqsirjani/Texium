@@ -123,7 +123,8 @@ export class SourceEditor{
     private viewing=false;
     private modeEffects(){
         return [this.trackingConf.reconfigure(tracking.of(this.trackingValue)),
-            this.readOnlyConf.reconfigure(this.viewing?[EditorState.readOnly.of(true),EditorView.editable.of(false)]:[])];
+            // Commands and widgets change the document by transactions, so refuse those too.
+            this.readOnlyConf.reconfigure(this.viewing?[EditorState.readOnly.of(true),EditorView.editable.of(false),EditorState.changeFilter.of(()=>false)]:[])];
     }
     // Editing, reviewing (tracked changes) or viewing (read-only), as in hosted editors.
     setMode(mode:"editing"|"reviewing"|"viewing",author:string){

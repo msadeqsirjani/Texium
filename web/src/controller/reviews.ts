@@ -1,3 +1,4 @@
+import {permissions} from "./permissions";
 import {review} from "../review/review";
 import type {Thread} from "../review/store";
 import type {Settings as Workspace} from "../dashboard/model";
@@ -20,6 +21,8 @@ function showThreads(threads:Thread[]){
     review.threads(threads);
 }
 export async function refreshReviews(){
+    // Viewers who joined by link see no comments, as in Overleaf.
+    if(!permissions.review)return;
     const version=reviewVersion;
     const response=await request("comments");
     const threads:Thread[]=await response.json();
@@ -27,7 +30,7 @@ export async function refreshReviews(){
 }
 // Comment on the selection, or on the cursor line, in the review panel.
 export function reviewComments(){
-    if(!state.project||!files.has(state.active))return;
+    if(!state.project||!files.has(state.active)||!permissions.comment)return;
     review.add();
 }
 export function attachReview(){
@@ -35,6 +38,7 @@ export function attachReview(){
         editor,
         path:()=>state.project&&files.has(state.active)?state.project.files[state.active]:undefined,
         async load(){
+            if(!permissions.review)return {threads:[],author:""};
             const [response,prefs]=await Promise.all([request("comments"),request("projects/settings").then(r=>r.json() as Promise<Partial<Workspace>>)]);
             reviewRevision=response.headers.get("etag");
             const threads:Thread[]=await response.json();
@@ -57,7 +61,8 @@ export function attachReview(){
             editor.view.dispatch({selection:{anchor:from,head:from+quote.length},scrollIntoView:true});
             requestAnimationFrame(()=>editor.focus());
         },
-        tracked:{
+        readOnly:!permissions.write,
+        tracked:permissions.review?{
             async load(){
                 const response=await request("changes");
                 changesRevision=response.headers.get("etag");
@@ -67,7 +72,7 @@ export function attachReview(){
                 const response=await request("changes","PUT",JSON.stringify(list),state.active,undefined,changesRevision);
                 changesRevision=response.headers.get("etag");
             }
-        },
+        }:undefined,
         modeKey:"texium.mode."+projectId,
         // The review tab replaces the left panel, as other rail tabs do.
         opened(open){

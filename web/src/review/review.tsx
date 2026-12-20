@@ -23,7 +23,10 @@ export const review={
         next.editor.view.contentDOM.addEventListener("pointerup",()=>setTimeout(tooltip));
         next.editor.view.contentDOM.addEventListener("blur",()=>setTimeout(tooltip,150));
         next.editor.on("changes",persistLater);
-        if(next.modeKey){
+        if(next.readOnly){
+            state.mode="viewing";
+            next.editor.setMode(state.mode,state.author);
+        }else if(next.modeKey){
             const saved=localStorage.getItem(next.modeKey);
             if(saved==="reviewing"||saved==="viewing")state.mode=saved;
             next.editor.setMode(state.mode,state.author);
@@ -130,7 +133,7 @@ function render(){
     if(!host||!root||!panel)return;
     const path=host.path();
     const editor=host.editor;
-    modeRoot?.render(<ModeSwitcher mode={state.mode} change={setMode}/>);
+    modeRoot?.render(<ModeSwitcher mode={state.mode} change={setMode} locked={host?.readOnly}/>);
     const buffer=editor.buffer;
     if(path&&buffer&&state.storedLoaded&&!state.initialized.has(buffer)){
         state.initialized.add(buffer);

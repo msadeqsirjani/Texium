@@ -15,6 +15,8 @@ export type Host={
     opened:(open:boolean)=>void;
     tracked?:{load:()=>Promise<Stored[]>;save:(list:Stored[])=>Promise<void>};
     modeKey?:string;
+    /** The role cannot change files, so the editor stays in Viewing mode. */
+    readOnly?:boolean;
 };
 
 const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];

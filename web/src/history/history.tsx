@@ -1,3 +1,5 @@
+// Only roles that can change files restore and label versions, as in Overleaf.
+import {permissions} from "../controller/permissions";
 import {Select} from "../ui/select";
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
@@ -170,7 +172,7 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                     <>Viewing <time>{toolbarTime(version)}</time></> :
                     <>Viewing <time>Current version</time></>}</div>
                 <div className="historyFileInfo">{highlighted && <>{highlighted.count} change{highlighted.count === 1 ? "" : "s"} in <strong>{pathName(file).split("/").pop()}</strong></>}</div>
-                <button id="restore" hidden={range.comparing} disabled={restoreDisabled} title={dirty?"Wait for your edits to save before restoring a version.":matches?"This version matches the editor.":undefined}
+                <button id="restore" hidden={range.comparing||!permissions.write} disabled={restoreDisabled} title={dirty?"Wait for your edits to save before restoring a version.":matches?"This version matches the editor.":undefined}
                     onClick={restore}>Restore this version</button>
             </div>
             {error && <p role="alert" className="versionNote">{error}</p>}
@@ -215,9 +217,9 @@ function VersionHistory({data,dismiss}:{data:HistoryData;dismiss:()=>void}) {
                                 <button title="More actions" aria-haspopup="menu" aria-expanded={menu===v.key}
                                     onClick={()=>{choose(v);setMenu(menu===v.key?undefined:v.key);}}><EllipsisVertical/></button>
                                 {menu===v.key && <div className="versionActions" role="menu">
-                                    {v.id !== undefined && <button role="menuitem" onClick={()=>{setMenu(undefined);setName(labels[v.key]??"");setLabelling(v);}}><Bookmark/>Label this version</button>}
+                                    {v.id !== undefined && permissions.write && <button role="menuitem" onClick={()=>{setMenu(undefined);setName(labels[v.key]??"");setLabelling(v);}}><Bookmark/>Label this version</button>}
                                     <button role="menuitem" disabled={!ready} onClick={()=>{setMenu(undefined);download();}}><Download/>Download this version</button>
-                                    <button role="menuitem" disabled={restoreDisabled} onClick={()=>{setMenu(undefined);void restore();}}><Undo2/>Restore this version</button>
+                                    {permissions.write && <button role="menuitem" disabled={restoreDisabled} onClick={()=>{setMenu(undefined);void restore();}}><Undo2/>Restore this version</button>}
                                 </div>}
                             </div>
                         </div>

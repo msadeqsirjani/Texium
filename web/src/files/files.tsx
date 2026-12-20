@@ -18,6 +18,8 @@ type Props = {
     popup:(anchor:HTMLElement,options:Record<string,()=>void>)=>void;
     change:Change;
     report?:(error:unknown)=>void;
+    /** Without write access, as in Overleaf, the tree only opens files. */
+    readOnly?:boolean;
 };
 const dragType="application/x-texium-path";
 
@@ -82,7 +84,7 @@ function FileDialog({operation,change,dismiss}:{operation:Operation;change:Props
 let resetPicked=()=>{};
 export const clearPicked=()=>resetPicked();
 
-function FileTree({project,open,view,popup,change,report}:Props) {
+function FileTree({project,open,view,popup,change,report,readOnly}:Props) {
     const [operation,setOperation]=useState<Operation|null>(null);
     const [target,setTarget]=useState<string|null>(null);
     // A folder or asset can be selected without opening it. Only the selected item shows its menu button.
@@ -107,7 +109,7 @@ function FileTree({project,open,view,popup,change,report}:Props) {
             }
         }catch(error){report?.(error);}
     }
-    const dropZone=(folder:string)=>({
+    const dropZone=(folder:string)=>readOnly?{}:({
         onDragOver:(event:React.DragEvent)=>{
             const types=event.dataTransfer.types;
             if(!types.includes(dragType)&&!types.includes("Files"))return;
@@ -121,7 +123,7 @@ function FileTree({project,open,view,popup,change,report}:Props) {
         },
         onDrop:(event:React.DragEvent)=>drop(event,folder)
     });
-    const draggable=(item:string)=>({
+    const draggable=(item:string)=>readOnly?{}:({
         draggable:true,
         onDragStart:(event:React.DragEvent)=>{
             event.dataTransfer.setData(dragType,item);
@@ -135,6 +137,7 @@ function FileTree({project,open,view,popup,change,report}:Props) {
         ...(folder?add(item):{}),"Rename or move":start("move",item),"Delete":start("remove",item)
     });
     function more(item:string,folder=false){
+        if(readOnly)return null;
         return <button className="fileMore" title={"Actions for "+item} onClick={e=>{
             e.preventDefault();
             popup(e.currentTarget,options(item,folder));
@@ -144,7 +147,7 @@ function FileTree({project,open,view,popup,change,report}:Props) {
         event.preventDefault();
         event.stopPropagation();
         setPicked(item);
-        popup(event.currentTarget,options(item,folder));
+        if(!readOnly)popup(event.currentTarget,options(item,folder));
     };
     const children = new Map<string,string[]>();
     const indexes = new Map(project.files.map((path,i)=>[path,i]));
@@ -177,7 +180,7 @@ function FileTree({project,open,view,popup,change,report}:Props) {
         });
     }
     return <>
-        {createPortal(<>
+        {!readOnly&&createPortal(<>
             <button title="New file" onClick={start("create","")}><FilePlus/></button>
             <button title="New folder" onClick={start("folder","")}><FolderPlus/></button>
             <button title="Upload file" onClick={start("upload","")}><Upload/></button>

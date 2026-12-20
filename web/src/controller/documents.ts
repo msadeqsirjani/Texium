@@ -1,3 +1,4 @@
+import {permissions} from "./permissions";
 import {formattedGroups} from "../editor/format";
 import {renderFileView} from "../files/file-view";
 import {clearPicked, renderFiles, type Change} from "../files/files";
@@ -147,7 +148,7 @@ export function closeFileView() {
     cursor();
 }
 export function tree() {
-    renderFiles({project:state.project,popup,open:index=>openFile(index).catch(report),view:viewFile,change:changeFile,report});
+    renderFiles({project:state.project,popup,open:index=>openFile(index).catch(report),view:viewFile,change:changeFile,report,readOnly:!permissions.write});
 }
 
 export const changeFile: Change = async (action, item, target, upload) => {
