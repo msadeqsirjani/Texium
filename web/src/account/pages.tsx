@@ -1,26 +1,23 @@
 // Sign-in, first-run setup, activation, password reset and account settings.
 // Layout and wording follow Overleaf's login, launchpad and settings pages.
-import {useEffect,useState,type ReactNode} from "react";
+import {useEffect,useState} from "react";
 import {Notification} from "../ui/notification";
 import {request,type Link,type User,type Visit} from "./api";
 import {Field,Form} from "./form";
 import {Admin} from "./admin";
-import {AccountHeader,Brand} from "./header";
+import {AccountHeader,Brand,Card} from "./header";
+import {JoinPage,returnAfterLogin} from "./join";
 
 const passwordHelp="At least 8 characters, without your email address.";
 
-function Card({title,children}:{title:string;children:ReactNode}){
-    useEffect(()=>{document.title=title+" · Texium";},[title]);
-    return <main className="accountPage"><Brand/><section className="accountCard"><h1>{title}</h1>{children}</section></main>;
-}
 function NewPassword(){
     return <>
         <Field label="New password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={128} help={passwordHelp}/>
         <Field label="Confirm new password" name="confirm" type="password" autoComplete="new-password"/>
     </>;
 }
-// Return to the project of a link that led to the login page.
-const enter=()=>location.replace("/"+location.search);
+// Return to the invite or project of a link that led to the login page.
+const enter=()=>location.replace(returnAfterLogin()??"/"+location.search);
 
 function Login(){
     return <Card title="Log in">
@@ -135,6 +132,8 @@ export function AccountPages(){
         case "/reset":return <Choose purpose="reset"/>;
         case "/account":return <Account/>;
         case "/admin":return <Admin/>;
+        case "/invite":return <JoinPage kind="invite"/>;
+        case "/join":return <JoinPage kind="join"/>;
         default:return <Login/>;
     }
 }
