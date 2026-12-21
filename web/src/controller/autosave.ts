@@ -2,6 +2,7 @@
 // Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only.
 import {showUnsavedDocs} from "../ui/unsaved-docs";
 import {files, request, state} from "./context";
+import {flushLive} from "./live";
 import {report, status} from "./notify";
 import {responseOf} from "./types";
 
@@ -13,7 +14,7 @@ let flushTimeout: number | undefined;
 async function save(automatic: boolean) {
     let failure: unknown;
     for (const [index, file] of files) {
-        if (file.doc.isClean(file.generation)) continue;
+        if (file.live || file.doc.isClean(file.generation)) continue;
         const snapshot = file.doc.text;
         try {
             const response = await request("source" + (automatic ? "?automatic" : ""), "PUT", file.doc.getValue(), index);
@@ -37,6 +38,7 @@ export async function flush(automatic = true) {
     clearTimeout(flushTimeout);
     flushTimeout = undefined;
     await state.saving;
+    await flushLive(true, !automatic);
     const saving = save(automatic);
     const settled = saving.then(() => {}, () => {});
     state.saving = settled;
@@ -47,7 +49,7 @@ export async function flush(automatic = true) {
     }
 }
 
-const waiting = () => [...files.values()].some(file => !file.blocked && !file.doc.isClean(file.generation));
+const waiting = () => [...files.values()].some(file => !file.live && !file.blocked && !file.doc.isClean(file.generation));
 
 // Save two seconds after the first unsaved edit, not after the last one, so
 // continuous typing is saved too.

@@ -15,6 +15,8 @@ mobile.onchange = event => {
     main.classList.toggle("closed", event.matches || desktopClosed);
 };
 export const projectId = new URLSearchParams(location.search).get("project") || "root";
+// Names this tab, so the events it causes do not come back to it.
+export const clientId = Math.random().toString(36).slice(2) + Date.now().toString(36);
 
 // Rail tabs carry both variants: the open tab shows the filled icon, others the outline.
 for (const node of all("[data-icon]")) {
@@ -60,7 +62,7 @@ export const state = new State();
 export const request: Request = async (route, method = "GET", body, index = 0, buildId, revision) => {
     // Saves hold the project lock for a moment. Let one finish before any other request.
     if (!(method === "PUT" && route.startsWith("source"))) await state.saving;
-    const headers: Record<string, string> = {...authorization(), "X-Texium-Project": projectId, "X-Texium-File": String(index)};
+    const headers: Record<string, string> = {...authorization(), "X-Texium-Project": projectId, "X-Texium-File": String(index), "X-Texium-Client": clientId};
     if (state.project) headers["X-Texium-Tree"] = String(state.project.generation);
     if (buildId) headers["X-Texium-Build"] = buildId;
     if (method !== "GET" && route !== "preferences" && !route.startsWith("projects/")) headers["If-Match"] = String(revision ?? files.get(index)!.revision);

@@ -121,17 +121,10 @@ export class SourceEditor{
     private readOnlyConf=new Compartment();
     private trackingValue={enabled:false,author:"Local author"};
     private viewing=false;
-    // Someone else is editing the open file on a server.
-    private locked=false;
-    setLocked(locked:boolean){
-        if(locked===this.locked)return;
-        this.locked=locked;
-        if(this.current)this.view.dispatch({effects:this.modeEffects()});
-    }
     private modeEffects(){
         return [this.trackingConf.reconfigure(tracking.of(this.trackingValue)),
             // Commands and widgets change the document by transactions, so refuse those too.
-            this.readOnlyConf.reconfigure(this.viewing||this.locked?[EditorState.readOnly.of(true),EditorView.editable.of(false),EditorState.changeFilter.of(()=>false)]:[])];
+            this.readOnlyConf.reconfigure(this.viewing?[EditorState.readOnly.of(true),EditorView.editable.of(false),EditorState.changeFilter.of(()=>false)]:[])];
     }
     // Editing, reviewing (tracked changes) or viewing (read-only), as in hosted editors.
     setMode(mode:"editing"|"reviewing"|"viewing",author:string){
@@ -168,8 +161,8 @@ export class SourceEditor{
     constructor(parent:HTMLElement){
         this.view=new EditorView({parent,state:EditorState.create({extensions:EditorState.readOnly.of(true)})});
     }
-    createBuffer(text:string){
-        const buffer=new SourceBuffer(EditorState.create({doc:text,extensions:[
+    createBuffer(text:string,extra:Extension=[]){
+        const buffer=new SourceBuffer(EditorState.create({doc:text,extensions:[extra,
             lintGutter(),reviewField,trackChanges,latex,this.trackingConf.of([]),this.readOnlyConf.of([]),EditorState.languageData.of(()=>[{commentTokens:{line:"%"}}]),syntaxHighlighting(colors),history(),drawSelection(),bracketMatching(),
             this.options.of(this.settings),this.visual.of(this.mode()),
             EditorView.contentAttributes.of({"aria-label":"LaTeX source"}),

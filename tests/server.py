@@ -355,11 +355,13 @@ def main():
                       ("DELETE", "/api/output", None, "editor"), ("PUT", "/api/files/x.tex", "", "editor"),
                       ("POST", "/api/sharing/invites", {"email": "x@example.org", "role": "nobody"}, "owner"),
                       ("PUT", "/api/sharing/links", {}, "owner"), ("POST", "/api/sharing/owner", {}, "owner"),
-                      ("PUT", f"/api/sharing/members/{them}", {}, "owner"), ("DELETE", "/api/sharing/invites/0", None, "owner")]
+                      ("PUT", f"/api/sharing/members/{them}", {}, "owner"), ("DELETE", "/api/sharing/invites/0", None, "owner"),
+                      ("POST", "/api/live/poll", "{}", "restricted"),
+                      ("POST", "/api/live/push", "{}", "editor")]
             def check(client, role):
                 for method, path, body, needed in routes:
                     refused = rank.index(role) < rank.index(needed)
-                    client.request(method, path, 403 if refused else (200, 204, 400, 404, 409, 412), body,
+                    client.request(method, path, 403 if refused else (200, 204, 400, 404, 409, 410, 412), body,
                                    X_Texium_Tree="999999", **at)
             people = {person["email"]: person for person in ada.request("GET", "/api/admin/users", 200)}
             for role in ("viewer", "reviewer", "editor"):
@@ -392,36 +394,89 @@ def main():
             ada.request("PUT", "/api/comments", 200, "[]", If_Match=ada.etag, **at)
             ada.request("PUT", f"/api/sharing/members/{them}", 200, {"role": "editor"}, **at)
 
-            # One editor per file. The other waits and sees the newest revision.
-            assert ada.request("POST", "/api/lease", 200, {}, **at)["editor"] is None
-            waiting = bo.request("POST", "/api/lease", 200, {}, **at)
-            assert waiting["editor"] == "Ada Lovelace"
-            text = bo.request("GET", "/api/source", 200, **at)
-            saved = bo.etag
-            assert waiting["revision"] == saved
-            assert "Ada Lovelace is editing" in bo.request("PUT", "/api/source", 423, text + "x", If_Match=saved, **at)
-            ada.request("PUT", "/api/source", 200, text + "\n% Ada", If_Match=saved, **at)
-            saved = ada.etag
-            assert bo.request("POST", "/api/lease", 200, {}, **at)["revision"] == saved
-            ada.request("DELETE", "/api/lease", 204, **at)
-            assert bo.request("POST", "/api/lease", 200, {}, **at)["editor"] is None
-            assert ada.request("POST", "/api/lease", 200, {}, **at)["editor"] == "Ellas"
-            bo.request("PUT", "/api/source", 200, text + "\n% Ada\n% Bo", If_Match=saved, **at)
-            bo.request("DELETE", "/api/lease", 204, **at)
-            # Each version names who saved it.
+            # Live editing: a push at the current version wins. The other client pulls,
+            # rebases and pushes again. Pulls wait for news.
+            units = lambda text: len(text.encode("utf-16-le")) // 2
+            opened = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+            epoch, version, text = opened["epoch"], opened["version"], opened["text"]
+            push = lambda client, version, changes, status=200, **extra: client.request(
+                "POST", "/api/live/push", status, {"path": "main.tex", "epoch": epoch, "version": version,
+                "updates": [{"clientID": "c" + str(id(client)), "changes": changes}]} | extra, **at)
+            assert push(ada, version, [units(text), [0, "\n% Ada"]]) == {"ok": True, "version": version + 1}
+            assert push(bo, version, [units(text), [0, "\n% Bo"]]) == {"ok": False}
+            poll = lambda client, version, since=None: client.request(
+                "POST", "/api/live/poll", 200, {"since": since, "files": {"main.tex": {"epoch": epoch, "version": version}}}, **at)
+            missed = poll(bo, version)
+            assert [u["changes"] for u in missed["files"]["main.tex"]["updates"]] == [[units(text), [0, "\n% Ada"]]]
+            text += "\n% Ada"
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                waiting = worker.submit(poll, ada, version + 1, missed["next"])
+                time.sleep(0.5)
+                assert not waiting.done()
+                assert push(bo, version + 1, [units(text), [0, "\n% Bo"]])["ok"]
+                assert len(waiting.result(timeout=5)["files"]["main.tex"]["updates"]) == 1
+            text += "\n% Bo"
+            push(bo, version + 2, [units(text) + 5], 400)
+            push(bo, version + 2, [units(text)], 410, epoch=epoch + 99)
+            assert poll(bo, version + 9)["files"] == {"main.tex": {"gone": True}}
+            bo.request("POST", "/api/live/poll", 400, {"files": {"main.tex": {}}}, **at)
+            bo.request("GET", "/api/live/document?path=missing.tex", 404, **at)
+            # People see each other's cursors, which move along with edits.
+            who = lambda client, tab, seen=None: client.request(
+                "POST", "/api/live/poll", 200, {"since": missed["next"], "wait": False, "presence": seen}, X_Texium_Client=tab, **at)
+            place = lambda client, tab, position, status=204: client.request(
+                "POST", "/api/live/cursor", status,
+                {"path": "main.tex", "epoch": epoch, "version": version + 2, "position": position}, X_Texium_Client=tab, **at)
+            place(ada, "adatab", 5)
+            here = who(bo, "botab")
+            assert here["people"] == [{"client": "adatab", "id": me, "name": "Ada Lovelace", "path": "main.tex",
+                                       "position": 5, "version": version + 2}], here
+            assert "people" not in who(bo, "botab", here["presence"])
+            bo.request("POST", "/api/live/push", 200, {"path": "main.tex", "epoch": epoch, "version": version + 2, "cursor": 3,
+                       "updates": [{"clientID": "bo", "changes": [[0, "%😀"], units(text)]}]}, X_Texium_Client="botab", **at)
+            cursors = {p["name"]: (p["position"], p["version"]) for p in who(bo, "botab")["people"]}
+            assert cursors == {"Ada Lovelace": (8, version + 3), "Ellas": (3, version + 3)}, cursors
+            push(bo, version + 3, [[3], units(text)])
+            # The version in the request is old by now, so the server brings the position up to date.
+            place(ada, "adatab", 10 ** 9)
+            assert {p["name"]: p["position"] for p in who(bo, "botab")["people"]} == {"Ada Lovelace": units(text), "Ellas": 0}
+            bo.request("POST", "/api/live/cursor", 400, {"path": "main.tex"}, X_Texium_Client="botab", **at)
+            # Nobody can move or end the stay of another person's tab.
+            bo.request("POST", "/api/live/leave", 204, X_Texium_Client="adatab", **at)
+            assert len(who(bo, "botab")["people"]) == 2
+            ada.request("POST", "/api/live/leave", 204, X_Texium_Client="adatab", **at)
+            assert [p["name"] for p in who(bo, "botab")["people"]] == ["Ellas"]
+            version += 2
+            # The text reaches the disk two seconds after the first edit, with both authors.
+            deadline = time.monotonic() + 6
+            while not (data / "projects" / made / "main.tex").read_text().endswith("% Ada\n% Bo"):
+                assert time.monotonic() < deadline, (data / "projects" / made / "main.tex").read_text()
+                time.sleep(0.1)
             timeline = ada.request("GET", "/api/history/project", 200, **at)
             newest = next(entry for entry in timeline if entry["file"] == 0)
-            assert [a["name"] for a in newest["authors"]] == ["Ellas"], newest
-            assert any(a["name"] == "Ada Lovelace" for e in timeline for a in e["authors"])
+            assert sorted(a["name"] for a in newest["authors"]) == ["Ada Lovelace", "Ellas"], newest
+            # A saved version, such as a restore, reaches live editors as one update.
+            ada.request("PUT", "/api/source", 200, text + "\n% Restored", If_Match="*", **at)
+            restored = poll(bo, version + 2)
+            assert restored["files"]["main.tex"]["updates"][0]["clientID"] == "server"
 
-            # Only the person who started a build stops it.
+            # Only the person who started a build stops it. The file is edited live by now,
+            # so builds compile whatever the server has: "If-Match: *".
             text = ada.request("GET", "/api/source", 200, **at)
-            slow = text.replace("\\begin{document}", "\\begin{document}\\newcount\\ticks \\loop\\advance\\ticks by 1 \\ifnum\\ticks<60000000 \\repeat")
+            slow = text.replace("\\begin{document}", "\\begin{document}\\newcount\\ticks \\loop\\advance\\ticks by 1 \\ifnum\\ticks<300000000 \\repeat")
             ada.request("PUT", "/api/source", 200, slow, If_Match=ada.etag, **at)
             saved = ada.etag
             with ThreadPoolExecutor(max_workers=1) as worker:
-                job = worker.submit(ada.request, "POST", "/api/build", 409, "", If_Match=saved, X_Texium_Build="slow", **at)
+                job = worker.submit(ada.request, "POST", "/api/build", 409, "", If_Match="*", X_Texium_Build="slow", **at)
                 time.sleep(1)
+                # Live edits reach the disk while TeX runs.
+                live = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+                push(bo, live["version"], [units(live["text"]), [0, "\n% During the build"]])
+                deadline = time.monotonic() + 6
+                while "During the build" not in (data / "projects" / made / "main.tex").read_text():
+                    assert time.monotonic() < deadline and not job.done()
+                    time.sleep(0.1)
+                assert not job.done()
                 bo.request("DELETE", "/api/build/slow", 403, **at)
                 bo.request("DELETE", "/api/build/other", 404, **at)
                 Client(address, origin, "texium").request("DELETE", "/api/build/slow", 401, **at)
@@ -435,14 +490,14 @@ def main():
             clean = text.replace("\\end{document}", "Sandboxed.\\end{document}")
             ada.request("PUT", "/api/source", 200, clean, If_Match=saved, **at)
             saved = ada.etag
-            assert ada.request("POST", "/api/build", 200, "", If_Match=saved, **at).startswith("%PDF")
+            assert ada.request("POST", "/api/build", 200, "", If_Match="*", X_Texium_Build="clean", **at).startswith("%PDF")
             for secret in (home / "secret.tex", data / "projects" / notes / "main.tex"):
                 spy = clean.replace("Sandboxed.", f"\\input{{{secret.resolve()}}}")
                 ada.request("PUT", "/api/source", 200, spy, If_Match=saved, **at)
                 saved = ada.etag
                 if not sandboxed:
                     continue
-                failed = ada.request("POST", "/api/build", 422, "", If_Match=saved, **at)
+                failed = ada.request("POST", "/api/build", 422, "", If_Match="*", X_Texium_Build="spy", **at)
                 log = ada.request("GET", f"/api/report/{ada.report}", 200, **at)["log"]
                 assert "not found" in log and "SECRET" not in log + failed, log[-600:]
 
@@ -459,6 +514,9 @@ def main():
             assert dee.request("POST", "/api/join", 200, {"token": view, "accept": True}) == {"id": made}
             assert dee.request("GET", "/api/project", 200, **at)["role"] == "restricted"
             check(dee, "restricted")
+            # Nor do they see who else is here.
+            assert "people" not in dee.request("POST", "/api/live/poll", 200, {"presence": None}, X_Texium_Client="deetab", **at)
+            assert bo.request("POST", "/api/live/poll", 200, {"presence": None}, X_Texium_Client="botab", **at)["people"]
             assert ada.request("GET", "/api/sharing", 200, **at)["members"][0]["email"] == "bo@example.org"
             dee.request("POST", "/api/join", 404, {"token": "f" * 64})
             ada.request("PUT", "/api/sharing/links", 200, {"enabled": False}, **at)
@@ -482,6 +540,28 @@ def main():
             ada.request("GET", "/api/project", 404, **at)
             bo.request("DELETE", f"/api/sharing/members/{people['ada@example.org']['id']}", 404, **at)
             assert all(p["id"] != made for p in ada.request("GET", "/api/projects", 200))
+
+            # Changes to the project reach open editors as events, but not the tab that made them.
+            events = lambda since, wait=True: dee.request("POST", "/api/live/poll", 200, {"since": since, "wait": wait}, **at)
+            since = events(None)["next"]
+            generation = bo.request("GET", "/api/project", 200, **at)["generation"]
+            bo.request("PUT", "/api/files/notes.tex", 200, "", X_Texium_Tree=str(generation), X_Texium_Client="botab", **at)
+            bo.request("PUT", f"/api/projects/{made}", 200, meta | {"displayName": "Thesis renamed"})
+            bo.request("PUT", f"/api/sharing/members/{people['dee@example.org']['id']}", 200, {"role": "editor"}, **at)
+            news = events(since)
+            kinds = [(e["type"], e.get("client")) for e in news["events"]]
+            assert kinds == [("tree", "botab"), ("rename", None), ("access", None)], kinds
+            assert news["events"][1]["name"] == "Thesis renamed"
+            bo.request("GET", "/api/comments", 200, **at)
+            comments = bo.etag
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                assert events(news["next"], wait=False)["events"] == []
+                waiting = worker.submit(events, news["next"])
+                time.sleep(0.5)
+                assert not waiting.done()
+                bo.request("PUT", "/api/comments", 200, "[]", If_Match=comments, **at)
+                assert waiting.result(timeout=5)["events"][0]["type"] == "comments"
+            assert events(999999)["reload"]
 
             # Storage counts against the owner. A full account can delete, but not add.
             assert ada.request("GET", "/api/admin/limits", 200) == {"storage": 1 << 30}
@@ -650,7 +730,7 @@ def main():
         print("Verified host, origin and cookie rules, proxy addresses and stored secrets")
         print("Verified private projects, administration and import")
         print("Verified invites, roles on every route, sharing links, ownership transfer and leaving")
-        print("Verified comment authors, edit leases, version authors and stopping only your own build")
+        print("Verified comment authors, live editing, cursors, version authors and stopping only your own build")
         if sandboxed:
             print("Verified that builds read neither other projects nor the server's home")
         print("Verified storage limits and project creation rates")

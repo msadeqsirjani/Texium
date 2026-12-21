@@ -121,5 +121,8 @@ pub(super) async fn save(
     let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(error)?;
     file.write_all(body.as_bytes()).map_err(error)?;
     file.persist(session.root.join(FILE)).map_err(error)?;
+    session
+        .events
+        .emit(serde_json::json!({"type": "comments"}), Some(&headers));
     Ok([(header::ETAG, revision(&body))])
 }

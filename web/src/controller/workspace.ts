@@ -88,6 +88,15 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         load(control(id), next);
         changed(id);
     }
+    // Someone else changed the settings that the project shares. Show them without saving again.
+    function receive(values: Record<string, string | boolean>) {
+        for (const id of ["mainFile", "engine", "compileMode", "stopOnError"]) {
+            if (id in values && setting(id) !== values[id]) {
+                load(control(id), values[id]);
+                update(id);
+            }
+        }
+    }
     $("resetPrefs").onclick = () => {
         const panel = prefs.querySelector(".pane:not([hidden])")!;
         for (const input of controls(panel)) load(input, defaults[input.id]);
@@ -227,5 +236,5 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         mainChoices();
         changed("mainFile");
     }
-    return {show, logs, record, moveMain, setting, set};
+    return {show, logs, record, moveMain, setting, set, receive};
 }

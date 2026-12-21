@@ -2,6 +2,7 @@ import {authorization} from "../session";
 import {dialog, dirty, projectId, request, state} from "./context";
 import {$} from "./dom";
 import {flush} from "./autosave";
+import {flushLive} from "./live";
 import {message, report} from "./notify";
 import type {ProjectEntry} from "./types";
 
@@ -9,8 +10,15 @@ function requireSaved() {
     if (state.busy) throw Error("Wait for the current operation to finish.");
     if (dirty()) throw Error("Wait for your edits to save.");
 }
+// Leaving needs only the server to have every edit. It writes them itself, and a
+// running build can go on without this page.
 export function projects() {
-    saved().then(()=>location.assign("/")).catch(report);
+    (async()=>{
+        await flushLive(false);
+        if(!state.busy)await flush();
+        if(dirty())throw Error("Wait for your edits to save.");
+        location.assign("/");
+    })().catch(report);
 }
 export async function exportProject() {
     requireSaved();
@@ -22,7 +30,9 @@ export async function exportProject() {
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 export async function saved(){
-    if(!state.busy)await flush();
+    // Live edits reach the disk even during a build, which waits for nothing else.
+    if(state.busy)await flushLive();
+    else await flush();
     requireSaved();
 }
 function download(blob:Blob,name:string){

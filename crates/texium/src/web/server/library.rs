@@ -29,6 +29,20 @@ pub struct Access {
 }
 
 impl Server {
+    /// Tell the open editors of a project about a change. Closed projects need no news.
+    pub(super) fn announce(&self, id: &str, event: Value) {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(session) = open.get(id) {
+            session.events.emit(event, None);
+        }
+    }
+    /// Someone lost a project: their cursor disappears with them.
+    pub(super) fn depart(&self, id: &str, user: i64) {
+        let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(session) = open.get(id) {
+            session.presence.forget(user);
+        }
+    }
     fn folder(&self, id: &str) -> PathBuf {
         self.data.join("projects").join(id)
     }
@@ -151,6 +165,7 @@ pub async fn update(
                     ));
                 }
                 store::rename(&db, &id, wanted)?;
+                server.announce(&id, json!({"type": "rename", "name": wanted}));
             }
             store::file_under(&db, &id, user.id, &meta)?;
             Ok("{}")
@@ -256,6 +271,7 @@ pub async fn preferences(
     Extension(visitor): Guest,
     Extension(session): Extension<Arc<Session>>,
     Extension(access): Extension<Access>,
+    headers: axum::http::HeaderMap,
     body: String,
 ) -> Result<StatusCode, Failure> {
     let user = me(visitor)?.user;
@@ -264,6 +280,9 @@ pub async fn preferences(
         .blocking(move |server| {
             if allows(access.role, Capability::Write) {
                 documents::save_preferences(&session, &Value::Object(project).to_string())?;
+                session
+                    .events
+                    .emit(json!({"type": "settings"}), Some(&headers));
             }
             let own = Value::Object(own).to_string();
             store::set_setting(&server.db(), user.id, Setting::Editor, &own)?;

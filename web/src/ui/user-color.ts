@@ -16,3 +16,14 @@ export function colorFor(id: number | undefined, me: number | undefined) {
         hue = hue - OWN_HUE + TOTAL_HUES - OWN_HUE_BLOCKED_SIZE;
     return `hsl(${hue}, 70%, 50%)`;
 }
+
+/** Whether light text reads better on a colour from `colorFor`. */
+export function isDark(color: string) {
+    const hue = Number(color.slice(4).split(",")[0]);
+    // The channels of hsl(hue, 70%, 50%), weighted as the eye sees them.
+    const channel = (n: number) => {
+        const k = (n + hue / 30) % 12;
+        return 0.5 - 0.35 * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4) < 0.5;
+}

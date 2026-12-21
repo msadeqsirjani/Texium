@@ -80,6 +80,7 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             | "/api/document/{format}"
             | "/api/archive"
             | "/api/figures"
+            | "/api/live/document"
             | "/api/figure/{index}"
             | "/api/source"
             | "/api/output"
@@ -98,6 +99,7 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             | "/api/history/{id}"
             | "/api/history/labels",
         ) => Review,
+        ("POST", "/api/live/poll" | "/api/live/cursor" | "/api/live/leave") => Read,
         ("POST", "/api/build") | ("DELETE", "/api/build/{id}") => Read,
         ("PUT", "/api/comments") => Comment,
         (
@@ -105,6 +107,7 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             "/api/changes" | "/api/source" | "/api/preferences" | "/api/history/{id}/label",
         ) => Write,
         ("PUT" | "POST" | "PATCH" | "DELETE", "/api/files/{*path}") => Write,
+        ("POST", "/api/live/push" | "/api/live/write") => Write,
         ("DELETE", "/api/output") => Write,
         _ => return None,
     };

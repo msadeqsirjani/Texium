@@ -7,11 +7,12 @@ mod compile;
 mod documents;
 mod files;
 mod history;
-mod leases;
+mod live;
 mod output;
 mod policy;
 mod projects;
 pub mod server;
+mod stop;
 mod sync;
 mod tools;
 
@@ -56,7 +57,12 @@ struct Session {
     active: Mutex<Option<Running>>,
     report: Mutex<(u64, String)>,
     preview: Mutex<Option<(u64, std::path::PathBuf)>>,
-    leases: Mutex<leases::Leases>,
+    /// Files that people edit live, by path.
+    live: live::Documents,
+    epochs: std::sync::atomic::AtomicU64,
+    /// Changes that every open editor of the project should see.
+    events: live::Events,
+    presence: live::Presence,
 }
 
 impl Session {
@@ -71,7 +77,10 @@ impl Session {
             active: Mutex::default(),
             report: Mutex::default(),
             preview: Mutex::default(),
-            leases: Mutex::default(),
+            live: Mutex::default(),
+            epochs: live::first_epoch(),
+            events: live::Events::default(),
+            presence: live::Presence::default(),
         })
     }
     fn title(&self) -> Option<String> {
@@ -98,6 +107,12 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/figures", get(files::figures))
         .route("/api/figure/{index}", get(files::figure))
         .route("/api/source", get(documents::source).put(documents::save))
+        .route("/api/live/document", get(live::document))
+        .route("/api/live/push", post(live::push))
+        .route("/api/live/poll", post(live::poll))
+        .route("/api/live/cursor", post(live::cursor))
+        .route("/api/live/leave", post(live::leave))
+        .route("/api/live/write", post(live::write_now))
         .route(
             "/api/files/{*path}",
             put(files::update)
@@ -156,10 +171,11 @@ pub fn serve() -> io::Result<()> {
             )
             .layer(DefaultBodyLimit::max(LIMIT))
             .layer(middleware::from_fn_with_state(auth, auth::guard))
-            .with_state(library);
+            .with_state(library.clone());
         println!("Open http://{host}/#{token}");
         println!("Trusted local project only. Keep this URL private. Press Ctrl+C to stop.");
-        axum::serve(listener, app).await
+        let serve = async move { axum::serve(listener, app).await };
+        stop::run(serve, move || library.sessions()).await
     })
 }
 
@@ -222,9 +238,12 @@ async fn change<T: Send + 'static>(
         })?;
         session.tree.lock().map_err(error)?.check(&headers)?;
         let current = read_source(session.root.join(&path)).map_err(error)?;
+        // A build from a live editor sends "*": its edits are on the server,
+        // which writes them before it compiles.
+        let live = path == DEFAULT_SOURCE && headers.get("x-texium-build").is_some();
         if headers
             .get(header::IF_MATCH)
-            .is_none_or(|tag| tag != revision(&current).as_str())
+            .is_none_or(|tag| !(live && tag == "*") && tag != revision(&current).as_str())
         {
             return Err((
                 StatusCode::PRECONDITION_FAILED,

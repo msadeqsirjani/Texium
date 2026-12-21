@@ -293,6 +293,9 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 .editorMenu .menuCheck{margin-left:auto;width:18px;height:18px;order:9}
 .editorMenu button:has(.menuCheck)>span{flex:1;text-align:left}
 /* Notifications, adapted from Overleaf. Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+.connectionNotice{display:flex;align-items:center;gap:12px}
+.connectionNotice button{height:28px;padding:0 12px;border:1px solid var(--border);border-radius:14px;font-weight:600;background:var(--panel);color:var(--ink)}
+#connectionAlerts{position:absolute;top:42px;left:0;right:0;height:0;z-index:21;display:flex;flex-direction:column;align-items:center}
 #globalAlerts{position:absolute;top:42px;left:0;right:0;height:0;z-index:20;display:flex;flex-direction:column;align-items:center;gap:4px}
 .notification{display:flex;flex:none;min-width:min(400px,94vw);padding:0 16px;border-radius:4px;text-align:left;color:#1b222c;background:#e7f0fb;border:1px solid #c3d0e3}
 .notification-icon{padding:18px 16px 0 0}
@@ -307,4 +310,18 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 html[data-write=false] :is(#editor .tools .toolGroup,#moreTools,#toolOverflow,.reviewChange .reviewActions){display:none!important}
 html[data-comment=false] :is(.reviewTooltip,.reviewEntry .reviewActions,.reviewReply,.reviewResolvedTop button,.reviewDraft){display:none!important}
 html[data-review=false] :is(.rail [data-action=comments],header [data-action=history]){display:none!important}
-.leaseNotice{padding:6px 12px;font-size:13px;background:var(--hover);color:var(--ink);border-bottom:1px solid var(--line)}
+/* Other people. Adapted from Overleaf (cursor-highlights.ts, online-users.scss). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */
+.remoteCursors{z-index:100;contain:size style;pointer-events:none}
+.remoteCursor{border-left:2px solid var(--cursor);pointer-events:none}
+.remoteCursor::before{content:"";position:absolute;left:-2px;top:-5px;width:5px;height:5px;background:var(--cursor)}
+.cm-tooltip.cursorTooltip{border:0;background:none}
+.cursorLabel{padding:6px 10px;font:700 12px/1 "Noto Sans",sans-serif;color:white;white-space:nowrap;background:var(--cursor)}
+#onlineUsers{display:flex;align-items:center}
+#onlineUsers:empty{display:none}
+#onlineUsers .onlineUser.onlineUser{flex:none;width:24px;height:24px;padding:0;border-radius:50%;background:none}
+.onlineUser:not(:last-child){margin-right:-7px}
+.onlineUser:hover{z-index:2}
+.onlineCircle{display:block;flex:none;width:24px;height:24px;box-sizing:border-box;border:1px solid var(--panel);border-radius:50%;font-size:12px;line-height:22px;text-align:center;text-transform:uppercase;color:#1b222c;background:var(--hover)}
+.onlineCircle.light{color:white}
+.onlineUser[aria-haspopup] .onlineCircle{color:var(--ink)}
+@media (max-width:600px){#onlineUsers{display:none}}

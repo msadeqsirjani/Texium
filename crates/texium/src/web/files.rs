@@ -229,6 +229,8 @@ fn apply(
     })?;
     let mut tree = session.tree.lock().map_err(error)?;
     tree.check(headers)?;
+    super::live::write_all(session)?;
+    let named = path.clone();
     let root = &session.root;
     let disk = root.join(&path);
     validate(root, &path)?;
@@ -301,7 +303,8 @@ fn apply(
             } else {
                 if source(&path)
                     && headers.get(header::IF_MATCH).is_none_or(|v| {
-                        !read_source(&disk).is_ok_and(|s| v == revision(&s).as_str())
+                        // A live editor knows only that its edits reached the server.
+                        v != "*" && !read_source(&disk).is_ok_and(|s| v == revision(&s).as_str())
                     })
                 {
                     return Err((
@@ -317,6 +320,14 @@ fn apply(
         _ => unreachable!(),
     }
     *session.preview.lock().map_err(error)? = None;
+    if method != Method::PUT {
+        // Editors of a moved or deleted file load it again under its new name.
+        super::live::forget(session, &named);
+    }
+    session.events.emit(
+        serde_json::json!({"type": "tree", "generation": next.generation}),
+        Some(headers),
+    );
     next.files[1..].sort();
     next.assets.sort();
     next.folders.sort();

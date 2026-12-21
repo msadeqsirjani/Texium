@@ -127,6 +127,15 @@ impl Library {
         Ok(id)
     }
 
+    /// The projects in use, to write their last edits before the server stops.
+    pub fn sessions(&self) -> Vec<Arc<Session>> {
+        let entries = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        entries
+            .values()
+            .filter_map(|entry| entry.session.clone())
+            .collect()
+    }
+
     pub fn open(&self, id: &str, mark: bool) -> Result<Arc<Session>, Failure> {
         let mut entries = self.0.lock().map_err(error)?;
         let missing = || (StatusCode::NOT_FOUND, "Project unavailable.".to_string());

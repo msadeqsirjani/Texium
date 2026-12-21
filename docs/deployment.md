@@ -102,6 +102,13 @@ server {
         # A build can wait 3 minutes for a slot and then run for 3 minutes.
         proxy_read_timeout 400s;
     }
+    # Live editing waits for news in requests of up to 25 seconds. Pass them on at once.
+    location /api/live/ {
+        proxy_pass http://127.0.0.1:8040;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+    }
 }
 ```
 

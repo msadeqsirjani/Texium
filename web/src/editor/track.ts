@@ -1,4 +1,4 @@
-import {Annotation, Facet, StateEffect, StateField, type EditorState, type Extension, type Text} from "@codemirror/state";
+import {Annotation, Facet, StateEffect, StateField, Transaction, type EditorState, type Extension, type Text} from "@codemirror/state";
 import {Decoration, EditorView, WidgetType, type DecorationSet} from "@codemirror/view";
 
 // An insertion covers from..to in the document. A deletion sits at one position
@@ -54,7 +54,8 @@ export const trackedField = StateField.define<Tracked[]>({
             : {...c, from: tr.changes.mapPos(c.from, -1), to: tr.changes.mapPos(c.from, -1)})
             .filter(c => c.kind === "delete" || c.to > c.from);
         const {enabled, author} = tr.startState.facet(tracking);
-        if (!enabled || tr.annotation(untracked)) return list;
+        // Edits from other people arrive as remote transactions and are not ours to track.
+        if (!enabled || tr.annotation(untracked) || tr.annotation(Transaction.remote)) return list;
         const inserts = old.filter(c => c.kind === "insert");
         const time = Date.now();
         tr.changes.iterChanges((fromA, toA, fromB, toB) => {

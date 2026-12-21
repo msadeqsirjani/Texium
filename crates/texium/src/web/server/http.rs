@@ -68,7 +68,6 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
         // The handler saves only the settings that the role allows.
         ("PUT", "/api/preferences") => Gate::Project(Capability::Read),
         ("GET", "/api/sharing") => Gate::Project(Capability::Review),
-        ("POST" | "DELETE", "/api/lease") => Gate::Project(Capability::Write),
         ("DELETE", "/api/sharing/membership") => Gate::Project(Capability::Read),
         (
             "POST",

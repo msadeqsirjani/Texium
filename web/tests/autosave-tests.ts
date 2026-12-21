@@ -26,6 +26,11 @@ try {
     const saved=()=>visible('#state:text-is("Saved")');
     const unsaved=()=>visible('#state:text-is("Unsaved changes")');
     const disk=()=>readFileSync(join(cwd,"notes.tex"),"utf8");
+    // "Saved" means the server has every edit. It writes the file within two seconds.
+    const written=async(expected:string)=>{
+        for(let i=0;i<40&&disk()!==expected;i++)await page.waitForTimeout(100);
+        assert.equal(disk(),expected);
+    };
     await page.goto(line.toString().split(/\s+/)[1],{waitUntil:"domcontentloaded"});
     await page.locator(".projectTitle a").first().click();
     await visible("#pdf canvas",35000);
@@ -33,13 +38,13 @@ try {
     await page.click("#surface .cm-content");await page.keyboard.press("ControlOrMeta+Home");
 
     await page.keyboard.type("One ");await unsaved();assert.equal(disk(),"Notes\n");
-    await saved();assert.equal(disk(),"One Notes\n");
+    await saved();await written("One Notes\n");
     // Continuous typing is saved too: the timer starts at the first unsaved edit.
     const typing=page.keyboard.type("a long stretch of typing without a pause ",{delay:150});
     await page.waitForTimeout(4500);assert.notEqual(disk(),"One Notes\n");
     await typing;await saved();
     const text="One a long stretch of typing without a pause Notes\n";
-    assert.equal(disk(),text);
+    await written(text);
     await page.click("[data-action=history]");await visible("#history");
     await page.locator(".revisionPick").first().waitFor();
     assert.equal(await page.locator(".revisionPick").count(),2,"one version and the original");
@@ -54,21 +59,25 @@ try {
     await page.click('#tree button[title="notes.tex"]');await visible('#filename[title="notes.tex"]');
 
     // Without a server, edits stay in the editor and a warning appears after 15 seconds.
-    await page.route("**/api/source?automatic",route=>route.abort());
+    await page.route("**/api/live/push",route=>route.abort());
     await page.click("#surface .cm-content");await page.keyboard.press("ControlOrMeta+Home");
     await page.keyboard.type("Three ");
     await visible('#globalAlerts .notification-type-warning:has-text("Saving notes.tex...")',20000);
     await hidden("#message");assert.equal(disk(),"Two "+text);
     if(process.env.SCREENSHOT)await page.screenshot({path:resolve("../target/unsaved.png")});
-    await page.unroute("**/api/source?automatic");
-    await saved();await hidden("#globalAlerts .notification");assert.equal(disk(),"Three Two "+text);
+    await page.unroute("**/api/live/push");
+    await saved();await hidden("#globalAlerts .notification");await written("Three Two "+text);
     console.log("Unsaved warning and recovery passed");
 
-    // Never overwrite a change made by another program.
+    // Never overwrite a change made by another program: the editor loads it instead.
     writeFileSync(join(cwd,"notes.tex"),"Changed outside\n");
     await page.keyboard.type("Four ");
-    await visible('#message.error:has-text("Source changed on disk")');
-    await page.waitForTimeout(2500);assert.equal(disk(),"Changed outside\n");await unsaved();
+    await visible('#connectionAlerts :text("changed on disk")');
+    await page.locator("#surface .cm-content",{hasText:"Changed outside"}).waitFor();
+    await page.waitForTimeout(2500);assert.equal(disk(),"Changed outside\n");
+    // The replaced text, with the edit that never reached the disk, comes back on request.
+    await page.click('button:text-is("Restore my text")');await hidden('#connectionAlerts .notification');
+    await saved();await written("Three Four Two "+text);
     console.log("Outside change protection passed");
 
     // Cmd/Ctrl+S compiles, as in Overleaf.

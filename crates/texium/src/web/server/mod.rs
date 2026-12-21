@@ -306,10 +306,6 @@ fn router(server: Arc<Server>) -> Router {
         .route("/api/projects/{id}", put(library::update))
         .route("/api/project", get(library::project))
         .route("/api/preferences", put(library::preferences))
-        .route(
-            "/api/lease",
-            post(super::leases::take).delete(super::leases::release),
-        )
         .route("/api/sharing", get(collaborators::list))
         .route("/api/sharing/invites", post(collaborators::invite))
         .route("/api/sharing/invites/{id}", delete(collaborators::revoke))
@@ -398,8 +394,12 @@ fn start(
             mail,
             origin,
         });
-        let app = router(server).into_make_service_with_connect_info::<SocketAddr>();
-        axum::serve(listener, app).await
+        let app = router(server.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        let sessions = move || {
+            let open = server.open.lock().unwrap_or_else(|e| e.into_inner());
+            open.values().cloned().collect()
+        };
+        super::stop::run(async move { axum::serve(listener, app).await }, sessions).await
     })
 }
 
