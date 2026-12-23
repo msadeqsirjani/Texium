@@ -330,7 +330,7 @@ fn wait_for_compiler(command: &mut Command, cancel: &AtomicBool) -> Result<ExitS
     }
     let mut child = command.spawn().map_err(BuildError::Launch)?;
     loop {
-        if let Some(status) = child.try_wait().map_err(BuildError::Launch)? {
+        if let Some(status) = compiler_finished(&mut child).map_err(BuildError::Launch)? {
             return Ok(status);
         }
         if cancel.load(Ordering::Relaxed) {
@@ -359,6 +359,45 @@ fn wait_for_compiler(command: &mut Command, cancel: &AtomicBool) -> Result<ExitS
         }
         std::thread::sleep(std::time::Duration::from_millis(40));
     }
+}
+
+// Observe an exited group leader without reaping it first. Its PID cannot be
+// reused while it is still waitable, so killing its process group also cleans
+// up TeX helpers that survived an unexpected latexmk exit.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn compiler_finished(child: &mut std::process::Child) -> io::Result<Option<ExitStatus>> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: the child belongs to this worker and info is writable storage.
+    let result = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if result != 0 {
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::Interrupted {
+            return Ok(None);
+        }
+        return Err(error);
+    }
+    if unsafe { info.si_pid() } == 0 {
+        return Ok(None);
+    }
+    // SAFETY: waitid left the group leader unreaped, so the group ID is still
+    // reserved for this compiler. A group with no surviving helpers is fine.
+    unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+    }
+    child.wait().map(Some)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn compiler_finished(child: &mut std::process::Child) -> io::Result<Option<ExitStatus>> {
+    child.try_wait()
 }
 
 fn missing_input(log: &Path) -> Option<String> {
