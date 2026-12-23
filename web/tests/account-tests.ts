@@ -188,6 +188,18 @@ try {
     await bo.setViewportSize({width:1100,height:860});await bo.emulateMedia({colorScheme:"light"});
     const choose=async(page:Page,label:string,option:string)=>{
         await page.getByRole("combobox",{name:label}).click();await page.getByRole("option",{name:option,exact:true}).click();};
+    const endOfLine=async(page:Page,phrase:string)=>{
+        await page.locator(".cm-line",{hasText:phrase}).click();
+        // A wrapped source line can have several visual Ends. Place the cursor
+        // at its logical end so the test remains stable at narrow widths.
+        await page.locator(".cm-editor").evaluate(async (element,phrase)=>{
+            const view=(await import("/api.js")).EditorView.findFromDOM(element as HTMLElement)!;
+            const position=view.state.doc.toString().indexOf(phrase);
+            if(position<0)throw Error("Missing source phrase");
+            view.dispatch({selection:{anchor:view.state.doc.lineAt(position).to},scrollIntoView:true});
+            view.focus();
+        },phrase);
+    };
     const share=async()=>{await ada.click("[data-action=share]");await ada.locator("#shareProject .projectMember").first().waitFor();};
     await ada.goto(origin+"/"+project);await ada.locator(".cm-content",{hasText:"Research notes"}).waitFor();
     await share();
@@ -215,15 +227,38 @@ try {
     await bo.keyboard.press("Escape");
     await ada.keyboard.press("Escape");await share();
     await ada.locator(".projectMember",{hasText:"bo@example.org"}).waitFor();
+    await choose(ada,"Role of bo@example.org","Reviewer");await ada.getByText("Access updated.").waitFor();
+    await bo.locator('html[data-role="reviewer"]').waitFor();await bo.locator(".cm-content[contenteditable=true]").waitFor();
+    await bo.locator(".reviewModeToggle:disabled",{hasText:"Reviewing"}).waitFor();
+    assert.equal(await bo.locator("#addSlot button").count(),0);
+    await ada.keyboard.press("Escape");
+    await endOfLine(bo,"Kept on the server.");
+    await ada.locator(".cm-content").click();await ada.keyboard.press("ControlOrMeta+Home");
+    await Promise.all([bo.keyboard.type(" Reviewer proposal.",{delay:25}),ada.keyboard.type("% Reviewing together\n")]);
+    await bo.locator(".cm-content",{hasText:"% Reviewing together"}).waitFor();
+    await ada.locator(".cm-trackInsert",{hasText:"Reviewer proposal."}).waitFor();
+    await bo.locator('#state:text-is("Saved")').waitFor();
+    await bo.click(".rail [data-action=comments]");
+    await bo.locator(".reviewChange",{hasText:"Reviewer proposal."}).waitFor();
+    assert.equal(await bo.getByTitle("Accept change").count(),0);
+    await ada.click(".rail [data-action=comments]");
+    const proposal=ada.locator(".reviewChange",{hasText:"Reviewer proposal."});
+    await proposal.getByText("Ellas",{exact:true}).waitFor();
+    await proposal.getByTitle("Reject change").click();
+    await bo.locator(".cm-trackInsert").waitFor({state:"hidden"});
+    assert(!(await bo.locator(".cm-content").innerText()).includes("Reviewer proposal."));
+    await bo.getByTitle("Close review panel").click();await ada.getByTitle("Close review panel").click();
+    await share();
     await choose(ada,"Role of bo@example.org","Editor");await ada.getByText("Access updated.").waitFor();
+    console.log("Reviewer suggestions are shared and can only be resolved by an Editor or Owner");
     // Ada and Bo edit the same file at once and see each other's text.
-    await bo.reload();await bo.locator(".cm-content[contenteditable=true]").waitFor();
+    await bo.locator('html[data-role="editor"]').waitFor();await bo.locator(".cm-content[contenteditable=true]").waitFor();
     await bo.locator(".reviewModeToggle:enabled").waitFor();
     await ada.keyboard.press("Escape");
-    await ada.locator(".cm-line",{hasText:"Kept on the server."}).click();await ada.keyboard.press("End");
+    await endOfLine(ada,"Kept on the server.");
     await ada.keyboard.type(" Ada was here.");
     await bo.locator(".cm-content",{hasText:"Ada was here."}).waitFor({timeout:5000});
-    await bo.locator(".cm-line",{hasText:"Ada was here."}).click();await bo.keyboard.press("End");
+    await endOfLine(bo,"Ada was here.");
     await bo.keyboard.type(" Bo too.");
     await ada.locator(".cm-content",{hasText:"Ada was here. Bo too."}).waitFor({timeout:5000});
     await ada.locator('#state:text-is("Saved")').waitFor();await bo.locator('#state:text-is("Saved")').waitFor();
