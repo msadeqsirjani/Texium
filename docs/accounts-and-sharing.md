@@ -7,6 +7,10 @@ projects follow Overleaf. Administrators can open sign-up with a link, or to
 everyone where builds run in a sandbox. With SMTP, the server emails confirmations,
 activations, invites and reset links. The plan is complete.
 
+The later [live collaboration implementation](live-collaboration.md) replaced
+edit leases and added tracked suggestions for Reviewers. The milestone notes
+below describe the original account and sharing implementation.
+
 Changes made while building milestone 4:
 
 - A lease belongs to a person, not a browser tab. Two tabs of one person rely on

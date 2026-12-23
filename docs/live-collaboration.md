@@ -1,7 +1,25 @@
 # Plan: live collaboration
 
-Status: L1 to L3 are done. Review (L4) is next. Builds on
+Status: L1 to L4 are implemented. Builds on
 [accounts and sharing](accounts-and-sharing.md).
+
+The comment portion of D1 maps existing threads through accepted UTF-16
+changes on the server, including resolved threads. Deleted selections stay in
+the review overview, even when the same quote appears elsewhere. New comments
+check the live document's epoch and version before saving. The server derives
+tracked insertions and deletions from live changes, stamps the authenticated
+author and maps existing suggestions through every accepted update. Replies to
+live document and poll requests include current suggestions for readers with
+Review access. Accepting or rejecting a suggestion checks the live version and
+requires Editor or Owner access. Reviewers are locked in Reviewing mode, and
+the server refuses direct edits from them.
+
+Review metadata is written ahead of the delayed source write. A per-file
+checkpoint preserves the last saved anchor and suggestion state until the
+source is written. If a forced termination loses the pending text, reopening
+the project restores its saved review state. Replies and resolutions of
+comments survive, and new discussions on the lost text remain available in the
+overview. A graceful shutdown still flushes pending source edits.
 
 Changes made while building L1 to L3:
 
@@ -113,7 +131,7 @@ editor (CodeMirror + collab)                           server (axum)
 
 - **LiveDocument**: `text`, `version`, a bounded list of recent updates `(changes, client, author)`, cursors by client, tracked changes and comment anchors, `dirty_since`, and a `tokio::sync::Notify` for pullers. Older clients that fall behind the kept updates reload the text.
 - **Messages** are JSON: CodeMirror's `ChangeSet.toJSON()` for changes, plus `client` and `cursor`. The server never rebases. It accepts a push only at its current version, which is the `@codemirror/collab` authority model.
-- **Permissions**: push needs Write (Comment for D2 suggestions), pull needs Read. Both go through the existing gate and project access, which is checked on every request.
+- **Permissions**: push needs Comment, with direct edits and suggestion resolution reserved for Write. Pull needs Read, and suggestion metadata needs Review. Project access is checked on every request.
 - **Persistence**: the file on disk stays the source of truth between sessions. History and author records keep their current format.
 - **Why long-polling**: it works through any proxy, needs no new crate (the offline cache has no WebSocket library), and Overleaf's own client falls back to it.
 - **Why `@codemirror/collab`**: it is the protocol made for the editor Texium uses, and it is small. The server side is ours, in Rust.
