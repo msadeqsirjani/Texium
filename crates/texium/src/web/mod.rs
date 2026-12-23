@@ -6,6 +6,7 @@ mod comments;
 mod compile;
 mod documents;
 mod files;
+mod git;
 mod history;
 mod live;
 mod output;
@@ -170,6 +171,7 @@ pub fn serve() -> io::Result<()> {
                 post(projects::create).layer(DefaultBodyLimit::max(projects::MAX_ARCHIVE)),
             )
             .route("/api/project", get(documents::project))
+            .route("/api/git", get(git::info).post(git::operation))
             .route("/{asset}", get(assets::asset))
             .merge(project_routes())
             .route(
