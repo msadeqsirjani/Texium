@@ -80,14 +80,18 @@ impl Sandbox {
             Kind::Bubblewrap => bubblewrap(&command, &project, &self.hidden, &readable),
             Kind::MacOs => macos(&command, &project, &self.hidden, &readable),
         };
-        if let Some(dir) = command.get_current_dir() {
-            wrapped.current_dir(dir);
-        }
         for (key, value) in command.get_envs() {
             match value {
                 Some(value) => wrapped.env(key, value),
                 None => wrapped.env_remove(key),
             };
+        }
+        if let Some(dir) = command.get_current_dir() {
+            wrapped.current_dir(dir);
+            // latexmk changes directory for bibliography and index tools. Its
+            // Perl Cwd helper tracks PWD, so an inherited server directory can
+            // send the next compiler outside the permitted working tree.
+            wrapped.env("PWD", dir.canonicalize()?).env_remove("OLDPWD");
         }
         // TeX writes font and Lua caches. Keep them with the project.
         let cache = project.join(".texium/build/texmf-var");
@@ -257,6 +261,12 @@ mod tests {
             )),
             "{text}"
         );
+        assert!(wrapped
+            .get_envs()
+            .any(|(key, value)| key == "PWD" && value == Some(real.as_os_str())));
+        assert!(wrapped
+            .get_envs()
+            .any(|(key, value)| key == "OLDPWD" && value.is_none()));
         assert!(wrapped.get_envs().any(|(key, value)| key == "TEXMFVAR"
             && value.is_some_and(|v| Path::new(v).starts_with(&real))));
     }
