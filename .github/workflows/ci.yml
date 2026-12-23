@@ -37,6 +37,7 @@ jobs:
       - run: python3 tests/server.py --texium target/release/texium
       - run: python3 tests/server_git.py --texium target/release/texium
       - run: python3 tests/server_builds.py --texium target/release/texium
+      - run: python3 tests/server_projects.py --texium target/release/texium
       - run: python3 tests/repository.py --texium target/release/texium
       - run: python3 tests/compatibility.py --texium target/release/texium
       - run: python3 tests/documents.py --texium target/release/texium --local-inputs
