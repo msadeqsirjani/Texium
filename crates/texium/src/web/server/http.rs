@@ -89,9 +89,10 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
 // Account requests carry JSON. Project requests also carry sources and archives.
 fn needs_json(path: &str) -> bool {
     !path.starts_with("/api/")
+        || path.starts_with("/api/projects/git/")
         || [
-            "session", "setup", "link", "password", "account", "admin", "sharing", "invites",
-            "invite", "join", "register", "confirm",
+            "git", "session", "setup", "link", "password", "account", "admin", "sharing",
+            "invites", "invite", "join", "register", "confirm",
         ]
         .iter()
         .any(|name| path[5..].split('/').next() == Some(name))
@@ -263,7 +264,7 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
     if let (Some(id), true) = (changed, res.status().is_success()) {
         let server = server.clone();
         tokio::spawn(server.blocking(move |server| {
-            let size = quota::measure(&server.data.join("projects").join(&id));
+            let size = quota::project_size(&server.data, &id);
             quota::record_size(&server.db(), &id, size)
         }));
     }

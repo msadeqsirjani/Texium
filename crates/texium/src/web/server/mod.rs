@@ -5,6 +5,7 @@ mod admin;
 mod collaborators;
 mod db;
 mod emails;
+mod github;
 mod http;
 mod library;
 mod limits;
@@ -316,6 +317,7 @@ fn router(server: Arc<Server>, limits: compile::Limits) -> Router {
         .route("/api/projects/theme", put(library::save_theme))
         .route("/api/projects/{id}", put(library::update))
         .route("/api/project", get(library::project))
+        .route("/api/git", get(github::info).post(github::operation))
         .route("/api/preferences", put(library::preferences))
         .route("/api/sharing", get(collaborators::list))
         .route("/api/sharing/invites", post(collaborators::invite))

@@ -1,7 +1,7 @@
 //! The project list and the open project, for one signed-in person. The answers
 //! have the same shape as those of a local session, so both use the same pages.
 use super::super::{
-    documents,
+    documents, git,
     policy::{allows, Capability, Role},
     projects, Failure, Session,
 };
@@ -131,10 +131,28 @@ pub async fn create(
         .blocking(move |server| {
             quota::room_for(&server.db(), user.id)?;
             let db = || -> Result<store::DbGuard, Failure> { Ok(Box::new(server.db())) };
-            let id = store::create(&server.data, &db, user.id, &name, now(), |dir| {
-                projects::fill(dir, &template, &body)
+            let id = store::create(&server.data, &db, user.id, &name, now(), |dir, id| {
+                if template != "git" {
+                    return projects::fill(dir, &template, &body);
+                }
+                let value: Value = serde_json::from_slice(&body).map_err(projects::bad)?;
+                let directory = server.data.join("git").join(id);
+                std::fs::create_dir_all(directory.parent().unwrap())
+                    .map_err(super::super::error)?;
+                let credentials = git::ServerGit {
+                    directory,
+                    name: user.name.clone(),
+                    email: user.email.clone(),
+                    token: git::token(&value, false)?,
+                };
+                git::clone_server(dir, &body, &credentials)?;
+                quota::check_import(
+                    &server.db(),
+                    user.id,
+                    quota::measure(dir) + quota::measure(&credentials.directory),
+                )
             })?;
-            let size = quota::measure(&server.folder(&id));
+            let size = quota::project_size(&server.data, &id);
             quota::record_size(&server.db(), &id, size)?;
             Ok(json!({"id": id}).to_string())
         })
@@ -259,6 +277,9 @@ pub async fn project(
                 serde_json::from_str(&documents::describe(&session, preferences)?)
                     .map_err(projects::bad)?;
             answer["role"] = access.role.name().into();
+            answer["git"] = (access.role == Role::Owner
+                && server.data.join("git").join(&access.id).is_dir())
+            .into();
             answer["user"] = json!({"id": user.id, "name": user.name});
             Ok(answer.to_string())
         })

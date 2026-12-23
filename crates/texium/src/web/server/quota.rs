@@ -35,6 +35,19 @@ pub fn measure(dir: &Path) -> u64 {
     walk(dir, true)
 }
 
+/// Count the private Git object database alongside the editable files.
+pub fn project_size(data: &Path, id: &str) -> u64 {
+    measure(&data.join("projects").join(id)) + measure(&data.join("git").join(id))
+}
+
+pub fn check_import(db: &Connection, user: i64, size: u64) -> Result<(), Failure> {
+    let usage = usage(db, user)?;
+    if size > usage.limit.saturating_sub(usage.used).max(0) as u64 {
+        return Err(full(true));
+    }
+    Ok(())
+}
+
 pub fn record_size(db: &Connection, project: &str, size: u64) -> Result<(), Failure> {
     db.execute(
         "UPDATE projects SET size = ?1 WHERE id = ?2",
@@ -148,7 +161,7 @@ pub fn refresh_all(data: &Path, db: &Connection) -> Result<(), Failure> {
         .collect::<Result<_, _>>()
         .map_err(error)?;
     for id in ids {
-        record_size(db, &id, measure(&data.join("projects").join(&id)))?;
+        record_size(db, &id, project_size(data, &id))?;
     }
     Ok(())
 }

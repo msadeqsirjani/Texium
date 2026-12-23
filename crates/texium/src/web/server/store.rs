@@ -151,7 +151,7 @@ pub fn create<'a>(
     owner: i64,
     name: &str,
     now: i64,
-    fill: impl FnOnce(&Path) -> Result<(), Failure>,
+    fill: impl FnOnce(&Path, &str) -> Result<(), Failure>,
 ) -> Result<String, Failure> {
     let folder = data.join("projects");
     fs::create_dir_all(&folder).map_err(error)?;
@@ -159,10 +159,15 @@ pub fn create<'a>(
         .prefix(".new-")
         .tempdir_in(&folder)
         .map_err(error)?;
-    fill(stage.path())?;
     let id = new_id()?;
     let target = folder.join(&id);
-    fs::rename(stage.path(), &target).map_err(error)?;
+    let git = data.join("git").join(&id);
+    if let Err(failure) =
+        fill(stage.path(), &id).and_then(|()| fs::rename(stage.path(), &target).map_err(error))
+    {
+        let _ = fs::remove_dir_all(&git);
+        return Err(failure);
+    }
     let saved = db().and_then(|db| {
         db.execute(
             "INSERT INTO projects (id, name, owner_id, created_at) VALUES (?1, ?2, ?3, ?4)",
@@ -172,6 +177,7 @@ pub fn create<'a>(
     });
     if let Err(failure) = saved {
         let _ = fs::remove_dir_all(&target);
+        let _ = fs::remove_dir_all(&git);
         return Err(failure);
     }
     Ok(id)
@@ -339,7 +345,7 @@ pub fn import(
             .unwrap_or(&folder)
             .to_owned();
         let connection = || -> Result<DbGuard, Failure> { Ok(Box::new(db)) };
-        let id = create(data, &connection, owner.id, &name, now, |to| {
+        let id = create(data, &connection, owner.id, &name, now, |to, _| {
             copy_project(&source, to).map_err(error)
         })?;
         if let Some(meta) = meta {
@@ -430,7 +436,7 @@ mod tests {
         let (ada, bo) = (person(&db, "ada@x"), person(&db, "bo@x"));
         let connection = || -> Result<DbGuard, Failure> { Ok(Box::new(&db)) };
         let make = |owner: &User| {
-            create(temp.path(), &connection, owner.id, "Paper", 5, |dir| {
+            create(temp.path(), &connection, owner.id, "Paper", 5, |dir, _| {
                 fs::write(dir.join(DEFAULT_SOURCE), "x").map_err(error)
             })
             .unwrap()
@@ -460,7 +466,7 @@ mod tests {
         assert!(delete_person(&db, ada.id).is_err());
 
         // A failed start leaves neither files nor a database row.
-        let failed = create(temp.path(), &connection, ada.id, "Bad", 5, |_| {
+        let failed = create(temp.path(), &connection, ada.id, "Bad", 5, |_, _| {
             Err(projects::bad("no"))
         });
         assert!(failed.is_err());
