@@ -58,6 +58,7 @@ class Client:
         self.location = res.getheader("Location")
         self.etag = res.getheader("ETag")
         self.report = res.getheader("X-Texium-Report")
+        self.build = res.getheader("X-Texium-Build")
         return json.loads(text) if text[:1] in "{[" and text else text
 
 
@@ -278,6 +279,15 @@ def main():
                                        ("GET", "/api/archive", None), ("POST", "/api/build", {}),
                                        ("PUT", "/api/source", "stolen"), ("PUT", "/api/preferences", {})):
                 bo.request(method, path, 404, body, X_Texium_Project=made)
+            for path in ("/api/output", "/api/output/pdflatex/main.pdf", "/api/report/1",
+                         "/api/sync/1/view/1", "/api/sync/1/edit/1/0/0", "/api/figures", "/api/figure/0",
+                         "/api/document/count", "/api/live/document?path=main.tex", "/api/history",
+                         "/api/history/project", "/api/history/1", "/api/history/labels", "/api/comments",
+                         "/api/changes", "/api/review", "/api/build/unknown", "/api/git"):
+                bo.request("GET", path, 404, X_Texium_Project=made)
+                guest.request("GET", path, 401, X_Texium_Project=made)
+            for method in ("POST", "PUT", "PATCH", "DELETE"):
+                bo.request(method, "/api/files/notes.tex", 404, "", X_Texium_Project=made)
             bo.request("PUT", f"/api/projects/{made}", 404, meta | {"displayName": "Mine"})
             bo.request("POST", "/api/projects", 404, [[made, 0]])
             assert "Kept on the server." in ada.request("GET", "/api/source", 200, X_Texium_Project=made)
@@ -578,6 +588,7 @@ def main():
             ada.request("PUT", "/api/source", 200, clean, If_Match=saved, **at)
             saved = ada.etag
             assert ada.request("POST", "/api/build", 200, "", If_Match="*", X_Texium_Build="clean", **at).startswith("%PDF")
+            latest_report = ada.report
             for secret in (home / "secret.tex", data / "projects" / notes / "main.tex"):
                 spy = clean.replace("Sandboxed.", f"\\input{{{secret.resolve()}}}")
                 ada.request("PUT", "/api/source", 200, spy, If_Match=saved, **at)
@@ -585,7 +596,8 @@ def main():
                 if not sandboxed:
                     continue
                 failed = ada.request("POST", "/api/build", 422, "", If_Match="*", X_Texium_Build="spy", **at)
-                log = ada.request("GET", f"/api/report/{ada.report}", 200, **at)["log"]
+                latest_report = ada.report
+                log = ada.request("GET", f"/api/report/{latest_report}", 200, **at)["log"]
                 assert "not found" in log and "SECRET" not in log + failed, log[-600:]
 
             # Sharing links. A Viewer by link sees neither comments, history nor members.
@@ -606,8 +618,25 @@ def main():
             assert bo.request("POST", "/api/live/poll", 200, {"presence": None}, X_Texium_Client="botab", **at)["people"]
             assert ada.request("GET", "/api/sharing", 200, **at)["members"][0]["email"] == "bo@example.org"
             dee.request("POST", "/api/join", 404, {"token": "f" * 64})
-            ada.request("PUT", "/api/sharing/links", 200, {"enabled": False}, **at)
-            dee.request("GET", "/api/project", 404, **at)
+            # Revocation also applies to an already waiting live poll and the
+            # project's existing artifacts, even with a known report identifier.
+            dee.request("GET", f"/api/report/{latest_report}", 200, **at)
+            dee.request("GET", "/api/output/pdflatex/main.log", 200, **at)
+            dee.request("GET", "/api/archive", 200, **at)
+            since = dee.request("POST", "/api/live/poll", 200, {}, **at)["next"]
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                waiting = pool.submit(dee.request, "POST", "/api/live/poll", 404, {"since": since}, **at)
+                time.sleep(0.5)
+                assert not waiting.done()
+                ada.request("PUT", "/api/sharing/links", 200, {"enabled": False}, **at)
+                assert waiting.result(timeout=5) == "Project unavailable."
+            for path in ("/api/project", "/api/archive", "/api/output", "/api/output/pdflatex/main.pdf",
+                         "/api/output/pdflatex/main.log", f"/api/report/{latest_report}"):
+                dee.request("GET", path, 404, **at)
+            dee.request("POST", "/api/projects", 404, [[made, 0]])
+            dee.request("GET", "/api/live/document?path=main.tex", 404, **at)
+            dee.request("POST", "/api/live/push", 404, {}, **at)
+            dee.request("POST", "/api/build", 404, "", **at)
             assert dee.request("GET", "/api/projects", 200) == []
             dee.request("POST", "/api/join", 404, {"token": view})
             ada.request("PUT", "/api/sharing/links", 200, {"enabled": True}, **at)
@@ -649,6 +678,47 @@ def main():
                 bo.request("PUT", "/api/comments", 200, "[]", If_Match=comments, **at)
                 assert waiting.result(timeout=5)["events"][0]["type"] == "comments"
             assert events(999999)["reload"]
+
+            # Ending another login invalidates that tab's waiting poll too,
+            # even when a later project event wakes it before the normal timeout.
+            ended = new()
+            ended.request("POST", "/api/session", 200, {"email": "dee@example.org", "password": "dee's password"})
+            since = ended.request("POST", "/api/live/poll", 200, {}, **at)["next"]
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                waiting = pool.submit(ended.request, "POST", "/api/live/poll", 401, {"since": since}, **at)
+                time.sleep(0.5)
+                assert not waiting.done()
+                dee.request("DELETE", "/api/account/sessions", 200)
+                bo.request("PUT", f"/api/projects/{made}", 200, meta | {"displayName": "Thesis revised"})
+                assert waiting.result(timeout=5) == "Log in to continue."
+
+            # A removed collaborator's outstanding compile and poll must both
+            # stop exposing the project, while the owner keeps access.
+            tree = {"X_Texium_Tree": str(bo.request("GET", "/api/project", 200, **at)["generation"])}
+            previous = bo.request("GET", "/api/source", 200, **tree, **at)
+            bo.request("PUT", "/api/source", 200, slow, If_Match=bo.etag, **tree, **at)
+            since = events(None)["next"]
+            poll_tab = new()
+            poll_tab.session = dee.session
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                compiling = pool.submit(dee.request, "POST", "/api/build", 404, "", If_Match="*", X_Texium_Build="revoked-build", **tree, **at)
+                deadline = time.monotonic() + 8
+                while True:
+                    current = bo.request("GET", "/api/build/revoked-build", (200, 404), **at)
+                    if isinstance(current, dict) and current["state"] == "running":
+                        break
+                    assert time.monotonic() < deadline
+                    time.sleep(0.05)
+                waiting = pool.submit(poll_tab.request, "POST", "/api/live/poll", 404, {"since": since}, **at)
+                time.sleep(0.5)
+                assert not waiting.done() and not compiling.done()
+                bo.request("DELETE", f"/api/sharing/members/{people['dee@example.org']['id']}", 200, **at)
+                assert waiting.result(timeout=5) == "Project unavailable."
+                assert compiling.result(timeout=8) == "Project unavailable."
+            assert bo.request("GET", "/api/build/revoked-build", 200, **at)["state"] == "cancelled"
+            dee.request("GET", "/api/build/revoked-build", 404, **at)
+            bo.request("GET", "/api/source", 200, **tree, **at)
+            bo.request("PUT", "/api/source", 200, previous, If_Match=bo.etag, **tree, **at)
 
             # Storage counts against the owner. A full account can delete, but not add.
             assert ada.request("GET", "/api/admin/limits", 200) == {"storage": 1 << 30}
@@ -817,6 +887,7 @@ def main():
         print("Verified host, origin and cookie rules, proxy addresses and stored secrets")
         print("Verified private projects, administration and import")
         print("Verified invites, roles on every route, sharing links, ownership transfer and leaving")
+        print("Verified revocation of waiting polls, ended logins, cached artifacts and active collaborator builds")
         print("Verified comment authors, live editing, cursors, version authors and stopping only your own build")
         if sandboxed:
             print("Verified that builds read neither other projects nor the server's home")
