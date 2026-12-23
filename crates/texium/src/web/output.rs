@@ -11,7 +11,7 @@ use std::{fs, io::Read, path::PathBuf, sync::Arc};
 const ENGINES: [&str; 3] = ["pdflatex", "xelatex", "lualatex"];
 const MAX_DOWNLOAD: u64 = 64 * 1024 * 1024;
 
-fn engine_dir(session: &Session, engine: &str) -> Option<PathBuf> {
+pub(super) fn engine_dir(session: &Session, engine: &str) -> Option<PathBuf> {
     let build = session.root.join(".texium").join("build");
     let dir = build.join(engine);
     let real_dir = |path: &PathBuf| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir());
@@ -93,10 +93,10 @@ pub(super) async fn clear(
                 "Wait for the current build to finish.".to_owned(),
             )
         };
-        if session.active.lock().map_err(error)?.is_some() {
+        let _guard = session.writer.try_lock().map_err(|_| busy())?;
+        if session.builds.lock().map_err(error)?.is_active() {
             return Err(busy());
         }
-        let _guard = session.writer.try_lock().map_err(|_| busy())?;
         for engine in ENGINES {
             if let Some(dir) = engine_dir(&session, engine) {
                 fs::remove_dir_all(dir).map_err(error)?;

@@ -36,6 +36,7 @@ pub(super) fn describe(
     let tree = session.tree.lock().map_err(error)?;
     Ok(serde_json::json!({
         "name": session.title().unwrap_or_else(||dir.file_name().unwrap_or_default().to_string_lossy().into_owned()),
+        "git": fs::symlink_metadata(session.root.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file()),
         "files": tree.files, "folders":tree.folders,"assets":tree.assets,"generation":tree.generation,
         "version": env!("CARGO_PKG_VERSION"),
         "engine": Build::from_project(&session.root.join(&main), None).ok().map(|job| job.engine().executable()),

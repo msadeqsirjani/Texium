@@ -45,6 +45,7 @@ export function PreviewPane(){
     return <section id="viewer">
         <Toolbar/>
         <Comparison/>
+        <div id="previewNotice" role="status" hidden>Showing the last compiled PDF</div>
         <div id="pdf"><div id="empty">Compile to preview your document.</div></div>
         <Logs/>
         <div className="srOnly" role="status"><span id="result">Preparing PDF…</span> <span id="duration"></span></div>

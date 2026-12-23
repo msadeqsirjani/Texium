@@ -38,9 +38,10 @@ same compilation library and project configuration.
 | --- | --- |
 | **LaTeX workspace** | Source and visual editing, syntax highlighting, autocomplete, equation editing, tables, file tree and document outline. |
 | **PDF preview** | Automatic compilation, side-by-side preview, two-way SyncTeX navigation, diagnostic logs and PDF comparison. |
-| **Project organization** | Dashboard, templates, searchable projects, colored tags, archived projects, ZIP import and export. |
+| **Project organization** | Dashboard, templates, searchable projects, colored tags, archive and Trash, owner-only permanent deletion on the server, ZIP import and export. |
 | **Collaboration** | Live multi-user editing, shared cursors, invitations, role-based access, comments and tracked suggestions. |
 | **Version history** | Browse, compare, label and restore saved document revisions. |
+| **Git workspace** | Import a Git repository, inspect changes, commit, pull and push locally or through owner-managed GitHub projects on the server. |
 | **Build toolchain** | pdfLaTeX, XeLaTeX and LuaLaTeX builds with `latexmk`, watch mode and existing TeX Live tools. |
 | **Package management** | Project manifests, dependency lockfiles, verified package caching and opt-in automatic installation. |
 | **Portable runtimes** | Pinned TeX Live runtimes, offline exports, verification, upgrades and rollback. |
@@ -231,6 +232,7 @@ section for TeX Live integration tests.
 | [Deployment](docs/deployment.md) | Multi-user hosting, HTTPS, build isolation, email, backups and upgrades. |
 | [Accounts and sharing](docs/accounts-and-sharing.md) | Account and permission design specifications. |
 | [Live collaboration](docs/live-collaboration.md) | Live editing design and implementation plan. |
+| [Collaboration load testing](docs/collaboration-load.md) | Workload, measured latency, reconnection and resource bounds. |
 | [Implementation checklist](docs/implementation-checklist.md) | Project scope and development progress. |
 | [Upstream components](docs/upstreams.md) | Dependency inventory, licensing and attribution. |
 

@@ -1,31 +1,42 @@
 import {createRoot,type Root} from "react-dom/client";
-import {restore,setTracked,store,trackedChanges} from "../editor/track";
+import {trackedChanges} from "../editor/track";
 import {key,session,state,type Host,type Thread} from "./store";
 import {Panel} from "./panel";
 import {ModeSwitcher,type Mode} from "./mode";
 import {iconPaths} from "../ui/icons";
 
 let host:Host|undefined,root:Root|undefined,panel:HTMLDivElement|undefined,tip:HTMLDivElement|undefined;
-let modeRoot:Root|undefined,saveTimer=0;
+let modeRoot:Root|undefined;
 
 export const review={
     attach(next:Host){
         host=next;
         state.me=next.me;
-        Object.assign(session,{host:next,render,setOpen:(open:boolean)=>review.setOpen(open),persistLater});
+        Object.assign(session,{host:next,render,setOpen:(open:boolean)=>review.setOpen(open)});
         const scroller=next.editor.view.scrollDOM;
         panel=document.createElement("div");panel.className="reviewPanel";panel.hidden=true;
         tip=document.createElement("div");tip.className="reviewTooltip";tip.hidden=true;
         scroller.append(panel,tip);
         root=createRoot(panel);
-        next.editor.on("changes",schedule);
+        next.editor.on("changes",update=>{
+            const draft=state.draft;
+            if(draft&&draft.path===next.path()&&!draft.detached){
+                const from=update.changes.mapPos(draft.from,1);
+                const to=draft.quote?update.changes.mapPos(draft.from+draft.quote.length,-1):from;
+                if(draft.quote&&to<=from)draft.detached=true;
+                else{
+                    const line=update.state.doc.lineAt(from);
+                    Object.assign(draft,{from,line:line.number,column:from-line.from,quote:update.state.sliceDoc(from,to)});
+                }
+            }
+            schedule();
+        });
         next.editor.on("geometry",schedule);
         next.editor.on("cursorActivity",()=>requestAnimationFrame(tooltip));
         next.editor.view.contentDOM.addEventListener("pointerup",()=>setTimeout(tooltip));
         next.editor.view.contentDOM.addEventListener("blur",()=>setTimeout(tooltip,150));
-        next.editor.on("changes",persistLater);
-        if(next.readOnly){
-            state.mode="viewing";
+        if(next.readOnly||next.reviewOnly){
+            state.mode=next.reviewOnly?"reviewing":"viewing";
             next.editor.setMode(state.mode,state.author);
         }else if(next.modeKey){
             const saved=localStorage.getItem(next.modeKey);
@@ -34,8 +45,6 @@ export const review={
         }
         const switcher=document.getElementById("reviewMode");
         if(switcher)modeRoot=createRoot(switcher);
-        if(next.tracked)next.tracked.load().then(list=>{state.stored=list;state.storedLoaded=true;render();},
-            error=>{state.error=error instanceof Error?error.message:String(error);render();});
         if(!state.loaded)void load();
         document.addEventListener("keydown",event=>{
             if(event.key!=="Escape"||!state.draft||event.defaultPrevented||document.querySelector("dialog[open]:modal,#popup"))return;
@@ -73,21 +82,6 @@ function setMode(mode:Mode){
     state.mode=mode;
     host?.editor.setMode(mode,state.author);
     if(host?.modeKey)localStorage.setItem(host.modeKey,mode);
-    render();
-}
-// Write the tracked changes of the open file after edits settle.
-function persistLater(){
-    clearTimeout(saveTimer);
-    saveTimer=window.setTimeout(persist,800);
-}
-async function persist(){
-    const path=host?.path();
-    const buffer=host?.editor.buffer;
-    if(!host?.tracked||!path||!buffer||!state.initialized.has(buffer))return;
-    const next=[...state.stored.filter(item=>item.path!==path),...store(host.editor.view.state,path)];
-    if(JSON.stringify(next)===JSON.stringify(state.stored))return;
-    try{await host.tracked.save(next);state.stored=next;state.error="";}
-    catch(error){state.error=error instanceof Error?error.message:String(error);}
     render();
 }
 async function load(){
@@ -134,16 +128,11 @@ function render(){
     if(!host||!root||!panel)return;
     const path=host.path();
     const editor=host.editor;
-    modeRoot?.render(<ModeSwitcher mode={state.mode} change={setMode} locked={host?.readOnly}/>);
-    const buffer=editor.buffer;
-    if(path&&buffer&&state.storedLoaded&&!state.initialized.has(buffer)){
-        state.initialized.add(buffer);
-        editor.view.dispatch({effects:setTracked.of(restore(editor.view.state.doc,state.stored.filter(item=>item.path===path)))});
-    }
+    modeRoot?.render(<ModeSwitcher mode={state.mode} change={setMode} locked={host.readOnly||host.reviewOnly}/>);
     const open=state.threads.filter(t=>!t.resolved);
     const here=path?open.filter(t=>t.path===path):[];
-    const marks:{line:number;column?:number;quote:string;active:boolean}[]=here.map(t=>({line:t.line,column:t.column,quote:t.quote,active:state.focused===key(t)}));
-    if(state.draft&&state.draft.path===path&&state.draft.quote)marks.push({...state.draft,active:true});
+    const marks=here.map(t=>({line:t.line,column:t.column,quote:t.quote,detached:t.detached,active:state.focused===key(t)}));
+    if(state.draft&&state.draft.path===path&&state.draft.quote)marks.push({...state.draft,detached:state.draft.detached,active:true});
     // Dispatch marks only when they change, so editor updates cannot loop back here.
     const signature=path+JSON.stringify(marks);
     if(signature!==lastMarks){lastMarks=signature;editor.markReviews(marks);}

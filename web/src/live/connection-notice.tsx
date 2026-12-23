@@ -21,20 +21,30 @@ function LostConnection(){
         <button type="button" onClick={()=>connection.tryNow()}>Try Now</button></span>}/>;
 }
 
-type Replaced={name:string;restore:()=>Promise<void>};
-let showReplaced:(file:Replaced|undefined)=>void=()=>{};
+type Replaced={id:number;name:string;restore:()=>Promise<void>;removed?:boolean};
+let next=0;
+let showReplaced:(file:Replaced)=>void=()=>{};
 
 /** Another program changed an open file, so its text here was replaced. */
-export function fileReplaced(name:string,restore:()=>Promise<void>){showReplaced({name,restore});}
+export function fileReplaced(name:string,restore:()=>Promise<void>){showReplaced({id:++next,name,restore});}
+
+/** A pulled revision can delete a file while another tab has unsent edits. */
+export function fileRemoved(name:string,text:string){
+    showReplaced({id:++next,name,removed:true,restore:async()=>{
+        const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));
+        const link=document.createElement("a");link.href=url;link.download=name.split("/").pop()!;link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),2000);
+    }});
+}
 
 function FileReplaced(){
-    const [file,setFile]=useState<Replaced>();
-    useEffect(()=>{showReplaced=setFile;},[]);
-    if(!file)return null;
-    return <Notification type="warning" content={<span className="connectionNotice">
-        <span><strong>{file.name}</strong> changed on disk, so the editor loaded it again.</span>
-        <button type="button" onClick={()=>{setFile(undefined);void file.restore();}}>Restore my text</button>
-        <button type="button" onClick={()=>setFile(undefined)}>Keep the file on disk</button></span>}/>;
+    const [files,setFiles]=useState<Replaced[]>([]);
+    useEffect(()=>{showReplaced=file=>setFiles(previous=>[...previous,file]);},[]);
+    const dismiss=(id:number)=>setFiles(previous=>previous.filter(file=>file.id!==id));
+    return <>{files.map(file=><Notification key={file.id} type="warning" content={<span className="connectionNotice">
+        <span><strong>{file.name}</strong> {file.removed?"was removed while you had unsaved edits.":"changed on disk, so the editor loaded it again."}</span>
+        <button type="button" onClick={()=>{dismiss(file.id);void file.restore();}}>{file.removed?"Download my text":"Restore my text"}</button>
+        <button type="button" onClick={()=>dismiss(file.id)}>{file.removed?"Dismiss":"Keep the file on disk"}</button></span>}/>)}</>;
 }
 
 export function showConnectionNotice(host:HTMLElement){

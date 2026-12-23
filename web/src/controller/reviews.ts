@@ -1,18 +1,19 @@
 import {permissions} from "./permissions";
 import {review} from "../review/review";
-import type {Thread} from "../review/store";
+import {state as reviewState,type Thread} from "../review/store";
 import type {Settings as Workspace} from "../dashboard/model";
 import {editor, files, mobile, projectId, request, state} from "./context";
 import {$, main} from "./dom";
 import {goTo, openFile} from "./documents";
 
-let openThreads:Thread[]=[],reviewVersion=0,treeClosed=false;
-let reviewRevision:string|null=null,changesRevision:string|null=null;
+let openThreads:Thread[]=[],latestThreads:Thread[]=[],reviewVersion=0,treeClosed=false;
+let reviewRevision:string|null=null;
 export function markReviews(){
     review.refresh();
 }
 function showThreads(threads:Thread[]){
     ++reviewVersion;
+    latestThreads=threads;
     openThreads=threads.filter(t=>!t.resolved);
     const badge=$("commentCount");
     badge.hidden=!openThreads.length;
@@ -45,12 +46,27 @@ export function attachReview(){
             showThreads(threads);
             return {threads,author:prefs.name||"Local author"};
         },
-        async save(threads){
-            const response=await request("comments","PUT",JSON.stringify(threads),state.active,undefined,reviewRevision);
+        async save(threads,created){
+            let route="comments";
+            if(created){
+                const file=files.get(state.project.files.indexOf(created.path));
+                if(file?.live){
+                    await file.live.flush();
+                    const draft=reviewState.draft;
+                    if(!draft||draft.path!==created.path||file.live.pending)throw Error("The source changed while adding the comment. Try again.");
+                    const {epoch,version}=file.live.position;
+                    route+="?"+new URLSearchParams({path:created.path,epoch:String(epoch),version:String(version)});
+                    threads=[{...created,line:draft.line,column:draft.column,quote:draft.quote,detached:draft.detached},...latestThreads];
+                }
+            }
+            const response=await request(route,"PUT",JSON.stringify(threads),state.active,undefined,reviewRevision);
             reviewRevision=response.headers.get("etag");
-            showThreads(threads);
+            const saved:Thread[]=await response.json();
+            showThreads(saved);
+            return saved;
         },
-        async jump({path,line,column,quote}){
+        async jump({path,line,column,quote,detached}){
+            if(detached)throw Error("The quoted text has changed or was removed.");
             const index=state.project.files.indexOf(path);
             if(index<0)throw Error("This file was moved or deleted.");
             if(index!==state.active&&!await openFile(index))throw Error("Could not open this file.");
@@ -61,19 +77,15 @@ export function attachReview(){
             editor.view.dispatch({selection:{anchor:from,head:from+quote.length},scrollIntoView:true});
             requestAnimationFrame(()=>editor.focus());
         },
-        readOnly:!permissions.write,
+        readOnly:!permissions.comment,
+        reviewOnly:permissions.comment&&!permissions.write,
         me:state.project.user&&{id:state.project.user.id,owner:permissions.owner},
-        tracked:permissions.review?{
-            async load(){
-                const response=await request("changes");
-                changesRevision=response.headers.get("etag");
-                return response.json();
-            },
-            async save(list){
-                const response=await request("changes","PUT",JSON.stringify(list),state.active,undefined,changesRevision);
-                changesRevision=response.headers.get("etag");
-            }
+        resolveSuggestion:permissions.write?async(id,accept)=>{
+            const live=files.get(state.active)?.live;
+            if(!live)throw Error("Open the source file first.");
+            await live.resolve(id,accept);
         }:undefined,
+        suggestionPending:()=>files.get(state.active)?.live?.pending??false,
         modeKey:"texium.mode."+projectId,
         // The review tab replaces the left panel, as other rail tabs do.
         opened(open){

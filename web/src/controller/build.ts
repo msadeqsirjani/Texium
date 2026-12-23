@@ -1,4 +1,5 @@
 import {getDocument} from "pdfjs-dist";
+import {serverMode} from "../session";
 import {delayedFlush, flush} from "./autosave";
 import {dialog, dirty, editor, files, request, state} from "./context";
 import {$} from "./dom";
@@ -6,19 +7,16 @@ import type {BuildIssue, SourceBuffer} from "../editor/source";
 import {message, report, result, status} from "./notify";
 import {render, setZoom} from "./pdf";
 import {responseOf, textOf, type BuildData, type Settings} from "./types";
+import {diagnostics} from "./diagnostics";
 
 // Show compiler errors that name a project file beside the matching source lines.
 let buildIssues = new Map<string, BuildIssue[]>();
-function annotate(log?: string) {
+function annotate(data: BuildData | null, failure="") {
     buildIssues = new Map();
-    for (const line of (log || "").split(/\r?\n/)) {
-        const match = line.match(/^(.+?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
-        if (!match) continue;
-        const path = match[1].replace(/^\.\//, "").replaceAll("\\", "/");
-        const file = state.project.files.find(name => path === name || path.endsWith("/" + name));
-        if (!file) continue;
-        if (!buildIssues.has(file)) buildIssues.set(file, []);
-        buildIssues.get(file)!.push({line: Number(match[2]), message: match[3], severity: "error"});
+    for (const issue of diagnostics(data?.log || failure,state.project.files,data?.sourcePaths)) {
+        if (!issue.file || (issue.level!=="error" && issue.level!=="warning")) continue;
+        if (!buildIssues.has(issue.file)) buildIssues.set(issue.file, []);
+        buildIssues.get(issue.file)!.push({line:issue.line,message:issue.title,severity:issue.level});
     }
     editor.refreshDiagnostics();
 }
@@ -115,6 +113,24 @@ export async function stopBuild() {
         report(error);
     }
 }
+// The compile response still delivers the PDF and logs. A separate status
+// request keeps the editor informed while a server job waits for its slot.
+async function watchBuild(job: NonNullable<typeof state.running>) {
+    while (state.running === job) {
+        await new Promise(resolve => setTimeout(resolve, 400));
+        if (state.running !== job) return;
+        try {
+            const progress = await (await request("build/" + job.id)).json();
+            if (state.running !== job || job.stopping) return;
+            if (progress.state === "queued") result("Queued for compilation…", "pending");
+            if (progress.state === "running") result("Compiling…", "pending");
+        } catch {
+            // The status request can race ahead of registration. The original
+            // build request remains the source of errors and the final result.
+        }
+    }
+}
+
 export async function compile() {
     if (state.busy || !files.has(0)) return;
     clearTimeout(state.liveTimer);
@@ -130,49 +146,65 @@ export async function compile() {
         await flush();
         submitted = true;
         state.running = {id: crypto.randomUUID(), stopping:false};
+        if (serverMode) void watchBuild(state.running);
         status();
         const response = await request("build", "POST", $("engine").value, 0, state.running.id);
         state.running = null;
         status();
         const [blob, data] = await Promise.all([response.blob(), buildData(response)]);
         const next = await getDocument({data: await blob.arrayBuffer(), isEvalSupported:false}).promise;
+        const old = {pdf:state.pdf,previous:state.previous,comparing:state.comparing,reviewHidden:$("review").hidden};
+        try {
+            // Validate at least the first page even if the preview pane is hidden.
+            await next.getPage(1);
+            state.previous = old.pdf;
+            state.comparing = false;
+            state.reviewId++;
+            $("review").hidden = true;
+            state.pdf = next;
+            $("pages").textContent = "/ " + next.numPages;
+            await render();
+        } catch (error) {
+            // A PDF parsing/rendering failure must not publish an unreadable PDF
+            // or revoke the last usable download and comparison history.
+            state.pdf=old.pdf;state.previous=old.previous;state.comparing=old.comparing;
+            $("review").hidden=old.reviewHidden;
+            $("pages").textContent="/ "+(old.pdf?.numPages??"–");
+            await next.destroy().catch(()=>{});
+            await render().catch(()=>{});
+            throw error;
+        }
         if (state.preview) URL.revokeObjectURL(state.preview);
         state.preview = URL.createObjectURL(blob);
         $("download").href = state.preview;
         $("download").hidden = false;
-        const expired = state.previous;
-        state.previous = state.pdf;
-        state.comparing = false;
-        state.reviewId++;
-        $("review").hidden = true;
-        state.pdf = next;
+        $("previewNotice").hidden = true;
         state.syncId = response.headers.get("x-texium-report");
         state.syncEdit = snapshotNumber;
-        $("pages").textContent = "/ " + state.pdf.numPages;
-        await render();
-        expired?.destroy();
+        void old.previous?.destroy().catch(()=>{});
         $("duration").textContent = ((performance.now()-started)/1000).toFixed(1) + " s";
         const partial = response.headers.get("x-texium-partial");
         if (partial) result("PDF has errors", "error");
         else if (snapshotNumber === state.editNumber) result("PDF up to date", "ok");
         else result("Preview needs a build", "pending");
         state.panels.record(data, state.pdf.numPages, blob.size);
-        annotate(data?.log);
+        annotate(data);
         message(partial ? "LaTeX reported errors. The PDF may be incomplete." : "Compilation succeeded.", !!partial);
     } catch (error) {
+        $("previewNotice").hidden = !state.pdf;
         if (responseOf(error)?.headers.get("x-texium-cancelled")) {
             result("Build cancelled", "pending");
             return;
         }
+        const data = submitted ? await buildData(responseOf(error)) : null;
         if (submitted) {
-            const data = await buildData(responseOf(error));
             state.panels.record(data, 0, 0, textOf(error));
-            annotate(data?.log);
+            annotate(data,textOf(error));
         }
         result(submitted ? "Build failed" : "Save failed", "error");
         // When the logs pane shows the failure, rely on it and the error badge instead of a banner.
         if (submitted && !$("report").hidden) message("");
-        else report(error);
+        else report(error,data?.sourcePaths);
     } finally {
         $("viewer").classList.remove("building");
         const stopped = state.running?.stopping;

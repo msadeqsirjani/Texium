@@ -32,6 +32,37 @@ try{
         post:(route,body,signal)=>fetch(url.origin+"/api/"+route,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body,signal})
     };
 
+    // A remote update can arrive before an in-flight push is refused as stale.
+    // Its rebase must schedule another push even when the user stops typing.
+    {
+        let state=EditorState.create({doc:"a",extensions:liveExtension({epoch:1,version:0,text:"a"})});
+        let firstReply!:(response:Response)=>void;
+        const first=new Promise<Response>(done=>firstReply=done);
+        const sent:{version:number;updates:{clientID:string;changes:unknown}[]}[]=[];
+        let notify!:()=>void;
+        const next=new Promise<void>(done=>notify=done);
+        const fake:Api={get:async()=>{throw Error("Unexpected request");},post:async(_route,body)=>{
+            sent.push(JSON.parse(body));
+            if(sent.length===1)return first;
+            notify();return Response.json({ok:true,version:2});
+        }};
+        const fakePoller={add(){},remove(){},nudge(){},refresh(){}} as unknown as Poller;
+        const connection=new Connection(fake,fakePoller,"main.tex",1,{state:()=>state,apply:tr=>{state=tr.state;},
+            reload:()=>{throw Error("Unexpected reload");},synced:()=>{}});
+        try{
+            state=state.update({changes:{from:1,insert:"b"}}).state;
+            const flushed=connection.flush(5000);void flushed.catch(()=>{});
+            assert.equal(sent[0].version,0);
+            await connection.receive({updates:[{clientID:"remote",changes:[[0,"x"],1]}]});
+            firstReply(Response.json({ok:false}));
+            await Promise.race([next,sleep(2000).then(()=>{throw Error("Rebased edits were never sent");})]);
+            assert.equal(sent[1].version,1);
+            await connection.receive({updates:sent[1].updates});
+            await flushed;assert.equal(state.doc.toString(),"xab");assert(!connection.pending);
+        }finally{connection.stop();}
+        console.log("Rebased pending edits retry after a stale in-flight push");
+    }
+
     // Three clients edit at random, each pushing as it goes.
     const opened=await openDocument(api,"main.tex");
     const pollers:Poller[]=[];
@@ -133,6 +164,30 @@ try{
     await left.waitForFunction(()=>document.querySelectorAll(".remoteCursor").length===1,undefined,{timeout:5000});
     console.log("Cursors of other tabs follow edits and disappear with the tab");
 
+    // Review threads follow edits from both tabs, and remain accessible in the
+    // overview after their entire selection is deleted.
+    await left.locator(".cm-line",{hasText:"Second line"}).click();
+    await left.keyboard.press("End");await left.keyboard.press("Enter");
+    await left.keyboard.type("Anchor phrase");
+    await left.keyboard.press("Home");await left.keyboard.press("Shift+End");
+    await left.keyboard.press("ControlOrMeta+Alt+KeyM");
+    await left.fill(".reviewDraft textarea","Discuss this passage");
+    await left.click(".reviewSubmit");
+    await left.locator('.reviewBody:text-is("Discuss this passage")').waitFor();
+    await right.locator(".reviewIndicator").click();
+    await right.locator('.reviewBody:text-is("Discuss this passage")').waitFor();
+    await right.locator(".cm-line",{hasText:"Second line"}).click();
+    await right.keyboard.press("Home");await right.keyboard.press("Enter");
+    await left.waitForFunction(()=>document.querySelector(".reviewQuote")?.textContent==="Anchor phrase");
+    await right.locator(".cm-line",{hasText:"Anchor phrase"}).click();
+    await right.keyboard.press("Home");await right.keyboard.press("Shift+End");await right.keyboard.press("Backspace");
+    await left.locator(".reviewQuote").waitFor({state:"hidden"});
+    await left.getByRole("tab",{name:"Overview"}).click();
+    await left.getByText("Quoted text removed").waitFor();
+    await left.locator('.reviewBody:text-is("Discuss this passage")').waitFor();
+    await left.getByTitle("Close review panel").click();await right.getByTitle("Close review panel").click();
+    console.log("Review threads follow live edits and survive a removed selection");
+
     // A file made elsewhere appears in the open tabs at once.
     const project=await (await api.get("project")).json();
     const created=await fetch(url.origin+"/api/files/later.tex",{method:"PUT",
@@ -199,6 +254,41 @@ try{
     assert.equal(await page.getByText("changed on disk").count(),0);
     await page.keyboard.type("and after");await page.locator(".cm-content",{hasText:"% before while down and after"}).waitFor();
     console.log("A server restart loses no edits");
+
+    // Review metadata is persisted before the delayed source write. Killing
+    // the process in that interval must restore ranges for the saved source,
+    // discard suggestions tied to lost text, and keep new discussions.
+    await page.locator('#state:text-is("Saved")').waitFor();
+    const address=new URL(page.url());
+    const reviewHeaders={Origin:address.origin,"X-Texium-Project":address.searchParams.get("project")!};
+    const route=(path:string)=>address.origin+"/api/"+path;
+    const flushed=await page.request.post(route("live/write"),{headers:reviewHeaders,data:{}});
+    assert.equal(flushed.status(),200);
+    const openedReview=await (await page.request.get(route("live/document?path=main.tex"),{headers:reviewHeaders})).json();
+    const savedSource=readFileSync(paper,"utf8");
+    assert.equal(openedReview.text,savedSource);
+    const beforeComments=await page.request.get(route("comments"),{headers:reviewHeaders});
+    const note={path:"main.tex",line:1,column:0,quote:"% before",resolved:false,messages:[{author:"Ada",text:"Saved anchor",time:1}]};
+    const commentsUrl=(version:number)=>route(`comments?path=main.tex&epoch=${openedReview.epoch}&version=${version}`);
+    const initialComment=await page.request.put(commentsUrl(openedReview.version),{headers:{...reviewHeaders,"If-Match":beforeComments.headers().etag},data:[note]});
+    assert.equal(initialComment.status(),200);
+    const proposed=await page.request.post(route("live/push"),{headers:reviewHeaders,data:{path:"main.tex",epoch:openedReview.epoch,version:openedReview.version,
+        updates:[{clientID:"forced-stop",reviewing:true,changes:[[0,"Proposed",""],openedReview.text.length]}]}});
+    assert.equal(proposed.status(),200);
+    const shifted=await page.request.get(route("comments"),{headers:reviewHeaders});
+    const moved=await shifted.json();assert.equal(moved[0].line,2);
+    const newNote={...note,quote:"Proposed",messages:[{author:"Ada",text:"Unsaved anchor",time:2}]};
+    const savedNote=await page.request.put(commentsUrl(openedReview.version+1),{headers:{...reviewHeaders,"If-Match":shifted.headers().etag},data:[...moved,newNote]});
+    assert.equal(savedNote.status(),200);
+    const crashed=once(accounts!,"exit");accounts!.kill("SIGKILL");await crashed;
+    assert.equal(readFileSync(paper,"utf8"),savedSource,"fixture reached the delayed source write before interruption");
+    await start();
+    const recovered=await (await page.request.get(route("live/document?path=main.tex"),{headers:reviewHeaders})).json();
+    assert.equal(recovered.text,savedSource);assert.deepEqual(recovered.suggestions,[]);
+    const recoveredComments=await (await page.request.get(route("comments"),{headers:reviewHeaders})).json();
+    assert.equal(recoveredComments[0].line,1);assert.equal(recoveredComments[0].detached,undefined);
+    assert.equal(recoveredComments[1].detached,true);assert.equal(recoveredComments[1].messages[0].text,"Unsaved anchor");
+    console.log("Forced termination restores the saved review ranges and retains discussions");
 }finally{
     await browser?.close();
     server.kill();

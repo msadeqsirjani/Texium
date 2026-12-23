@@ -6,6 +6,7 @@ mod comments;
 mod compile;
 mod documents;
 mod files;
+mod git;
 mod history;
 mod live;
 mod output;
@@ -27,8 +28,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use texium_core::DEFAULT_SOURCE;
 
 const LIMIT: usize = 2 * 1024 * 1024;
@@ -44,18 +44,17 @@ struct Author {
 }
 type Signed = Option<Extension<Author>>;
 
-/// The running build of a project: its id, its stop flag and who started it.
-type Running = (String, Arc<AtomicBool>, Option<i64>);
-
 struct Session {
     /// The project name a server keeps in its database. Local projects read theirs from disk.
     title: Mutex<Option<String>>,
     tree: Mutex<files::Tree>,
     root: std::path::PathBuf,
     writer: Mutex<()>,
+    /// Git can change the working tree outside the live document protocol.
+    git_operation: RwLock<()>,
     comment_writer: Mutex<()>,
-    active: Mutex<Option<Running>>,
-    report: Mutex<(u64, String)>,
+    builds: Mutex<compile::Jobs>,
+    report: Mutex<compile::Reports>,
     preview: Mutex<Option<(u64, std::path::PathBuf)>>,
     /// Files that people edit live, by path.
     live: live::Documents,
@@ -68,13 +67,18 @@ struct Session {
 impl Session {
     fn open(root: std::path::PathBuf) -> Result<Self, Failure> {
         read_source(root.join(DEFAULT_SOURCE)).map_err(error)?;
+        let tree = files::Tree::scan(&root, 0).map_err(error)?;
+        for path in &tree.files {
+            live::recovery::recover(&root, path)?;
+        }
         Ok(Self {
             title: Mutex::default(),
-            tree: Mutex::new(files::Tree::scan(&root, 0).map_err(error)?),
+            tree: Mutex::new(tree),
             root,
             writer: Mutex::new(()),
+            git_operation: RwLock::new(()),
             comment_writer: Mutex::new(()),
-            active: Mutex::default(),
+            builds: Mutex::default(),
             report: Mutex::default(),
             preview: Mutex::default(),
             live: Mutex::default(),
@@ -92,7 +96,7 @@ impl Session {
 /// Routes that act on one open project, in a local session and on a server.
 /// The guard of each opens the project and checks the rights of the visitor.
 fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    use axum::routing::{delete, put};
+    use axum::routing::put;
     Router::new()
         .route("/api/document/{format}", get(tools::document))
         .route("/api/comments", get(comments::list).put(comments::save))
@@ -109,6 +113,7 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/source", get(documents::source).put(documents::save))
         .route("/api/live/document", get(live::document))
         .route("/api/live/push", post(live::push))
+        .route("/api/live/suggestion", post(live::resolve_suggestion))
         .route("/api/live/poll", post(live::poll))
         .route("/api/live/cursor", post(live::cursor))
         .route("/api/live/leave", post(live::leave))
@@ -123,7 +128,10 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/output", get(output::list).delete(output::clear))
         .route("/api/output/{engine}/{name}", get(output::download))
         .route("/api/build", post(compile::build))
-        .route("/api/build/{id}", delete(compile::cancel_build))
+        .route(
+            "/api/build/{id}",
+            get(compile::job_status).delete(compile::cancel_build),
+        )
         .route("/api/report/{id}", get(compile::report))
         .route("/api/sync/{id}/view/{line}", get(sync::view))
         .route("/api/sync/{id}/edit/{page}/{x}/{y}", get(sync::edit))
@@ -163,6 +171,7 @@ pub fn serve() -> io::Result<()> {
                 post(projects::create).layer(DefaultBodyLimit::max(projects::MAX_ARCHIVE)),
             )
             .route("/api/project", get(documents::project))
+            .route("/api/git", get(git::info).post(git::operation))
             .route("/{asset}", get(assets::asset))
             .merge(project_routes())
             .route(

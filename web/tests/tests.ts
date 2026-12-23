@@ -67,7 +67,7 @@ try {
     await page.keyboard.press("ArrowDown");
     await visible('#projectMenu [data-template="blank"]:focus');
     await page.keyboard.press("End");
-    await visible('#projectMenu [data-template="import"]:focus');
+    await visible('#projectMenu [data-template="git"]:focus');
     await esc();await visible("#newButton:focus");
     await click("#newButton");await click(".libraryTitle h1");await hidden("#projectMenu");
     await click("#newButton");await click('[data-template="blank"]');
@@ -75,7 +75,7 @@ try {
     await page.fill("#newProjectName","../invalid");
     await click("#newProject button[type=submit]");await visible("#newProject [role=alert]");
     await esc();await visible("#newButton:focus");
-    for(const type of ["blank","article","report","import"]){
+    for(const type of ["blank","article","report","import","git"]){
         for(const close of ["close","escape","cancel"]){
             await click("#newButton");
             await click('[data-template="'+type+'"]');

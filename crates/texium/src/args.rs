@@ -22,6 +22,7 @@ Usage:
   texium runtime import|export DIRECTORY
   texium serve
   texium server start --data DIR [--listen ADDRESS] [--url URL] [--trust-users] [--no-sandbox]
+                      [--build-slots N] [--build-timeout SECONDS]
                       [--smtp URL --mail-from ADDRESS [--smtp-user NAME]]
   texium server add-user EMAIL --data DIR [--name NAME]
   texium server reset-password EMAIL --data DIR
@@ -178,6 +179,7 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
     let (mut data, mut target, mut name, mut owner) = (None, None, None, None);
     let (mut listen, mut url, mut trust_users, mut sandbox) = (None, None, false, true);
     let (mut smtp, mut smtp_user, mut mail_from) = (None, None, None);
+    let (mut build_slots, mut build_timeout) = (None, None);
     let mut rest = rest.iter();
     let text = |value: &OsString| value.to_str().map(str::to_owned).ok_or(USAGE);
     while let Some(arg) = rest.next() {
@@ -193,6 +195,22 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
             Some("--owner") => owner = Some(text(value()?)?),
             Some("--trust-users") => trust_users = true,
             Some("--no-sandbox") => sandbox = false,
+            Some("--build-slots") => {
+                let count = text(value()?)?
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| (1..=tokio::sync::Semaphore::MAX_PERMITS).contains(n))
+                    .ok_or("--build-slots needs a positive number of slots")?;
+                build_slots = Some(count);
+            }
+            Some("--build-timeout") => {
+                let seconds = text(value()?)?
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| (1..=86400).contains(n))
+                    .ok_or("--build-timeout needs a number of seconds between 1 and 86400")?;
+                build_timeout = Some(seconds);
+            }
             Some("--smtp") => smtp = Some(text(value()?)?),
             Some("--smtp-user") => smtp_user = Some(text(value()?)?),
             Some("--mail-from") => mail_from = Some(text(value()?)?),
@@ -210,7 +228,9 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
         || !sandbox
         || smtp.is_some()
         || smtp_user.is_some()
-        || mail_from.is_some();
+        || mail_from.is_some()
+        || build_slots.is_some()
+        || build_timeout.is_some();
     match (verb.to_str(), target) {
         (Some("start"), None) if name.is_none() && owner.is_none() => {
             let listen = listen.unwrap_or_else(|| "127.0.0.1:8040".into());
@@ -232,6 +252,8 @@ fn server_args(args: &[OsString]) -> Result<Command, String> {
                 url,
                 trust_users,
                 sandbox,
+                build_slots,
+                build_timeout,
                 mail,
             })
         }
@@ -334,6 +356,8 @@ mod tests {
                 url: None,
                 trust_users: false,
                 sandbox: true,
+                build_slots: None,
+                build_timeout: None,
                 mail: None,
             })
         );
@@ -361,6 +385,9 @@ mod tests {
             "server start --data",
             "server start a@b.org --data d",
             "server start --data d --listen here",
+            "server start --data d --build-slots 0",
+            "server start --data d --build-timeout 0",
+            "server add-user a@b.org --data d --build-slots 2",
             "server add-user --data d",
             "server add-user a@b.org c@d.org --data d",
             "server reset-password a@b.org --data d --trust-users",

@@ -11,6 +11,8 @@ import {present, resize, setZoom} from "./pdf";
 import {branch, invoke, item, popup, section, toggle, trigger, type Run} from "./popup";
 import {convert, copyProject, exportProject, prepareSubmission, saved, wordCount} from "./project";
 import {reviewComments} from "./reviews";
+import {gitMenu} from "./git";
+import {serverMode} from "../session";
 
 export const menuNames=["File","Edit","Insert","View","Format","Help"] as const;
 type MenuName=typeof menuNames[number];
@@ -33,6 +35,7 @@ export function headerMenus():Record<MenuName,MenuItem[]>{
     return {
         File:[add("New file"),add("New folder"),add("Upload file"),item("Make a copy",copyProject),
             section(),item("Version history",actions.history),item("Word count",wordCount),
+            ...(state.project.git&&(!serverMode||state.project.role==="owner")?[branch("Git",gitMenu())]:[]),
             section(),item("Share",actions.share),item("Submit",prepareSubmission),section(),downloads(),section(),item("Settings",actions.settings),
             section(),item("Recompile",actions.compile,"Mod+Enter",state.busy)],
         Edit:[item("Undo",actions.undo,"Mod+Z",!undo),item("Redo",actions.redo,"Mod+Shift+Z",!redo),

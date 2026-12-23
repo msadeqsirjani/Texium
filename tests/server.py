@@ -58,6 +58,7 @@ class Client:
         self.location = res.getheader("Location")
         self.etag = res.getheader("ETag")
         self.report = res.getheader("X-Texium-Report")
+        self.build = res.getheader("X-Texium-Build")
         return json.loads(text) if text[:1] in "{[" and text else text
 
 
@@ -278,6 +279,15 @@ def main():
                                        ("GET", "/api/archive", None), ("POST", "/api/build", {}),
                                        ("PUT", "/api/source", "stolen"), ("PUT", "/api/preferences", {})):
                 bo.request(method, path, 404, body, X_Texium_Project=made)
+            for path in ("/api/output", "/api/output/pdflatex/main.pdf", "/api/report/1",
+                         "/api/sync/1/view/1", "/api/sync/1/edit/1/0/0", "/api/figures", "/api/figure/0",
+                         "/api/document/count", "/api/live/document?path=main.tex", "/api/history",
+                         "/api/history/project", "/api/history/1", "/api/history/labels", "/api/comments",
+                         "/api/changes", "/api/review", "/api/build/unknown", "/api/git"):
+                bo.request("GET", path, 404, X_Texium_Project=made)
+                guest.request("GET", path, 401, X_Texium_Project=made)
+            for method in ("POST", "PUT", "PATCH", "DELETE"):
+                bo.request(method, "/api/files/notes.tex", 404, "", X_Texium_Project=made)
             bo.request("PUT", f"/api/projects/{made}", 404, meta | {"displayName": "Mine"})
             bo.request("POST", "/api/projects", 404, [[made, 0]])
             assert "Kept on the server." in ada.request("GET", "/api/source", 200, X_Texium_Project=made)
@@ -318,6 +328,12 @@ def main():
 
             # Share a project: invite Bo as Viewer, change the role, then remove him.
             at = {"X_Texium_Project": made}
+            # Git is available only for owner-managed GitHub projects.
+            guest.request("GET", "/api/git", 401, **at)
+            ada.request("GET", "/api/git", 400, **at)
+            ada.request("POST", "/api/git", 400, {"action": "push"}, **at)
+            ada.request("POST", "/api/git", 403, {"action": "pull"}, Content_Type="text/plain", **at)
+            ada.request("POST", "/api/projects/git/Unavailable", 400, {"remote": "https://example.org/paper.git"})
             invite = lambda status, email, role="viewer": ada.request(
                 "POST", "/api/sharing/invites", status, {"email": email, "role": role}, **at)
             invite(409, "ADA@example.org")
@@ -350,14 +366,16 @@ def main():
             routes = [("GET", "/api/source", None, "restricted"), ("GET", "/api/archive", None, "restricted"),
                       ("GET", "/api/comments", None, "viewer"), ("GET", "/api/changes", None, "viewer"),
                       ("GET", "/api/history", None, "viewer"), ("GET", "/api/review", None, "viewer"),
-                      ("GET", "/api/sharing", None, "viewer"), ("PUT", "/api/comments", "[", "reviewer"),
+                      ("GET", "/api/sharing", None, "viewer"), ("GET", "/api/git", None, "owner"),
+                      ("POST", "/api/git", {}, "owner"), ("PUT", "/api/comments", "[", "reviewer"),
                       ("PUT", "/api/source", "x", "editor"), ("PUT", "/api/changes", "[", "editor"),
                       ("DELETE", "/api/output", None, "editor"), ("PUT", "/api/files/x.tex", "", "editor"),
                       ("POST", "/api/sharing/invites", {"email": "x@example.org", "role": "nobody"}, "owner"),
                       ("PUT", "/api/sharing/links", {}, "owner"), ("POST", "/api/sharing/owner", {}, "owner"),
                       ("PUT", f"/api/sharing/members/{them}", {}, "owner"), ("DELETE", "/api/sharing/invites/0", None, "owner"),
                       ("POST", "/api/live/poll", "{}", "restricted"),
-                      ("POST", "/api/live/push", "{}", "editor")]
+                      ("POST", "/api/live/push", "{}", "reviewer"),
+                      ("POST", "/api/live/suggestion", "{}", "editor")]
             def check(client, role):
                 for method, path, body, needed in routes:
                     refused = rank.index(role) < rank.index(needed)
@@ -392,6 +410,85 @@ def main():
             assert [m["author"] for m in replies] == ["Ellas", "Ada Lovelace"], replies
             bo.request("PUT", "/api/comments", 403, "[]", If_Match=ada.etag, **at)
             ada.request("PUT", "/api/comments", 200, "[]", If_Match=ada.etag, **at)
+
+            # A Reviewer comments on the second of two identical passages.
+            # Concurrent edits above and inside it move the stored range, and
+            # deleting the selection keeps its discussion without reattaching.
+            opened = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+            original = opened["text"]
+            length = len(original.encode("utf-16-le")) // 2
+            base = opened["version"]
+            anchor_url = f"/api/comments?path=main.tex&epoch={opened['epoch']}&version="
+            def anchor_push(version, changes):
+                return ada.request("POST", "/api/live/push", 200,
+                                   {"path": "main.tex", "epoch": opened["epoch"], "version": version,
+                                    "updates": [{"clientID": "anchor-test", "changes": changes}]}, **at)
+            assert anchor_push(base, [length, [0, "", "same", "same"]])["ok"]
+            bo.request("GET", "/api/comments", 200, **at)
+            line = original.count("\n") + 3
+            note = [{"path": "main.tex", "line": line, "column": 0, "quote": "same", "resolved": False,
+                     "messages": [{"author": "Bo", "text": "Check the second passage", "time": 3}]}]
+            bo.request("PUT", anchor_url + str(base + 1), 200, note, If_Match=bo.etag, **at)
+            old_etag = bo.etag
+            assert anchor_push(base + 1, [length + 1, [0, "😀", ""], 9])["ok"]
+            assert not anchor_push(base + 1, [length + 10, [0, "stale"]])["ok"]
+            stored = bo.request("GET", "/api/comments", 200, **at)
+            assert stored[0]["line"] == line + 1 and stored[0]["quote"] == "same", stored
+            bo.request("PUT", anchor_url + str(base + 1), 412, stored, If_Match=bo.etag, **at)
+            bo.request("PUT", "/api/comments", 412, note, If_Match=old_etag, **at)
+            assert anchor_push(base + 2, [length + 11, [1, "X"], 1])["ok"]
+            stored = bo.request("GET", "/api/comments", 200, **at)
+            assert stored[0]["quote"] == "saXe", stored
+            stored[0]["resolved"] = True
+            bo.request("PUT", "/api/comments", 200, stored, If_Match=bo.etag, **at)
+            assert anchor_push(base + 3, [length + 9, [4]])["ok"]
+            stored = bo.request("GET", "/api/comments", 200, **at)
+            assert stored[0]["detached"] and stored[0]["resolved"], stored
+            assert stored[0]["messages"][0]["authorId"] == them
+            # Reopening a detached thread does not change its anchor.
+            stored[0]["resolved"] = False
+            stored[0]["detached"] = False
+            saved = bo.request("PUT", "/api/comments", 200, stored, If_Match=bo.etag, **at)
+            assert saved[0]["detached"] and not saved[0]["resolved"], saved
+            bo.request("PUT", "/api/comments", 200, "[]", If_Match=bo.etag, **at)
+            assert anchor_push(base + 4, [length, [9]])["ok"]
+            ada.request("POST", "/api/live/write", 200, {}, **at)
+
+            # Reviewers can suggest edits, including replacements, but cannot
+            # directly edit the document or resolve suggestions. The server
+            # derives ranges and authors from the accepted change set.
+            base += 5
+            assert anchor_push(base, [length, [0, "", "old"]])["ok"]
+            request = {"path": "main.tex", "epoch": opened["epoch"], "version": base + 1,
+                       "updates": [{"clientID": "reviewer-test", "changes": [length + 1, [3, "new 😀"]]}]}
+            bo.request("POST", "/api/live/push", 403, request, **at)
+            request["updates"][0].update(reviewing=True, author="Forged name")
+            bo.request("POST", "/api/live/push", 403, request | {"updates": request["updates"] + [
+                {"clientID": "reviewer-test", "changes": [length + 7]}]}, **at)
+            assert bo.request("POST", "/api/live/push", 200, request, **at)["ok"]
+            live = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+            tracked = {item["kind"]: item for item in live["suggestions"]}
+            assert [(tracked[k]["text"], tracked[k]["authorId"], tracked[k]["author"]) for k in ("insert", "delete")] == [
+                ("new 😀", them, "Ellas"), ("old", them, "Ellas")], tracked
+            insert_id, delete_id = tracked["insert"]["id"], tracked["delete"]["id"]
+            resolve = {"path": "main.tex", "epoch": opened["epoch"], "version": base + 2, "id": insert_id, "accept": False}
+            bo.request("POST", "/api/live/suggestion", 403, resolve, **at)
+            bo.request("PUT", "/api/changes", 403, [], **at)
+            # A direct edit above the two suggestions shifts both. Polling
+            # returns their authoritative locations with the text version.
+            assert anchor_push(base + 2, [[0, "%😀", ""], length + 7])["ok"]
+            news = bo.request("POST", "/api/live/poll", 200, {"files": {"main.tex": {"epoch": opened["epoch"], "version": base + 2}}}, **at)
+            shifted = {item["id"]: item for item in news["files"]["main.tex"]["suggestions"]}
+            assert shifted[insert_id]["at"] == shifted[delete_id]["at"] == length + 5, shifted
+            ada.request("POST", "/api/live/suggestion", 412, resolve, **at)
+            resolve["version"] = base + 3
+            ada.request("POST", "/api/live/suggestion", 200, resolve, **at)
+            resolve.update(version=base + 4, id=delete_id, accept=True)
+            ada.request("POST", "/api/live/suggestion", 200, resolve, **at)
+            live = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+            assert live["text"] == "%😀\n" + original + "\n" and live["suggestions"] == [], live
+            assert anchor_push(base + 5, [[4], length, [1]])["ok"]
+            ada.request("POST", "/api/live/write", 200, {}, **at)
             ada.request("PUT", f"/api/sharing/members/{them}", 200, {"role": "editor"}, **at)
 
             # Live editing: a push at the current version wins. The other client pulls,
@@ -491,6 +588,7 @@ def main():
             ada.request("PUT", "/api/source", 200, clean, If_Match=saved, **at)
             saved = ada.etag
             assert ada.request("POST", "/api/build", 200, "", If_Match="*", X_Texium_Build="clean", **at).startswith("%PDF")
+            latest_report = ada.report
             for secret in (home / "secret.tex", data / "projects" / notes / "main.tex"):
                 spy = clean.replace("Sandboxed.", f"\\input{{{secret.resolve()}}}")
                 ada.request("PUT", "/api/source", 200, spy, If_Match=saved, **at)
@@ -498,7 +596,8 @@ def main():
                 if not sandboxed:
                     continue
                 failed = ada.request("POST", "/api/build", 422, "", If_Match="*", X_Texium_Build="spy", **at)
-                log = ada.request("GET", f"/api/report/{ada.report}", 200, **at)["log"]
+                latest_report = ada.report
+                log = ada.request("GET", f"/api/report/{latest_report}", 200, **at)["log"]
                 assert "not found" in log and "SECRET" not in log + failed, log[-600:]
 
             # Sharing links. A Viewer by link sees neither comments, history nor members.
@@ -519,8 +618,25 @@ def main():
             assert bo.request("POST", "/api/live/poll", 200, {"presence": None}, X_Texium_Client="botab", **at)["people"]
             assert ada.request("GET", "/api/sharing", 200, **at)["members"][0]["email"] == "bo@example.org"
             dee.request("POST", "/api/join", 404, {"token": "f" * 64})
-            ada.request("PUT", "/api/sharing/links", 200, {"enabled": False}, **at)
-            dee.request("GET", "/api/project", 404, **at)
+            # Revocation also applies to an already waiting live poll and the
+            # project's existing artifacts, even with a known report identifier.
+            dee.request("GET", f"/api/report/{latest_report}", 200, **at)
+            dee.request("GET", "/api/output/pdflatex/main.log", 200, **at)
+            dee.request("GET", "/api/archive", 200, **at)
+            since = dee.request("POST", "/api/live/poll", 200, {}, **at)["next"]
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                waiting = pool.submit(dee.request, "POST", "/api/live/poll", 404, {"since": since}, **at)
+                time.sleep(0.5)
+                assert not waiting.done()
+                ada.request("PUT", "/api/sharing/links", 200, {"enabled": False}, **at)
+                assert waiting.result(timeout=5) == "Project unavailable."
+            for path in ("/api/project", "/api/archive", "/api/output", "/api/output/pdflatex/main.pdf",
+                         "/api/output/pdflatex/main.log", f"/api/report/{latest_report}"):
+                dee.request("GET", path, 404, **at)
+            dee.request("POST", "/api/projects", 404, [[made, 0]])
+            dee.request("GET", "/api/live/document?path=main.tex", 404, **at)
+            dee.request("POST", "/api/live/push", 404, {}, **at)
+            dee.request("POST", "/api/build", 404, "", **at)
             assert dee.request("GET", "/api/projects", 200) == []
             dee.request("POST", "/api/join", 404, {"token": view})
             ada.request("PUT", "/api/sharing/links", 200, {"enabled": True}, **at)
@@ -562,6 +678,47 @@ def main():
                 bo.request("PUT", "/api/comments", 200, "[]", If_Match=comments, **at)
                 assert waiting.result(timeout=5)["events"][0]["type"] == "comments"
             assert events(999999)["reload"]
+
+            # Ending another login invalidates that tab's waiting poll too,
+            # even when a later project event wakes it before the normal timeout.
+            ended = new()
+            ended.request("POST", "/api/session", 200, {"email": "dee@example.org", "password": "dee's password"})
+            since = ended.request("POST", "/api/live/poll", 200, {}, **at)["next"]
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                waiting = pool.submit(ended.request, "POST", "/api/live/poll", 401, {"since": since}, **at)
+                time.sleep(0.5)
+                assert not waiting.done()
+                dee.request("DELETE", "/api/account/sessions", 200)
+                bo.request("PUT", f"/api/projects/{made}", 200, meta | {"displayName": "Thesis revised"})
+                assert waiting.result(timeout=5) == "Log in to continue."
+
+            # A removed collaborator's outstanding compile and poll must both
+            # stop exposing the project, while the owner keeps access.
+            tree = {"X_Texium_Tree": str(bo.request("GET", "/api/project", 200, **at)["generation"])}
+            previous = bo.request("GET", "/api/source", 200, **tree, **at)
+            bo.request("PUT", "/api/source", 200, slow, If_Match=bo.etag, **tree, **at)
+            since = events(None)["next"]
+            poll_tab = new()
+            poll_tab.session = dee.session
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                compiling = pool.submit(dee.request, "POST", "/api/build", 404, "", If_Match="*", X_Texium_Build="revoked-build", **tree, **at)
+                deadline = time.monotonic() + 8
+                while True:
+                    current = bo.request("GET", "/api/build/revoked-build", (200, 404), **at)
+                    if isinstance(current, dict) and current["state"] == "running":
+                        break
+                    assert time.monotonic() < deadline
+                    time.sleep(0.05)
+                waiting = pool.submit(poll_tab.request, "POST", "/api/live/poll", 404, {"since": since}, **at)
+                time.sleep(0.5)
+                assert not waiting.done() and not compiling.done()
+                bo.request("DELETE", f"/api/sharing/members/{people['dee@example.org']['id']}", 200, **at)
+                assert waiting.result(timeout=5) == "Project unavailable."
+                assert compiling.result(timeout=8) == "Project unavailable."
+            assert bo.request("GET", "/api/build/revoked-build", 200, **at)["state"] == "cancelled"
+            dee.request("GET", "/api/build/revoked-build", 404, **at)
+            bo.request("GET", "/api/source", 200, **tree, **at)
+            bo.request("PUT", "/api/source", 200, previous, If_Match=bo.etag, **tree, **at)
 
             # Storage counts against the owner. A full account can delete, but not add.
             assert ada.request("GET", "/api/admin/limits", 200) == {"storage": 1 << 30}
@@ -730,6 +887,7 @@ def main():
         print("Verified host, origin and cookie rules, proxy addresses and stored secrets")
         print("Verified private projects, administration and import")
         print("Verified invites, roles on every route, sharing links, ownership transfer and leaving")
+        print("Verified revocation of waiting polls, ended logins, cached artifacts and active collaborator builds")
         print("Verified comment authors, live editing, cursors, version authors and stopping only your own build")
         if sandboxed:
             print("Verified that builds read neither other projects nor the server's home")

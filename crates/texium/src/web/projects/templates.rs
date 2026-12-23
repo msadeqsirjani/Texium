@@ -48,7 +48,13 @@ pub(super) fn create_project(
     vacant()?;
     let stage = tempfile::tempdir_in(base).map_err(error)?;
     let root = stage.path();
-    fill(root, template, body)?;
+    if template == "git" {
+        // Only the local library uses this method. The multi-user server
+        // calls fill directly and cannot inherit host Git credentials.
+        super::super::git::clone_project(root, body)?;
+    } else {
+        fill(root, template, body)?;
+    }
     vacant()?;
     fs::rename(root, &target).map_err(error)?;
     let id = library.register(target).map_err(error)?;

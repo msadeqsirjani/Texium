@@ -10,7 +10,7 @@ export type Project={id:string;name:string;recent:number;modified:number;bibliog
 export type PendingInvite={id:number;project:string;sender:string;role:string;joined?:string};
 export const templates=[
     ["blank","Blank project"],["article","Research article"],
-    ["report","Report"],["import","Upload project ZIP"]
+    ["report","Report"],["import","Upload project ZIP"],["git","Import from Git / GitHub"]
 ] as const;
 export type Template=typeof templates[number][0];
 export type Settings={name:string;tags:ProjectTag[];admin?:boolean};

@@ -136,6 +136,105 @@ pub fn rename(db: &Connection, id: &str, name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Permanent deletion is reserved for the owner after moving their project to Trash.
+pub fn check_delete(db: &Connection, id: &str, user: i64) -> Result<(), Failure> {
+    let (_, role) =
+        access(db, id, user)?.ok_or((StatusCode::NOT_FOUND, "Project unavailable.".into()))?;
+    if role != Role::Owner {
+        return Err((
+            StatusCode::FORBIDDEN,
+            "Only the owner can permanently delete a project.".into(),
+        ));
+    }
+    let trashed: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM user_projects WHERE project_id = ?1 AND user_id = ?2 AND status = 'trash')", params![id, user], |row| row.get(0)).map_err(error)?;
+    if !trashed {
+        return Err((
+            StatusCode::CONFLICT,
+            "Move the project to Trash before deleting it permanently.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Make a deletion visible atomically, including every member, invite and share
+/// link. Keep a cleanup record in the same transaction as the project removal.
+pub fn delete_project(db: &mut Connection, id: &str, user: i64, now: i64) -> Result<(), Failure> {
+    let transaction = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(error)?;
+    check_delete(&transaction, id, user)?;
+    transaction
+        .execute("INSERT INTO deleted_projects (id) VALUES (?1)", [id])
+        .map_err(error)?;
+    transaction
+        .execute("DELETE FROM projects WHERE id = ?1", [id])
+        .map_err(error)?;
+    super::accounts::record(
+        &transaction,
+        Some(user),
+        &format!("delete project {id}"),
+        now,
+    )?;
+    transaction.commit().map_err(error)
+}
+
+/// Only server-generated identifiers may be used for filesystem cleanup.
+/// A retry is safe when either directory has already been removed.
+pub fn remove_deleted_files(data: &Path, id: &str) -> io::Result<()> {
+    if id.len() != 24 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid deleted project identifier",
+        ));
+    }
+    for folder in ["projects", "git"] {
+        let parent = data.join(folder);
+        match fs::symlink_metadata(&parent) {
+            Ok(meta) if meta.is_dir() => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Ok(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Project storage is not a regular directory",
+                ))
+            }
+            Err(e) => return Err(e),
+        }
+        let path = parent.join(id);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() => fs::remove_dir_all(path)?,
+            Ok(_) => fs::remove_file(path)?,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+pub fn finish_delete(db: &Connection, id: &str) -> Result<(), Failure> {
+    db.execute("DELETE FROM deleted_projects WHERE id = ?1", [id])
+        .map_err(error)?;
+    Ok(())
+}
+
+/// Resume deletions whose database transaction committed before a server stop.
+pub fn resume_deletions(data: &Path, db: &Connection) -> Result<(), Failure> {
+    let ids: Vec<String> = db
+        .prepare("SELECT id FROM deleted_projects WHERE NOT EXISTS (SELECT 1 FROM projects WHERE projects.id = deleted_projects.id)")
+        .map_err(error)?
+        .query_map([], |row| row.get(0))
+        .map_err(error)?
+        .collect::<Result<_, _>>()
+        .map_err(error)?;
+    for id in ids {
+        match remove_deleted_files(data, &id) {
+            Ok(()) => finish_delete(db, &id)?,
+            Err(e) => eprintln!("Could not finish deleting project {id}: {e}"),
+        }
+    }
+    Ok(())
+}
+
 pub fn check_name(name: &str) -> Result<(), Failure> {
     files::validate_name(name)?;
     if name.contains('/') || name.len() > 160 {
@@ -151,7 +250,7 @@ pub fn create<'a>(
     owner: i64,
     name: &str,
     now: i64,
-    fill: impl FnOnce(&Path) -> Result<(), Failure>,
+    fill: impl FnOnce(&Path, &str) -> Result<(), Failure>,
 ) -> Result<String, Failure> {
     let folder = data.join("projects");
     fs::create_dir_all(&folder).map_err(error)?;
@@ -159,10 +258,15 @@ pub fn create<'a>(
         .prefix(".new-")
         .tempdir_in(&folder)
         .map_err(error)?;
-    fill(stage.path())?;
     let id = new_id()?;
     let target = folder.join(&id);
-    fs::rename(stage.path(), &target).map_err(error)?;
+    let git = data.join("git").join(&id);
+    if let Err(failure) =
+        fill(stage.path(), &id).and_then(|()| fs::rename(stage.path(), &target).map_err(error))
+    {
+        let _ = fs::remove_dir_all(&git);
+        return Err(failure);
+    }
     let saved = db().and_then(|db| {
         db.execute(
             "INSERT INTO projects (id, name, owner_id, created_at) VALUES (?1, ?2, ?3, ?4)",
@@ -172,6 +276,7 @@ pub fn create<'a>(
     });
     if let Err(failure) = saved {
         let _ = fs::remove_dir_all(&target);
+        let _ = fs::remove_dir_all(&git);
         return Err(failure);
     }
     Ok(id)
@@ -339,7 +444,7 @@ pub fn import(
             .unwrap_or(&folder)
             .to_owned();
         let connection = || -> Result<DbGuard, Failure> { Ok(Box::new(db)) };
-        let id = create(data, &connection, owner.id, &name, now, |to| {
+        let id = create(data, &connection, owner.id, &name, now, |to, _| {
             copy_project(&source, to).map_err(error)
         })?;
         if let Some(meta) = meta {
@@ -430,7 +535,7 @@ mod tests {
         let (ada, bo) = (person(&db, "ada@x"), person(&db, "bo@x"));
         let connection = || -> Result<DbGuard, Failure> { Ok(Box::new(&db)) };
         let make = |owner: &User| {
-            create(temp.path(), &connection, owner.id, "Paper", 5, |dir| {
+            create(temp.path(), &connection, owner.id, "Paper", 5, |dir, _| {
                 fs::write(dir.join(DEFAULT_SOURCE), "x").map_err(error)
             })
             .unwrap()
@@ -460,7 +565,7 @@ mod tests {
         assert!(delete_person(&db, ada.id).is_err());
 
         // A failed start leaves neither files nor a database row.
-        let failed = create(temp.path(), &connection, ada.id, "Bad", 5, |_| {
+        let failed = create(temp.path(), &connection, ada.id, "Bad", 5, |_, _| {
             Err(projects::bad("no"))
         });
         assert!(failed.is_err());
@@ -468,6 +573,76 @@ mod tests {
             fs::read_dir(temp.path().join("projects")).unwrap().count(),
             2
         );
+    }
+
+    #[test]
+    fn committed_deletion_can_finish_after_reopening_the_database() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let _lock = super::super::db::lock(&data).unwrap();
+        let mut db = super::super::db::open(&data, true).unwrap();
+        let ada = person(&db, "ada@x");
+        let bo = person(&db, "bo@x");
+        let id = create(
+            &data,
+            &|| Ok(Box::new(&db)),
+            ada.id,
+            "Deleted paper",
+            1,
+            |dir, _| fs::write(dir.join(DEFAULT_SOURCE), "paper").map_err(error),
+        )
+        .unwrap();
+        let retained = create(
+            &data,
+            &|| Ok(Box::new(&db)),
+            ada.id,
+            "Retained paper",
+            1,
+            |dir, _| fs::write(dir.join(DEFAULT_SOURCE), "keep").map_err(error),
+        )
+        .unwrap();
+        let git = data.join("git").join(&id);
+        fs::create_dir_all(&git).unwrap();
+        fs::write(git.join("objects"), "history").unwrap();
+        db.execute("INSERT INTO members (project_id,user_id,role,source,joined_at) VALUES (?1,?2,'editor','invite',1)", params![id, bo.id]).unwrap();
+        assert_eq!(
+            delete_project(&mut db, &id, ada.id, 2).unwrap_err().0,
+            StatusCode::CONFLICT
+        );
+        file_under(
+            &db,
+            &id,
+            ada.id,
+            &json!({"status":"trash","starred":false,"tags":[]}),
+        )
+        .unwrap();
+        assert_eq!(
+            delete_project(&mut db, &id, bo.id, 2).unwrap_err().0,
+            StatusCode::FORBIDDEN
+        );
+        delete_project(&mut db, &id, ada.id, 2).unwrap();
+        assert!(access(&db, &id, ada.id).unwrap().is_none());
+        assert!(access(&db, &id, bo.id).unwrap().is_none());
+        assert!(data.join("projects").join(&id).is_dir() && git.is_dir());
+        // Simulate an interruption immediately after the transaction, before
+        // the worker has removed either directory.
+        drop(db);
+        let db = super::super::db::open(&data, false).unwrap();
+        resume_deletions(&data, &db).unwrap();
+        resume_deletions(&data, &db).unwrap();
+        assert!(!data.join("projects").join(&id).exists() && !git.exists());
+        assert!(data
+            .join("projects")
+            .join(&retained)
+            .join(DEFAULT_SOURCE)
+            .is_file());
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM deleted_projects", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        assert!(remove_deleted_files(&data, "../outside").is_err());
     }
 
     #[test]

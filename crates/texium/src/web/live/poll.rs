@@ -49,15 +49,20 @@ fn parse(body: &str) -> Result<(Known, bool), Failure> {
 }
 
 /// Updates for each file that has some. `gone` tells the tab to load it again.
-fn updates(session: &Session, files: &[(String, u64, u64)]) -> Map<String, Value> {
+fn updates(
+    session: &Session,
+    files: &[(String, u64, u64)],
+    review: bool,
+) -> Result<Map<String, Value>, Failure> {
     let mut found = Map::new();
     for (path, epoch, version) in files {
-        let updates = existing(session, path, *epoch).ok().and_then(|document| {
-            let mut document = document.lock().ok()?;
-            document.touched = Instant::now();
-            document.since(*version)
-        });
-        match updates {
+        let Ok(document) = existing(session, path, *epoch) else {
+            found.insert(path.clone(), json!({"gone": true}));
+            continue;
+        };
+        let mut document = document.lock().map_err(crate::web::error)?;
+        document.touched = Instant::now();
+        match document.since(*version) {
             None => {
                 found.insert(path.clone(), json!({"gone": true}));
             }
@@ -66,17 +71,32 @@ fn updates(session: &Session, files: &[(String, u64, u64)]) -> Map<String, Value
                     .iter()
                     .map(|u| json!({"changes": u.changes, "clientID": u.client}))
                     .collect();
-                found.insert(path.clone(), json!({"updates": list}));
+                let mut news = json!({"updates": list});
+                if review {
+                    news["suggestions"] = json!(super::suggestions::locate(
+                        crate::web::changes::for_file(&session.root, path)?,
+                        document.text()
+                    ));
+                }
+                found.insert(path.clone(), news);
             }
             Some(_) => {}
         }
     }
-    found
+    Ok(found)
 }
 
 /// The news for a tab, and whether there is any.
-fn look(session: &Session, known: &Known) -> (Value, bool) {
-    let files = updates(session, &known.files);
+fn look(session: &Session, known: &Known, review: bool) -> Result<(Value, bool), Failure> {
+    // Don't tell tabs to reload a file until Git has finished updating both
+    // the working tree and the live document epochs.
+    let Ok(_editing) = session.git_operation.try_read() else {
+        return Ok((
+            json!({"next":known.since.unwrap_or_else(||session.events.current()),"events":[],"files":{}}),
+            false,
+        ));
+    };
+    let files = updates(session, &known.files, review)?;
     let mut news = !files.is_empty() || known.since.is_none();
     // Without `since`, a tab has just loaded the project and starts from here.
     let (next, events, reload) = match known.since.map(|since| session.events.since(since)) {
@@ -92,7 +112,7 @@ fn look(session: &Session, known: &Known) -> (Value, bool) {
         answer["people"] = people.into();
         news = true;
     }
-    (answer, news)
+    Ok((answer, news))
 }
 
 /// Answers at once when the tab lacks something, and otherwise waits for news.
@@ -105,7 +125,8 @@ pub(in crate::web) async fn poll(
 ) -> Result<String, Failure> {
     let (mut known, wait) = parse(&body)?;
     let user = signed.as_ref().map(|Extension(author)| author.id);
-    if signed.is_some_and(|Extension(author)| author.role == Role::Restricted) {
+    let review = !signed.is_some_and(|Extension(author)| author.role == Role::Restricted);
+    if !review {
         known.presence = None;
     }
     if let Some(client) = client(&headers) {
@@ -117,12 +138,12 @@ pub(in crate::web) async fn poll(
         tokio::pin!(news);
         // Listen before looking, so nothing slips past in between.
         news.as_mut().enable();
-        let (answer, found) = look(&session, &known);
+        let (answer, found) = look(&session, &known, review)?;
         if found || !wait {
             return Ok(answer.to_string());
         }
         if tokio::time::timeout_at(end, news).await.is_err() {
-            return Ok(look(&session, &known).0.to_string());
+            return Ok(look(&session, &known, review)?.0.to_string());
         }
     }
 }

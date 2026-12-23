@@ -2,6 +2,7 @@ import {dirty, files, state} from "./context";
 import {textOf} from "./types";
 import {$} from "./dom";
 import {goTo} from "./documents";
+import {diagnostics,type SourcePaths} from "./diagnostics";
 
 export function message(text: string, error = false) {
     $("messageBody").textContent = text;
@@ -9,16 +10,16 @@ export function message(text: string, error = false) {
     $("message").classList.toggle("error", error);
 }
 $("closeMessage").onclick = () => message("");
-export function report(error: unknown) {
+export function report(error: unknown, paths?: SourcePaths) {
     const text = textOf(error);
     message(text, true);
-    const match = text.match(/(?:^|\n)(.+?\.tex):(\d+):/);
-    if (!match || !state.project) return;
-    const path = match[1].replaceAll("\\", "/");
-    const index = state.project.files.findIndex(file => path === file || path.endsWith("/" + file.replaceAll("\\","/")));
-    if (index < 0) return;
-    button($("messageBody"), "Go to " + state.project.files[index] + " · line " + match[2], () => {
-        goTo(index, Number(match[2])-1).catch(report);
+    if (!state.project) return;
+    const issue=diagnostics(text,state.project.files,paths).find(issue=>issue.file);
+    if (!issue?.file) return;
+    const file=issue.file;
+    button($("messageBody"), "Go to " + file + " · line " + issue.line, () => {
+        const index=state.project.files.indexOf(file);
+        if(index>=0)goTo(index,issue.line-1).catch(report);
     });
 }
 export function result(text: string, kind: "ok" | "pending" | "error") {

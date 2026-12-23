@@ -4,7 +4,7 @@ import type {EditorOptions, SourceBuffer} from "../editor/source";
 
 export type Project = {
     name: string; files: string[]; folders: string[]; assets: string[]; generation: number;
-    version: string; engine: string | null; main: string; runtime: boolean; locked: boolean;
+    version: string; engine: string | null; main: string; runtime: boolean; locked: boolean; git?:boolean;
     preferences: Record<string, string | boolean> | null;
     /** The role of the visitor. Local projects have no role, which means Owner. */
     role?: import("../share/api").Role;
@@ -20,7 +20,7 @@ export type OpenFile = {doc: SourceBuffer; revision: string | null; generation: 
     /** The connection that shares this file's edits with the server. */
     live?: import("../live/connection").Connection};
 export type Files = Map<number, OpenFile>;
-export type BuildData = {log: string; engine: string; ms: number; truncated: boolean};
+export type BuildData = {log: string; engine: string; ms: number; truncated: boolean; sourcePaths?: import("./diagnostics").SourcePaths};
 export type ProjectEntry = {
     id: string; name: string;
     meta: {status?: string; tags?: string[]; starred?: boolean; sharedBy?: string; displayName?: string};

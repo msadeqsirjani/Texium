@@ -307,7 +307,8 @@ body,dialog,input:not([type]),input:is([type=text],[type=search],[type=number]),
 .notification-type-error{background:#f9f1f1;border-color:#f2cccb}
 .notification-type-error .notification-icon{color:#b83a33}
 /* Controls the role does not allow, as Overleaf hides them for read-only members. */
-html[data-write=false] :is(#editor .tools .toolGroup,#moreTools,#toolOverflow,.reviewChange .reviewActions){display:none!important}
+html[data-comment=false] :is(#editor .tools .toolGroup,#moreTools,#toolOverflow){display:none!important}
+html[data-write=false] .reviewChange .reviewActions{display:none!important}
 html[data-comment=false] :is(.reviewTooltip,.reviewEntry .reviewActions,.reviewReply,.reviewResolvedTop button,.reviewDraft){display:none!important}
 html[data-review=false] :is(.rail [data-action=comments],header [data-action=history]){display:none!important}
 /* Other people. Adapted from Overleaf (cursor-highlights.ts, online-users.scss). Copyright (c) Overleaf, 2014-2025. AGPL-3.0-only. */

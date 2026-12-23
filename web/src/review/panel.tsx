@@ -49,8 +49,7 @@ export function Panel({mini,path,located,changed,draftTop,all,height}:{mini:bool
         {tab==="file"?<div className="reviewLayer" ref={layer}>
             {draftTop!==undefined&&state.draft&&<NewComment top={draftTop}/>}
             {located.map(({thread,top})=><Entry key={key(thread)} thread={thread} top={top} remove={setRemoving}/>)}
-            {changed.map(({change,top})=><ChangeEntry key={change.id} change={change} top={top} view={session.host!.editor.view}
-                done={()=>{session.persistLater();session.render();}}/>)}
+            {changed.map(({change,top})=><ChangeEntry key={change.id} change={change} top={top} view={session.host!.editor.view}/>)}
             {state.loaded&&!located.length&&!changed.length&&draftTop===undefined&&<div className="reviewEmpty">
                 <div className="reviewEmptyIcon"><QuestionAnswer/></div>
                 <p><strong>No comments or suggestions</strong></p>

@@ -2,10 +2,10 @@ import type {SourceEditor} from "../editor/source";
 import type {dialogs as panels, Panel} from "../ui/panels";
 import {$, all, icon, main} from "./dom";
 import type {BuildData, Files, Project, Request, Settings} from "./types";
+import {diagnostics,type Diagnostic} from "./diagnostics";
 
 type Control = HTMLInputElement | HTMLSelectElement;
-type Level = "error" | "warning" | "info";
-type Build = Partial<BuildData> & {log: string; issues: string[]; pages: number; bytes: number; title: string};
+type Build = Partial<BuildData> & {log: string; issues: Diagnostic[]; pages: number; bytes: number; title: string};
 type Options = {
     dialogs: typeof panels; editor: SourceEditor; request: Request; project: Project; files: Files;
     goTo: (index: number, line: number) => Promise<void>;
@@ -130,15 +130,6 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
 
     let level = "all";
     const tabs = all("[data-level]", $("report"));
-    // Group log lines the way hosted LaTeX editors do: errors, warnings and typesetting notes.
-    const kind = (line: string): Level => /^(?:! |.*\.(?:tex|sty|cls|bib):\d+:)/.test(line) ? "error"
-        : /^(?:Over|Under)full /.test(line) ? "info" : "warning";
-    function locate(line: string): {path?: string; line: number; title: string} {
-        const located = line.match(/^(.+?\.(?:tex|sty|cls|bib)):(\d+):\s*(.*)$/);
-        if (located) return {path: located[1].replace(/^\.\//, "").replaceAll("\\", "/"), line: Number(located[2]), title: located[3] || line};
-        const input = line.match(/(?:input line |lines? )(\d+)/);
-        return {line: input ? Number(input[1]) : 0, title: line.replace(/^! /, "")};
-    }
     function display() {
         const entry = builds[0];
         const output = $("output");
@@ -154,7 +145,7 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
             tab.setAttribute("aria-selected", String(tab.dataset.level === level));
             const count = tab.querySelector(".logCount");
             if (count) {
-                const n = entry.issues.filter(line => tab.dataset.level === "all" || kind(line) === tab.dataset.level).length;
+                const n = entry.issues.filter(issue => tab.dataset.level === "all" || issue.level === tab.dataset.level).length;
                 count.textContent = n ? String(n) : "";
             }
         }
@@ -163,30 +154,31 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
             element(output,"pre",log || "No matching log lines");
             return;
         }
-        for (const line of entry.issues.filter(line => level === "all" || kind(line) === level)) {
-            const severity = kind(line);
-            const {path, line: number, title} = locate(line);
+        for (const issue of entry.issues.filter(issue => level === "all" || issue.level === level)) {
+            const {level:severity,file,line:number,title,raw}=issue;
             const card = element(output, "article", "", "issue logEntry " + severity);
             const head = element(card, "div", "", "logHead");
             element(head, "strong", title, "logTitle");
-            const index = path ? project.files.findIndex(f => path === f || path.endsWith("/"+f.replaceAll("\\","/"))) : -1;
-            if (index >= 0) {
-                const link = element(head, "button", project.files[index] + ", " + number, "logFile");
-                // Hosted editors show a "go to code location" target beside the source position.
+            if (file && project.files.includes(file)) {
+                const link = element(head, "button", file + ", " + number, "logFile");
                 link.prepend(icon("my-location"));
-                link.title = "Open " + project.files[index] + " · " + number;
-                link.onclick = () => goTo(index, number-1).catch(report);
+                link.title = "Open " + file + " · " + number;
+                link.onclick = () => {
+                    const index=project.files.indexOf(file);
+                    if(index>=0)goTo(index,number-1).catch(report);
+                };
             } else if (number) {
                 element(head, "span", "Line " + number, "logFile");
-                card.title = "Reported by TeX without a source path";
+                card.title = "Reported by TeX without an indexed project source";
             }
-            if (title !== line) element(card, "pre", line, "logBody");
+            if (title !== raw) element(card, "pre", raw, "logBody");
         }
         if (!output.childElementCount) element(output, "p", entry.issues.length ? "No matching log entries." : "No errors or warnings. The document compiled cleanly.", "logEmpty");
     }
     let opened = false;
-    function logs(open = $("report").hidden) {
+    function logs(open = $("report").hidden, keepPreview = false) {
         opened = false;
+        $("viewer").classList.toggle("retainedPreview",open&&keepPreview);
         main.classList.remove("solo","focusMode");
         $("report").hidden = !open;
         if (open) display();
@@ -204,25 +196,27 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
     };
     function record(data: BuildData | null, pages: number, bytes: number, failure?: string) {
         const log = data?.log || failure || "";
-        const issues = log.split(/\r?\n/).filter(line =>
-            /^(?:! |.*\.(?:tex|sty|cls):\d+:|(?:LaTeX|Package|Class|pdfTeX).*Warning|(?:Over|Under)full )/.test(line));
+        const issues = diagnostics(log,project.files,data?.sourcePaths);
         // A failure without TeX output, such as a missing toolchain, is still an error entry.
-        if (failure && !issues.length) issues.push("! " + failure.trim().replace(/\s*\n\s*/g, " — "));
+        if (failure && !issues.some(issue => issue.level === "error")) {
+            const title=failure.trim().replace(/\s*\n\s*/g," — ");
+            issues.push({level:"error",title,raw:title,line:0});
+        }
         const time = new Date().toLocaleTimeString();
         builds.unshift({...data, log, issues, pages, bytes, title:time+" · "+(failure?"Failed":"Built")});
         builds.length = Math.min(10,builds.length);
         $("issues").hidden = !issues.length;
-        const errors = issues.filter(line => kind(line) === "error").length;
+        const errors = issues.filter(issue => issue.level === "error").length;
         $("issues").textContent = String(errors || issues.length);
         $("issues").dataset.level = errors ? "error" : "warning";
         $("logsButton").title = issues.length + " log entr" + (issues.length === 1 ? "y" : "ies") + " · Logs and output files";
         if (failure && $("showErrors").checked) {
-            level = issues.some(line => kind(line) === "error") ? "error" : "all";
-            logs(true);
+            level = issues.some(issue => issue.level === "error") ? "error" : "all";
+            logs(true,!!$("pdf").querySelector("canvas"));
             opened = true;
         } else if (!failure) {
             // Return to the PDF only when a failed build opened the logs, not when the user did.
-            if (opened) $("report").hidden = true;
+            if (opened) logs(false);
             opened = false;
             if (!$("report").hidden) display();
         } else if (!$("report").hidden) display();

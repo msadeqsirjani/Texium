@@ -1,5 +1,9 @@
-/* Logs replace the PDF preview while open, with level tabs, entry cards and output actions. */
-#viewer:has(#report:not([hidden])) :is(#pdf,#review){display:none!important}
+/* Automatically opened build errors share the pane with an existing preview. */
+#viewer:has(#report:not([hidden])) #review,
+#viewer:not(.retainedPreview):has(#report:not([hidden])) :is(#pdf,#previewNotice){display:none!important}
+#viewer.retainedPreview #pdf{flex:1 1 46%;min-height:0}
+#viewer.retainedPreview #report{flex:1 1 54%;border-top:1px solid var(--border)}
+#previewNotice{flex:none;padding:5px 10px;background:var(--panel);color:var(--muted);font-size:12px;border-bottom:1px solid var(--line)}
 #report{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--surface);border:0}
 .logTabs{display:flex;align-items:stretch;background:var(--panel);border-bottom:1px solid var(--line);padding:0 4px;min-height:36px;overflow-x:auto;scrollbar-width:none}
 .logTabs button{height:auto;border-radius:0;border-bottom:3px solid transparent;padding:6px 8px;gap:6px;color:var(--muted);font-size:14px}

@@ -15,6 +15,7 @@ import {button, message, report, result, status} from "./notify";
 import {showPDF} from "./pdf";
 import {popup} from "./popup";
 import {markReviews} from "./reviews";
+import {fileRemoved} from "../live/connection-notice";
 import type {Tree} from "./types";
 
 let sections: Outline[] = [], headings: number[] = [];
@@ -205,7 +206,10 @@ export async function applyTree(next: Tree, rename: (name: string) => string = n
     for (const [i,file] of previous) {
         const moved = remap[i];
         if (moved !== undefined) files.set(moved,file);
-        else file.live?.stop();
+        else {
+            if(!file.doc.isClean(file.generation))fileRemoved(state.project.files[i],file.doc.getValue());
+            file.live?.stop();
+        }
     }
     Object.assign(state.project,next);
     state.syncId = null;

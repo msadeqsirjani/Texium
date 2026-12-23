@@ -17,7 +17,7 @@ export function useLibrary(){
     const [asc,setAsc]=useState(false);
     const [form,setForm]=useState<ProjectAction>();
     const [error,setError]=useState("");
-    const [confirmation,confirm]=useState<{group:Project[];status:"archived"|"trash"|"leave"}>();
+    const [confirmation,confirm]=useState<{group:Project[];status:"archived"|"trash"|"leave"|"delete"}>();
     const [invites,setInvites]=useState<PendingInvite[]>([]);
     const [storage,setStorage]=useState<{used:number;limit:number}>();
     // An address to confirm by email, with whether the confirmation was sent again.
@@ -116,7 +116,7 @@ export function useLibrary(){
         setProgress("Compiling "+p.name+"…");
         return compilePdf(p);
     });
-    function move(group:Project[],status:Meta["status"]|"leave"){
+    function move(group:Project[],status:Meta["status"]|"leave"|"delete"){
         setError("");
         if(status==="active")return run(()=>update(group,()=>({status})));
         confirm({group,status});
@@ -125,7 +125,22 @@ export function useLibrary(){
         if(!confirmation)return;
         const {group,status}=confirmation;
         return run(async()=>{
-            if(status==="leave"){
+            if(status==="delete"){
+                // Update the list as each deletion succeeds. A partial failure
+                // leaves only the remaining projects in the confirmation dialog.
+                try{
+                    for(const p of group){
+                        await request("projects/"+encodeURIComponent(p.id),"DELETE");
+                        setItems(items=>items?.filter(item=>item.id!==p.id));
+                        select(ids=>ids.filter(id=>id!==p.id));
+                        confirm(current=>current&&{...current,group:current.group.filter(item=>item.id!==p.id)});
+                    }
+                    clearSelection();
+                }finally{
+                    const usage=await request("account/usage").then(r=>r.json()).catch(()=>undefined);
+                    if(usage)setStorage(usage);
+                }
+            }else if(status==="leave"){
                 for(const p of group)await request("sharing/membership","DELETE","{}",p,"application/json");
                 clearSelection();
                 await load();

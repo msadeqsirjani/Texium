@@ -70,6 +70,11 @@ Bulk downloads contain one ZIP per project and support up to 100 projects
 and 32 MiB of archives.
 Use **Restore** under **Archived projects** or **Trash** to
 return them to **All projects**. These actions leave project files in place.
+On a multi-user server, project owners can choose **Delete permanently** in
+Trash and confirm the selected project names. This removes the project, its
+history, discussions, Git data and sharing access for everyone, and releases
+its storage quota. A collaborator can use **Leave** from their Trash. An
+active build must finish or be cancelled before the owner deletes the project.
 Texium stores the organization settings in each project's `.texium/dashboard.json`.
 Create colored tags with **+** beside **Project tags**. Select the pencil
 beside a tag to rename, recolor or remove it. The workspace stores the tag
@@ -102,8 +107,10 @@ every file. Select a file and line there to jump to the quote. The inbox
 button in the panel header lists resolved threads, where you can reopen or
 delete them. Select the review icon in the left rail to open or close the
 panel. When the panel is closed, small markers beside commented lines open
-it again. Threads anchor to the quoted text and line number, so a thread
-whose quote was removed appears only in **Overview**.
+it again. Threads follow the selected text as people edit the source together.
+Edits inside the selection update its range and quoted text. When the entire
+selection is deleted, the discussion remains in **Overview** and shows
+**Quoted text removed**.
 
 Comments and replies are stored in `.texium/comments.json`. They use your
 dashboard profile name.
@@ -115,9 +122,11 @@ struck through. Each suggestion appears in the Review panel beside its line.
 Select the check mark to accept it or the cross to reject it, which removes
 the added text or restores the deleted text. **Viewing** makes the editor
 read-only. Texium remembers the mode for each project in this browser.
-Suggestions are stored in `.texium/changes.json` with the text they cover,
-so they survive reloads. If the file changes outside the editor and a
-suggestion's text can no longer be found, Texium drops that suggestion.
+Suggestions are stored in `.texium/changes.json` with the text they cover.
+The server keeps their ranges synchronized through live edits, so all
+collaborators see the same suggestions and authors. If the file changes
+outside the editor and a suggestion's text can no longer be found, Texium
+drops that suggestion.
 
 **Share → Download review ZIP** includes all discussions, including resolved
 threads. **Share via device** uses the system share sheet where supported.
@@ -146,8 +155,12 @@ unsaved for 15 seconds, a warning names it. Ctrl+Enter or ⌘Enter (also Ctrl+S 
 with the project default or the engine selected in the toolbar. Compilation
 uses the same local settings as `texium build`, including any opt-in
 automatic package installation. The editor compiles on open by default. The last successful PDF
-remains visible after a failed or cancelled build. During compilation, click
+remains visible after a failed or cancelled build. When error logs open automatically,
+they appear alongside the previous preview. Click a diagnostic's file and line
+to jump to the corresponding source, including files in subdirectories.
+During compilation, click
 **Stop** to interrupt LaTeX. An ongoing package operation finishes first.
+On a shared server, a build can wait for a free slot. The editor displays its queued state, and Stop cancels a queued build immediately.
 The next compile forces a fresh LaTeX pass. Use the page and zoom controls to
 navigate, or download the PDF. Share saves a copy of the PDF or current source.
 
@@ -339,6 +352,57 @@ The server runs with your local account's permissions. Use trusted documents
 only and keep the listener private. It has no compilation sandbox or remote
 user management.
 
+### Git and GitHub in the local workspace
+
+Install Git on your PATH. From **New project**, choose **Import from Git /
+GitHub** and enter an HTTPS repository URL or an absolute path to a local Git
+repository. The repository must contain `main.tex` at its root. Texium clones
+it into `Texium Projects/`, keeps its history and tracking branch, and opens
+it in the editor. Existing Git projects whose repository root is the project
+folder also have the Git menu. Choose repositories you trust.
+
+Under **File → Git**, use **Git status** to see the working tree, current branch
+and its cached upstream status. **Commit changes** saves live edits, stages the
+listed project changes and creates a commit with your message and Git identity.
+**Push commits** sends the current branch to its configured upstream.
+Texium's private `.texium` files and nested workspace projects are excluded
+from staging.
+
+**Pull from remote** saves accepted editor changes and requires a clean working
+tree before fetching and merging. Commit local changes first. If Git encounters
+a conflict, the merge stays in progress and the editor lists the conflicting
+files. Resolve the markers in the files and stage the resolutions with Git,
+then use **Commit changes** to finish the merge. Pulls refresh the file tree and
+open editors. If another tab has unsent text in a removed file, it offers a
+download of that text.
+
+HTTPS remotes use the local account's configured Git credential helper. Set up
+your Git identity and a repository-scoped credential using your regular Git
+workflow. Repository URLs with embedded credentials are refused.
+
+### GitHub on a multi-user server
+
+From the server dashboard, choose **Import from Git / GitHub** and use a URL of
+the form `https://github.com/OWNER/REPOSITORY.git`. Public repositories can be
+imported without credentials. For private repositories, create a fine-grained
+personal access token in [GitHub settings](https://github.com/settings/personal-access-tokens/new),
+select that repository and grant Contents read access. For pushes, grant
+Contents read and write access. Enter the token when importing, pulling or
+pushing. Texium passes it to a temporary Git credential helper scoped to that
+repository for the duration of the operation. Tokens are never saved in the
+project's Git configuration or account database.
+
+Only the project Owner can use the Git menu on the server. Commits use the
+Owner's Texium account name and email, which become part of the repository's
+commit history. Collaborators can continue editing according to their project
+roles. When a merge stops with conflicts, edit the conflicting files, choose
+**Stage resolved conflicts** in the Git menu, then commit the merge.
+
+The server keeps the Git object database under its `git/` data directory,
+separate from the editable files in `projects/`. Include both when backing up
+or restoring server data. GitHub URLs must use HTTPS without embedded credentials,
+redirects, or alternate hosts.
+
 ## Server with accounts
 
 Texium runs in two ways:
@@ -361,9 +425,14 @@ Owners share a project with **Share** in the editor, as in Overleaf:
   owner stays as an Editor. Members leave a project from the trash on their
   project list.
 
-Editors change files and compiler settings. Reviewers read and comment.
+Editors change files and compiler settings and can accept or reject suggestions.
+Reviewers read, comment and edit source in Reviewing mode, where every edit
+becomes a suggestion. They cannot accept or reject suggestions.
 Viewers read, compile and download. The server checks the role on every
-request, so a change takes effect at once.
+request and again before delivering project data. Removing a member or turning
+off link sharing revokes their pending live updates and downloads, and cancels
+any build they started in that project. An ended account session also loses
+access to an outstanding project response.
 
 Several people can edit one file at the same time, and each sees the others'
 edits within a second, with their cursor and name. Circles in the header show
