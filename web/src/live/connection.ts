@@ -105,25 +105,33 @@ export class Connection{
         if(this.pushing||this.stopped)return;
         const updates=sendableUpdates(this.target.state());
         if(!updates.length)return this.settle();
+        const version=getSyncedVersion(this.target.state());
         this.pushing=true;
         let failed=false;
         try{
             const response=await this.api.post("live/push",JSON.stringify({path:this.path,epoch:this.epoch,
-                version:getSyncedVersion(this.target.state()),cursor:this.target.cursor?.()??undefined,
+                version,cursor:this.target.cursor?.()??undefined,
                 updates:updates.map(update=>({clientID:update.clientID,changes:update.changes.toJSON()}))}));
             if(response.status===410)return this.gone();
             if(!response.ok)throw Error(await response.text());
+            const answer:{ok:boolean}=await response.json();
             this.failures=0;
             connection.reached();
             // The poll brings our own updates back, which confirms them. When the
             // server was ahead, `receive` rebases ours and pushes again.
             this.poller.nudge();
+            if(!answer.ok&&getSyncedVersion(this.target.state())===version)this.poller.refresh();
         }catch{
             failed=true;
         }finally{this.pushing=false;}
         // Unreachable or refused: keep the edits and try again later.
         if(failed&&!this.stopped){
             void pause(RETRY[Math.min(this.failures++,RETRY.length-1)]).then(()=>this.push());
+        }else if(!this.stopped&&this.pending&&getSyncedVersion(this.target.state())>version){
+            // A poll may have rebased the pending edits while this request was
+            // still running. Its attempt to push was deferred by `pushing`.
+            // Send the rebased batch now, even if nobody types again.
+            void this.push();
         }
     }
 
