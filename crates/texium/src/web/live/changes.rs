@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 #[derive(Debug, PartialEq, Eq)]
-enum Part {
+pub(super) enum Part {
     Keep(usize),
     Replace { delete: usize, insert: String },
 }
@@ -14,7 +14,7 @@ pub fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
-fn parse(value: &Value) -> Result<Vec<Part>, String> {
+pub(super) fn parse(value: &Value) -> Result<Vec<Part>, String> {
     let invalid = || "Invalid change set.".to_owned();
     let length = |value: &Value| {
         value
@@ -83,6 +83,12 @@ pub fn apply(text: &str, changes: &Value) -> Result<String, String> {
 /// Where a position of the old text is in the new one. Text inserted right at the
 /// position goes after it, as with CodeMirror's `mapPos`.
 pub fn map_position(changes: &Value, position: usize) -> usize {
+    map_position_with_assoc(changes, position, false)
+}
+
+/// Map a range boundary with its CodeMirror association. A start follows an
+/// insertion immediately before it; an end stays before an insertion after it.
+pub(super) fn map_position_with_assoc(changes: &Value, position: usize, after: bool) -> usize {
     let (mut old, mut new) = (0, 0);
     for part in parse(changes).unwrap_or_default() {
         match part {
@@ -94,8 +100,12 @@ pub fn map_position(changes: &Value, position: usize) -> usize {
                 new += units;
             }
             Part::Replace { delete, insert } => {
-                if position < old + delete || (position == old && delete == 0) {
-                    return new;
+                if position < old + delete || (position == old && delete == 0 && !after) {
+                    return if position == old || !after {
+                        new
+                    } else {
+                        new + utf16_len(&insert)
+                    };
                 }
                 old += delete;
                 new += utf16_len(&insert);
@@ -103,6 +113,23 @@ pub fn map_position(changes: &Value, position: usize) -> usize {
         }
     }
     new
+}
+
+/// Whether any of the original selected text survives this update.
+pub(super) fn retains_range(changes: &Value, from: usize, to: usize) -> bool {
+    let mut old = 0;
+    for part in parse(changes).unwrap_or_default() {
+        match part {
+            Part::Keep(units) => {
+                if old.max(from) < (old + units).min(to) {
+                    return true;
+                }
+                old += units;
+            }
+            Part::Replace { delete, .. } => old += delete,
+        }
+    }
+    false
 }
 
 /// A change set that replaces all of `old` with `new`, for changes made outside
