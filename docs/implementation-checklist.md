@@ -174,24 +174,115 @@ by `web/scripts/material.ts` from `web/icons.json`. All five browser suites pass
 ### Web services and deployment
 
 - [ ] Evaluate Overleaf Community Edition at a pinned revision. Map dependencies, AGPL obligations and source delivery before selecting reusable components.
-- [ ] Define the Rust compilation service around texium-core. Model queued, running, failed, cancelled and completed jobs. Test cancellation and cleanup after a crashed worker.
-- [ ] Add project CRUD, file trees, templates, bibliography files and archive import/export. Round-trip a multi-file paper and reject archive paths outside the project.
-- [ ] Integrate the source editor and PDF viewer. Link diagnostics to source locations and keep the last successful preview visible after a failed edit.
+- [x] Define the Rust compilation service around texium-core. Model queued, running, failed, cancelled and completed jobs. Test cancellation and cleanup after a crashed worker.
+- [x] Add project CRUD, file trees, templates, bibliography files and archive import/export. Round-trip a multi-file paper and reject archive paths outside the project.
+- [x] Integrate the source editor and PDF viewer. Link diagnostics to source locations and keep the last successful preview visible after a failed edit.
 - [ ] Extend `texium serve` with remote submission with explicit user selection, status streaming and artifact retrieval. Compare the same locked paper across both adapters.
-- [ ] Implement `texium server start`, authenticated project access, storage and job scheduling. See the [plan](accounts-and-sharing.md). Test authorization at every file and artifact boundary.
+- [x] Implement `texium server start`, authenticated project access, storage and job scheduling. See the [plan](accounts-and-sharing.md). Test authorization at every file and artifact boundary.
 - [ ] Before accepting untrusted documents, isolate workers and enforce CPU, memory, time, filesystem and network limits. Test denied access, quotas and cleanup. Local TeX input isolation alone is insufficient.
 - [ ] Package a self-hosted deployment with Docker, persistent storage, health checks, metrics, backups and a rehearsed restore.
+
+On 2026-12-22, macOS verified the compilation job lifecycle with
+`python3 tests/server_builds.py --texium target/debug/texium`. One worker slot
+exercised queued and running states, immediate queued cancellation, connection
+loss during a build, a compiler killed with a surviving child, discarded
+incomplete PDFs, forced retry, timeout and slot reuse, and graceful shutdown.
+The regular workspace Rust tests, Clippy, real-TeX local and server HTTP suites,
+and Chrome editor-options and account suites also passed. The deployment guide
+records the configurable slots and timeout and the authenticated job status API.
+
+On 2026-12-22, `python3 tests/server_projects.py --texium target/debug/texium`
+passed on macOS with real TeX Live tools. The test imported a multi-file paper,
+rejected traversal, absolute paths, symbolic links and private ZIP entries,
+round-tripped its sources and bibliography, compiled with BibTeX, renamed the
+project, restored it from Trash, and permanently deleted it as its owner.
+Guests and collaborators were refused deletion. Outstanding live polls and
+autosaves drained before filesystem removal, project access and storage usage
+were revoked, and restart completed cleanup after a simulated committed
+deletion. The account browser suite exercised permanent deletion confirmation;
+the build lifecycle fixture rejected deletion while compiling. The bibliography
+case exposed an inherited `PWD` pointing outside the server's sandbox. The
+compiler now gives directory-changing TeX tools its actual project working
+directory while retaining the existing sandbox isolation. The GitHub fixture
+verified deletion of the private Git database. The complete server HTTP suite,
+local dashboard browser suite, 73 regular Rust tests, and Clippy also passed.
+
+On 2026-12-22, the Chrome editor-options and account tests exercised real LaTeX
+build failures in local and shared projects. Automatically opened logs appeared
+alongside the previous PDF, the download remained available, and diagnostic links
+and source annotations selected the correct file even with duplicate filenames
+in different directories. Successful recompilation replaced the preview and
+cleared the stale-preview notice. Server report history retained the failed job's
+log across a subsequent build, as verified by `tests/server_builds.py`. All 75
+regular Rust tests passed, including diagnostic path resolution and bounded
+report retention. TypeScript checks, the web build, Clippy, and both local
+and shared-server HTTP regression suites passed.
 
 ## Phase 4 — Collaboration
 
 - [ ] Evaluate Yrs/Yjs using simultaneous edits, dropped connections and offline changes. Require convergence after reconnect and restart.
-- [ ] Add project invitations, sharing links and role checks. Verify revocation for live sessions and cached artifacts.
+- [x] Add project invitations, sharing links and role checks. Verify revocation for live sessions and cached artifacts.
 - [x] Persist per-file version history and named revisions. Restore an older version without losing subsequent history.
 - [x] Store local review discussions with quotes, replies, resolution and deletion. Round-trip discussions through a separate review ZIP.
-- [ ] Anchor comments and discussions to source ranges. Test document edits, deletion and resolution across clients.
-- [ ] Track proposed edits with author attribution, acceptance and rejection. Verify stable positions during concurrent edits.
-- [ ] Integrate Git and GitHub import, pull and push with scoped credentials. Surface merge conflicts without discarding unsaved work.
-- [ ] Load-test concurrent projects and collaborators. Report latency, reconnect time and resource limits without gating features by subscription.
+- [x] Anchor comments and discussions to source ranges. Map threads through live UTF-16 edits, preserve resolved threads, keep deleted selections in the overview and reject stale comment versions.
+- [x] Track proposed edits with author attribution, acceptance and rejection. Map suggestions through concurrent changes, restrict Reviewers to tracked edits, and recover review ranges after a forced stop.
+- [x] Integrate Git and GitHub import, pull and push with scoped credentials. Surface merge conflicts without discarding unsaved work.
+  - [x] Trusted local workspace: HTTPS and local repository imports, status, commit, pull, push, merge conflict display and preservation of pending edits in other tabs. Use the host's configured Git credential helper.
+  - [x] Multi-user server: per-user repository-scoped credentials, remote restrictions and authorization tests.
+- [x] Load-test concurrent projects and collaborators. Report latency, reconnect time and resource limits without gating features by subscription. See [collaboration load testing](collaboration-load.md).
+
+On 2026-12-21, macOS verified server-owned comment anchors with
+`cargo test --workspace --locked`, `cargo test -p texium web::live`,
+`python3 tests/server.py --texium target/debug/texium` and the Chrome live,
+review and account suites (`npm run test:live --prefix web`,
+`npm run test:review --prefix web`, `npm run test:account --prefix web`). The
+regression covers duplicate quoted passages, emoji, boundary insertions,
+deleted selections, stale comment versions and simultaneous editing.
+
+On 2026-12-22, macOS verified the L4 review workflow with the workspace Rust
+tests, Clippy, TypeScript checks, server and local web HTTP suites, and the
+Chrome live, editor-options and account suites. Reviewers submit suggestions
+while an Editor changes the source, both receive the same attributed ranges,
+and only Editors or Owners resolve them. A real forced server termination
+before the delayed write recovered saved ranges and retained comment threads.
+
+On 2026-12-22, the local Git workflow passed `npm run test:git --prefix web`
+against a disposable bare remote on macOS. The browser test imported a project,
+committed and pushed saved edits, pulled upstream changes into two open editors,
+preserved unsent text in an upstream-deleted file, and resolved a real merge
+conflict.
+
+The server GitHub implementation also passed
+`python3 tests/server_git.py --texium target/debug/texium` on macOS. The test
+uses real Git commits and a disposable bare repository with a fixture-only
+transport rewrite. It exercises the actual credential helper for the selected
+repository and refuses credentials for other hosts and repositories. It covers
+invalid URLs, failed authentication, guest and collaborator authorization,
+private Git databases outside the editable tree, account-attributed commits,
+pull, push and conflict resolution. Live GitHub authentication has not been
+exercised. The full server API and Chrome account suites, 72 regular Rust
+workspace tests, Clippy and the TypeScript check passed. CI runs the server Git
+fixture alongside the existing HTTP suite.
+
+On 2026-12-22, the expanded macOS server API suite verified project and account
+revocation during outstanding requests. Turning off link sharing denied an
+already waiting poll, existing reports, output files and ZIP downloads. Ending
+another login denied a waiting poll even when a later project event woke it.
+Removing a collaborator denied their waiting poll and build response and
+cancelled their active compiler job. The suite exercised unauthorized requests
+at every project file and artifact route and confirmed the owner retained
+access. `npm run test:live --prefix web` passed concurrent editing, reconnect
+and forced restart recovery with the response authorization checks enabled.
+The Chrome account suite, GitHub fixture, regular Rust tests and Clippy passed
+again. A repeated 48-connection workload converged with slower observed
+confirmation timings on the heavily loaded host; the measurements and
+comparison limitations are recorded in [collaboration-load.md](collaboration-load.md).
+
+The [collaboration load workload](collaboration-load.md) completed with 16 and
+48 authenticated editing connections, including 2,880 edits across eight
+projects, an interrupted connection and on-disk convergence. It exposed an
+in-flight push/rebase race, fixed and covered by a controlled test in
+`web/tests/live-tests.ts`.
 
 ## Phase 5 — Desktop application
 
