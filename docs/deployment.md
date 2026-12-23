@@ -36,6 +36,7 @@ The data folder must be new or empty. Texium keeps everything in it:
 |---|---|
 | `texium.db` | Accounts, sessions, projects, members, invites and the audit log |
 | `projects/ID/` | The files of each project, with history and comments in `.texium/` |
+| `git/ID/` | The Git object database for a GitHub-imported project |
 | `server.lock` | Stops a second server from using the same folder |
 | `texium-vN.backup.db` | A copy of the database before an upgrade changed it |
 
@@ -64,7 +65,7 @@ A sandboxed build:
 - writes only to its own project, where TeX also keeps its font caches;
 - has no network;
 - may use up to 4 GiB of memory and write files of up to 1 GiB (Linux), and
-  stops after 3 minutes.
+  stops after the configured timeout (3 minutes by default).
 
 On Linux, Texium runs builds with bubblewrap in new namespaces. On macOS, it
 uses the system sandbox (`sandbox-exec`). Word counts and document conversions
@@ -219,16 +220,43 @@ Each person's projects may use 1 GB of storage. Projects shared with someone
 count for their owner, and build output does not count. Change the default, or
 give one person their own limit, on the **Manage users** page. When an owner's
 storage is full, nobody can add to their projects until files or projects are
-deleted. Deleting always works.
+deleted. Owners can permanently delete projects from Trash even when their
+storage is full. Deletion removes memberships and invitations in one database
+transaction, then removes the project and its private Git storage. Startup
+retries any committed deletion whose filesystem cleanup was interrupted.
 
 Each person may also start 200 builds in 10 minutes and create 20 projects in a
 minute, as on Overleaf.
 
 ## Builds
 
-The server runs one build per processor at a time. Other builds wait for a free
-slot. A build stops after 3 minutes, and only the person who started a build can
-stop it early. A project has one build at a time.
+By default the server runs one build per processor and gives each queued or
+running build up to 3 minutes. A project has one active build at a time. Tune
+parallelism and timeout to the host's available resources, for example:
+
+```sh
+texium server start --data /var/lib/texium/data --url https://tex.example.org \
+  --build-slots 2 --build-timeout 180
+```
+
+The editor shows when the build is queued. Only the person who started it can
+cancel it. A cancelled queued job releases its place immediately. A running
+job retains its slot until its compiler process has stopped. Graceful server
+shutdown cancels queued and running jobs before saving live edits and exiting.
+If you increase the timeout, adjust your proxy's read timeout to cover both the
+queue and the build.
+
+The project-authenticated `GET /api/build/{id}` endpoint exposes the job state
+(`queued`, `running`, `completed`, `failed`, or `cancelled`), whether cancellation
+was requested, and the report ID when available. The most recent 32 terminal
+jobs per open project are retained in memory until server restart. The existing
+`POST /api/build` response returns the PDF or the build error, with its job ID in
+`X-Texium-Build`. Logs are available through `/api/report/{id}`. Each open project
+retains up to 10 reports in memory within an 8 MiB combined budget, with the
+latest report retained even if it exceeds that budget. Restart clears this history.
+On Linux and macOS, an exited compiler's process group is cleaned up before
+its leader is reaped. Incomplete newly written PDFs are removed on failure or
+cancellation, and the interrupted build's next attempt forces a fresh LaTeX pass.
 
 ## Back up
 
