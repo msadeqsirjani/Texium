@@ -49,8 +49,27 @@ pub(super) async fn run(
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
+    let sessions = sessions();
+    // Stop queued and running compiles before exiting. The worker keeps its
+    // registration until TeX and its subprocesses are reaped.
+    for session in &sessions {
+        session
+            .builds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel();
+    }
+    while sessions.iter().any(|session| {
+        session
+            .builds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_active()
+    }) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     tokio::task::spawn_blocking(move || {
-        for session in sessions() {
+        for session in sessions {
             let _writer = session.writer.lock().unwrap_or_else(|e| e.into_inner());
             if let Err((_, message)) = live::write_all(&session) {
                 eprintln!("Could not save the last edits: {message}");

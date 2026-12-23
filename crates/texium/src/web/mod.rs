@@ -27,7 +27,6 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use texium_core::DEFAULT_SOURCE;
 
@@ -44,9 +43,6 @@ struct Author {
 }
 type Signed = Option<Extension<Author>>;
 
-/// The running build of a project: its id, its stop flag and who started it.
-type Running = (String, Arc<AtomicBool>, Option<i64>);
-
 struct Session {
     /// The project name a server keeps in its database. Local projects read theirs from disk.
     title: Mutex<Option<String>>,
@@ -54,8 +50,8 @@ struct Session {
     root: std::path::PathBuf,
     writer: Mutex<()>,
     comment_writer: Mutex<()>,
-    active: Mutex<Option<Running>>,
-    report: Mutex<(u64, String)>,
+    builds: Mutex<compile::Jobs>,
+    report: Mutex<compile::Reports>,
     preview: Mutex<Option<(u64, std::path::PathBuf)>>,
     /// Files that people edit live, by path.
     live: live::Documents,
@@ -74,7 +70,7 @@ impl Session {
             root,
             writer: Mutex::new(()),
             comment_writer: Mutex::new(()),
-            active: Mutex::default(),
+            builds: Mutex::default(),
             report: Mutex::default(),
             preview: Mutex::default(),
             live: Mutex::default(),
@@ -92,7 +88,7 @@ impl Session {
 /// Routes that act on one open project, in a local session and on a server.
 /// The guard of each opens the project and checks the rights of the visitor.
 fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    use axum::routing::{delete, put};
+    use axum::routing::put;
     Router::new()
         .route("/api/document/{format}", get(tools::document))
         .route("/api/comments", get(comments::list).put(comments::save))
@@ -123,7 +119,10 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/output", get(output::list).delete(output::clear))
         .route("/api/output/{engine}/{name}", get(output::download))
         .route("/api/build", post(compile::build))
-        .route("/api/build/{id}", delete(compile::cancel_build))
+        .route(
+            "/api/build/{id}",
+            get(compile::job_status).delete(compile::cancel_build),
+        )
         .route("/api/report/{id}", get(compile::report))
         .route("/api/sync/{id}/view/{line}", get(sync::view))
         .route("/api/sync/{id}/edit/{page}/{x}/{y}", get(sync::edit))
