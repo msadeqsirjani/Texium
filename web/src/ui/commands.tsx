@@ -4,7 +4,7 @@ import {Modal} from "./dialog";
 export type Choice={label:string;detail?:string;value:string;symbol?:string};
 export type Command={
     title:string;label?:string;initial?:string;description?:string;accept?:string;submit?:string;
-    choices?:Choice[];load?:()=>Promise<Choice[]>;empty?:string;strict?:boolean;stats?:boolean;
+    choices?:Choice[];load?:()=>Promise<Choice[]>;empty?:string;strict?:boolean;stats?:boolean;secret?:boolean;optional?:boolean;
     run?:(text:string,file?:File)=>void|Promise<void>;done?:()=>void;
 };
 export const commandDialog=createRef<(options:Command)=>void>();
@@ -28,9 +28,9 @@ function Form({options,dismiss}:{options:Command;dismiss:()=>void}){
     },[]);
     useEffect(()=>{list.current?.children[selected]?.scrollIntoView({block:"nearest"});},[selected]);
     async function accept(text:string){
-        if(pending)return;
+        if(pending||loading)return;
         setError("");
-        if(!text&&!file)return;
+        if(!text&&!file&&!options.optional)return;
         setPending(true);
         try{
             await options.run?.(text,file);
@@ -49,7 +49,7 @@ function Form({options,dismiss}:{options:Command;dismiss:()=>void}){
             {options.description&&<p>{options.description}</p>}
             {options.accept?<label>{options.label}<input required type="file" accept={options.accept}
                 onChange={e=>setFile(e.target.files?.[0])}/></label>:
-            options.label&&<label>{options.label}<input data-initial-focus value={value} autoComplete="off"
+            options.label&&<label>{options.label}<input data-initial-focus value={value} type={options.secret?"password":"text"} autoComplete="off"
                 role={hasChoices?"combobox":undefined} aria-controls={hasChoices?"commandResults":undefined}
                 aria-expanded={hasChoices||undefined} aria-activedescendant={filtered[selected]?"commandRow"+selected:undefined}
                 onChange={e=>{setValue(e.target.value);select(0);if(list.current)list.current.scrollTop=0;}}
@@ -71,7 +71,7 @@ function Form({options,dismiss}:{options:Command;dismiss:()=>void}){
             {hasChoices&&!loading&&!filtered.length&&!error&&<p>{options.empty??"No matches"}</p>}
             {error&&<p role="alert">{error}</p>}
             <footer><button type="button" disabled={pending} onClick={()=>ref.current?.close()}>{options.stats?"Close":"Cancel"}</button>
-            {options.submit&&<button type="submit" disabled={pending||(!file&&!value.trim()&&!(options.strict&&filtered.length))||(options.strict&&!filtered.length)}>
+            {options.submit&&<button type="submit" disabled={pending||loading||(!options.optional&&!file&&!value.trim()&&!(options.strict&&filtered.length))||(options.strict&&!filtered.length)}>
                 {pending?"Working…":options.submit}</button>}</footer>
         </form>
     </Modal>;

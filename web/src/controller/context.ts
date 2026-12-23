@@ -64,6 +64,7 @@ export const request: Request = async (route, method = "GET", body, index = 0, b
     if (!(method === "PUT" && route.startsWith("source"))) await state.saving;
     const headers: Record<string, string> = {...authorization(), "X-Texium-Project": projectId, "X-Texium-File": String(index), "X-Texium-Client": clientId};
     if (state.project) headers["X-Texium-Tree"] = String(state.project.generation);
+    if (route === "git" && method === "POST") headers["Content-Type"] = "application/json";
     if (buildId) headers["X-Texium-Build"] = buildId;
     if (method !== "GET" && route !== "preferences" && !route.startsWith("projects/")) headers["If-Match"] = String(revision ?? files.get(index)!.revision);
     const response = await fetch("/api/" + route, {method, headers, body});

@@ -4,7 +4,7 @@ import type {EditorOptions, SourceBuffer} from "../editor/source";
 
 export type Project = {
     name: string; files: string[]; folders: string[]; assets: string[]; generation: number;
-    version: string; engine: string | null; main: string; runtime: boolean; locked: boolean;
+    version: string; engine: string | null; main: string; runtime: boolean; locked: boolean; git?:boolean;
     preferences: Record<string, string | boolean> | null;
     /** The role of the visitor. Local projects have no role, which means Owner. */
     role?: import("../share/api").Role;
