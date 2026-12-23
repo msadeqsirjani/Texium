@@ -133,21 +133,35 @@ export async function compile() {
         status();
         const [blob, data] = await Promise.all([response.blob(), buildData(response)]);
         const next = await getDocument({data: await blob.arrayBuffer(), isEvalSupported:false}).promise;
+        const old = {pdf:state.pdf,previous:state.previous,comparing:state.comparing,reviewHidden:$("review").hidden};
+        try {
+            // Validate at least the first page even if the preview pane is hidden.
+            await next.getPage(1);
+            state.previous = old.pdf;
+            state.comparing = false;
+            state.reviewId++;
+            $("review").hidden = true;
+            state.pdf = next;
+            $("pages").textContent = "/ " + next.numPages;
+            await render();
+        } catch (error) {
+            // A PDF parsing/rendering failure must not publish an unreadable PDF
+            // or revoke the last usable download and comparison history.
+            state.pdf=old.pdf;state.previous=old.previous;state.comparing=old.comparing;
+            $("review").hidden=old.reviewHidden;
+            $("pages").textContent="/ "+(old.pdf?.numPages??"–");
+            await next.destroy().catch(()=>{});
+            await render().catch(()=>{});
+            throw error;
+        }
         if (state.preview) URL.revokeObjectURL(state.preview);
         state.preview = URL.createObjectURL(blob);
         $("download").href = state.preview;
         $("download").hidden = false;
-        const expired = state.previous;
-        state.previous = state.pdf;
-        state.comparing = false;
-        state.reviewId++;
-        $("review").hidden = true;
-        state.pdf = next;
+        $("previewNotice").hidden = true;
         state.syncId = response.headers.get("x-texium-report");
         state.syncEdit = snapshotNumber;
-        $("pages").textContent = "/ " + state.pdf.numPages;
-        await render();
-        expired?.destroy();
+        void old.previous?.destroy().catch(()=>{});
         $("duration").textContent = ((performance.now()-started)/1000).toFixed(1) + " s";
         const partial = response.headers.get("x-texium-partial");
         if (partial) result("PDF has errors", "error");
@@ -157,6 +171,7 @@ export async function compile() {
         annotate(data);
         message(partial ? "LaTeX reported errors. The PDF may be incomplete." : "Compilation succeeded.", !!partial);
     } catch (error) {
+        $("previewNotice").hidden = !state.pdf;
         if (responseOf(error)?.headers.get("x-texium-cancelled")) {
             result("Build cancelled", "pending");
             return;

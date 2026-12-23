@@ -176,8 +176,9 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         if (!output.childElementCount) element(output, "p", entry.issues.length ? "No matching log entries." : "No errors or warnings. The document compiled cleanly.", "logEmpty");
     }
     let opened = false;
-    function logs(open = $("report").hidden) {
+    function logs(open = $("report").hidden, keepPreview = false) {
         opened = false;
+        $("viewer").classList.toggle("retainedPreview",open&&keepPreview);
         main.classList.remove("solo","focusMode");
         $("report").hidden = !open;
         if (open) display();
@@ -211,11 +212,11 @@ export function workspace({dialogs,editor, request, project, files, goTo, apply,
         $("logsButton").title = issues.length + " log entr" + (issues.length === 1 ? "y" : "ies") + " · Logs and output files";
         if (failure && $("showErrors").checked) {
             level = issues.some(issue => issue.level === "error") ? "error" : "all";
-            logs(true);
+            logs(true,!!$("pdf").querySelector("canvas"));
             opened = true;
         } else if (!failure) {
             // Return to the PDF only when a failed build opened the logs, not when the user did.
-            if (opened) $("report").hidden = true;
+            if (opened) logs(false);
             opened = false;
             if (!$("report").hidden) display();
         } else if (!$("report").hidden) display();
