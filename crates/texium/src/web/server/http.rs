@@ -190,12 +190,13 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
         Ok(visit) => visit,
         Err(failure) => return finish(failure.into_response(), &path),
     };
-    let renewed = visit.as_ref().is_some_and(|visit| visit.renewed);
+    let mut renewed = visit.as_ref().is_some_and(|visit| visit.renewed);
     let visitor = visit.zip(token).map(|(visit, token)| Visitor {
         user: visit.user,
         token,
     });
     let mut changed = None;
+    let mut release = None;
     let route = req
         .extensions()
         .get::<MatchedPath>()
@@ -260,6 +261,20 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
                         name,
                         role: access.role,
                     });
+                    // A long poll, conversion, archive or build can outlast the
+                    // caller's authorization. Check again at response release.
+                    if reads
+                        || matches!(
+                            route.as_str(),
+                            "/api/live/poll"
+                                | "/api/build"
+                                | "/api/git"
+                                | "/api/sharing/invites"
+                                | "/api/sharing/invites/{id}/resend"
+                        )
+                    {
+                        release = Some((access.clone(), needed, visitor.clone()));
+                    }
                     req.extensions_mut().insert(session);
                     req.extensions_mut().insert(access);
                 }
@@ -277,6 +292,34 @@ pub async fn guard(State(server): State<Arc<Server>>, mut req: Request, next: Ne
             let size = quota::project_size(&server.data, &id);
             quota::record_size(&server.db(), &id, size)
         }));
+    }
+    if let Some((access, needed, visitor)) = release {
+        let checked = server
+            .run(move |db| {
+                let renewed = visitor.recheck(db)?;
+                let (_, role) = store::access(db, &access.id, visitor.user.id)?
+                    .ok_or((StatusCode::NOT_FOUND, "Project unavailable.".into()))?;
+                if !policy::allows(role, needed) {
+                    return Err((
+                        StatusCode::FORBIDDEN,
+                        "Your role in this project does not allow this.".into(),
+                    ));
+                }
+                if role < access.role {
+                    // Some read routes include role-dependent content (for example
+                    // suggestions or owner-only share links). Retry with fresh rights.
+                    return Err((
+                        StatusCode::CONFLICT,
+                        "Project access changed. Refresh and try again.".into(),
+                    ));
+                }
+                Ok(renewed)
+            })
+            .await;
+        match checked {
+            Ok(refresh) => renewed |= refresh,
+            Err(failure) => return finish(failure.into_response(), &path),
+        }
     }
     if let (true, Some(token)) = (renewed, token) {
         // Signing in or out sets its own cookie.

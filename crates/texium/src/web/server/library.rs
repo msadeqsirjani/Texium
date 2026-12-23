@@ -343,7 +343,8 @@ pub async fn bundle(
     Extension(visitor): Guest,
     body: String,
 ) -> Result<impl IntoResponse, Failure> {
-    let user = me(visitor)?.user;
+    let visitor = me(visitor)?;
+    let user = visitor.user.id;
     let chosen: Vec<(String, u64)> = serde_json::from_str(&body).map_err(projects::bad)?;
     if chosen.is_empty() || chosen.len() > 100 {
         return Err(projects::bad("Choose between 1 and 100 projects."));
@@ -351,12 +352,20 @@ pub async fn bundle(
     let bytes = server
         .blocking(move |server| {
             let mut opened = Vec::new();
-            for (id, generation) in chosen {
-                let (session, _) = server.open(&id, user.id, Capability::Read)?;
+            for (id, generation) in &chosen {
+                let (session, _) = server.open(id, user, Capability::Read)?;
                 let name = session.title().unwrap_or_default();
-                opened.push((name, session, generation));
+                opened.push((name, session, *generation));
             }
-            projects::pack_all(&opened)
+            let bytes = projects::pack_all(&opened)?;
+            let db = server.db();
+            visitor.recheck(&db)?;
+            for (id, _) in &chosen {
+                if store::access(&db, id, user)?.is_none() {
+                    return Err((StatusCode::NOT_FOUND, "Project unavailable.".into()));
+                }
+            }
+            Ok(bytes)
         })
         .await?;
     Ok(([(header::CONTENT_TYPE, "application/zip")], bytes))
