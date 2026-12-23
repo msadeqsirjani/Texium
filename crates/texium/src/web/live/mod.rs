@@ -1,14 +1,17 @@
 //! Live editing: everyone with a file open edits the same text. Clients push
 //! updates and pull those of others; the server keeps the text and writes it to
 //! disk two seconds after the first unsaved update. See docs/live-collaboration.md.
+mod anchors;
 mod changes;
 mod document;
 mod events;
 mod poll;
 mod presence;
+pub(super) mod recovery;
+mod suggestions;
 
 pub(super) use changes::replace_all;
-use document::{Document, Pushed, Update};
+use document::{Document, Pushed, Review, Update};
 pub(super) use events::Events;
 pub(super) use poll::poll;
 pub(super) use presence::Presence;
@@ -45,6 +48,15 @@ fn gone() -> Failure {
 
 fn invalid(message: impl Into<String>) -> Failure {
     (StatusCode::BAD_REQUEST, message.into())
+}
+
+fn editing(session: &Session) -> Result<std::sync::RwLockReadGuard<'_, ()>, Failure> {
+    session.git_operation.try_read().map_err(|_| {
+        (
+            StatusCode::CONFLICT,
+            "Git is updating this project. Try again in a moment.".into(),
+        )
+    })
 }
 
 fn query(raw: Option<&str>) -> HashMap<String, String> {
@@ -134,6 +146,45 @@ fn existing(session: &Session, path: &str, epoch: u64) -> Result<Arc<Mutex<Docum
     Ok(document)
 }
 
+/// A new comment names the document version its selection belongs to. Keep the
+/// document locked until the comment is stored, so a concurrent push cannot
+/// move its range before the server has seen it.
+pub(super) fn with_review_version<T>(
+    session: &Session,
+    raw: Option<&str>,
+    save: impl FnOnce() -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let _editing = editing(session)?;
+    let Some(raw) = raw else { return save() };
+    let values = query(Some(raw));
+    let number = |key: &str| {
+        values
+            .get(key)
+            .and_then(|value| value.parse().ok())
+            .ok_or_else(|| invalid("Invalid comment version."))
+    };
+    let path = source_path(session, values.get("path").map_or("", String::as_str))?;
+    let document = existing(session, &path, number("epoch")?)?;
+    let document = document.lock().map_err(error)?;
+    if document.version() != number("version")? {
+        return Err((
+            StatusCode::PRECONDITION_FAILED,
+            "The source changed while adding the comment. Try again.".into(),
+        ));
+    }
+    if document.dirty {
+        let _review = session.comment_writer.lock().map_err(error)?;
+        recovery::record(
+            &session.root,
+            &path,
+            &document.saved,
+            &revision(&document.file_text()),
+            true,
+        )?;
+    }
+    save()
+}
+
 /// Move the cursors in a file along with its updates after `version`. The caller
 /// holds the document, so cursors and text never disagree.
 fn shift_cursors(session: &Session, path: &str, document: &Document, version: u64) {
@@ -149,6 +200,62 @@ fn moved(updates: &[Arc<Update>], position: usize) -> usize {
     updates.iter().fold(position, |position, update| {
         changes::map_position(&update.changes, position)
     })
+}
+
+/// Accept text and map its review threads under the document lock. A failed
+/// metadata write does not leave the live version advanced.
+fn accept_updates(
+    session: &Session,
+    path: &str,
+    document: &mut Document,
+    version: u64,
+    updates: Vec<Update>,
+    author: Option<(i64, String)>,
+    restored: bool,
+) -> Result<Pushed, Failure> {
+    let mut changed = false;
+    let saved = document.saved.clone();
+    let dirty = document.dirty;
+    let crlf = document.crlf;
+    let pushed = document.push(version, updates, author, |before, after, updates| {
+        let _review = session.comment_writer.lock().map_err(error)?;
+        let comments = super::comments::remap(session, |threads| {
+            anchors::remap(threads, path, before, after, updates, restored);
+        })?;
+        let tracked = super::changes::remap(&session.root, path, |list| {
+            suggestions::remap(path, list, before, after, updates, restored)
+        })?;
+        let expected = if crlf {
+            revision(&after.replace('\n', "\r\n"))
+        } else {
+            revision(after)
+        };
+        recovery::record(
+            &session.root,
+            path,
+            &saved,
+            &expected,
+            (dirty || before != after) && (comments.is_some() || tracked.is_some()),
+        )?;
+        if let Some((_, next)) = &tracked {
+            super::changes::write(&session.root, next)?;
+        }
+        if let Some(comments) = comments {
+            if let Err(failure) = super::comments::write(&session.root, &comments) {
+                if let Some((old, _)) = &tracked {
+                    super::changes::write(&session.root, old)?;
+                }
+                return Err(failure);
+            }
+            changed = true;
+        }
+        Ok(())
+    })?;
+    if changed {
+        // Include the originating tab, since the server moved its anchors too.
+        session.events.emit(json!({"type": "comments"}), None);
+    }
+    Ok(pushed)
 }
 
 /// Where someone's cursor is, when they move it without typing.
@@ -195,20 +302,25 @@ pub(super) async fn leave(
 /// The text and version of a file, to start editing it.
 pub(super) async fn document(
     Extension(session): Extension<Arc<Session>>,
+    signed: Signed,
     RawQuery(raw): RawQuery,
 ) -> Result<String, Failure> {
     let path = source_path(
         &session,
         query(raw.as_deref()).get("path").map_or("", String::as_str),
     )?;
-    let document = tokio::task::spawn_blocking(move || open(&session, &path))
+    tokio::task::spawn_blocking(move || {
+        let _editing = editing(&session)?;
+        let document = open(&session, &path)?;
+        let document = document.lock().map_err(error)?;
+        let mut answer = json!({"epoch": document.epoch, "version": document.version(), "text": document.text()});
+        if !signed.is_some_and(|Extension(author)| author.role == super::policy::Role::Restricted) {
+            answer["suggestions"] = json!(suggestions::locate(super::changes::for_file(&session.root, &path)?, document.text()));
+        }
+        Ok(answer.to_string())
+    })
         .await
-        .map_err(error)??;
-    let document = document.lock().map_err(error)?;
-    Ok(
-        json!({"epoch": document.epoch, "version": document.version(), "text": document.text()})
-            .to_string(),
-    )
+        .map_err(error)?
 }
 
 /// Accept updates made at the current version. An older version gets
@@ -219,6 +331,7 @@ pub(super) async fn push(
     headers: HeaderMap,
     body: String,
 ) -> Result<String, Failure> {
+    let _editing = editing(&session)?;
     let value: Value = serde_json::from_str(&body).map_err(|_| invalid("Invalid request."))?;
     let path = source_path(&session, value["path"].as_str().unwrap_or_default())?;
     let epoch = value["epoch"]
@@ -236,11 +349,39 @@ pub(super) async fn push(
             let client = update["clientID"]
                 .as_str()
                 .filter(|id| !id.is_empty() && id.len() <= 64);
+            let reviewing = update["reviewing"] == true;
+            if signed
+                .as_ref()
+                .is_some_and(|Extension(author)| author.role == super::policy::Role::Reviewer)
+                && !reviewing
+            {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    "Reviewers can only suggest changes.".into(),
+                ));
+            }
+            let review = if reviewing {
+                let (author, author_id) = match signed.as_ref() {
+                    Some(Extension(author)) => (author.name.clone(), Some(author.id)),
+                    None => (
+                        update["author"]
+                            .as_str()
+                            .filter(|name| !name.is_empty() && name.len() <= 512)
+                            .unwrap_or("Local author")
+                            .to_owned(),
+                        None,
+                    ),
+                };
+                Review::Suggesting { author, author_id }
+            } else {
+                Review::Editing
+            };
             Ok(Update {
                 changes: update["changes"].clone(),
                 client: client
                     .ok_or_else(|| invalid("Invalid request."))?
                     .to_owned(),
+                review,
             })
         })
         .collect::<Result<Vec<_>, Failure>>()?;
@@ -256,9 +397,15 @@ pub(super) async fn push(
             ));
         }
         document.touched = std::time::Instant::now();
-        let pushed = document
-            .push(version, updates, author.clone())
-            .map_err(invalid)?;
+        let pushed = accept_updates(
+            &session,
+            &path,
+            &mut document,
+            version,
+            updates,
+            author.clone(),
+            false,
+        )?;
         if let Pushed::Accepted(now) = pushed {
             shift_cursors(&session, &path, &document, version);
             // The cursor of the person who typed comes after their own edit.
@@ -279,6 +426,68 @@ pub(super) async fn push(
         Pushed::Behind => json!({"ok": false}),
     }
     .to_string())
+}
+
+/// Only Editors and Owners can resolve suggestions. The request identifies a
+/// version and suggestion; the server computes the corresponding text edit.
+pub(super) async fn resolve_suggestion(
+    Extension(session): Extension<Arc<Session>>,
+    signed: Signed,
+    body: String,
+) -> Result<String, Failure> {
+    let _editing = editing(&session)?;
+    let wrong = || invalid("Invalid suggestion resolution.");
+    let value: Value = serde_json::from_str(&body).map_err(|_| wrong())?;
+    let path = source_path(&session, value["path"].as_str().ok_or_else(wrong)?)?;
+    let epoch = value["epoch"].as_u64().ok_or_else(wrong)?;
+    let version = value["version"].as_u64().ok_or_else(wrong)?;
+    let id = value["id"].as_str().ok_or_else(wrong)?;
+    let accept = value["accept"].as_bool().ok_or_else(wrong)?;
+    let document = existing(&session, &path, epoch)?;
+    let mut document = document.lock().map_err(error)?;
+    if super::stop::stopping() {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The server is stopping.".into(),
+        ));
+    }
+    if document.version() != version {
+        return Err((
+            StatusCode::PRECONDITION_FAILED,
+            "The suggestion changed. Try again.".into(),
+        ));
+    }
+    let list = suggestions::locate(
+        super::changes::for_file(&session.root, &path)?,
+        document.text(),
+    );
+    let item = list.iter().find(|item| item["id"] == id).ok_or((
+        StatusCode::NOT_FOUND,
+        "The suggestion no longer exists.".into(),
+    ))?;
+    let update = Update {
+        changes: suggestions::resolve(document.text(), item, accept)?,
+        client: "server".into(),
+        review: Review::Resolve(id.into()),
+    };
+    let author = signed.map(|Extension(author)| (author.id, author.name));
+    accept_updates(
+        &session,
+        &path,
+        &mut document,
+        version,
+        vec![update],
+        author,
+        false,
+    )?;
+    shift_cursors(&session, &path, &document, version);
+    document.touched = std::time::Instant::now();
+    if document.dirty && !document.scheduled {
+        document.scheduled = true;
+        schedule(session.clone(), path, WRITE_DELAY);
+    }
+    session.events.news.notify_waiters();
+    Ok(json!({"ok":true,"version":document.version()}).to_string())
 }
 
 fn schedule(session: Arc<Session>, path: String, delay: Duration) {
@@ -319,6 +528,12 @@ fn write(session: &Session, path: &str, automatic: bool) -> Result<(), Failure> 
     if revision(&current) != document.saved {
         // Someone changed the file outside the editor. Their version wins, and
         // editors load it again.
+        {
+            let _review = session.comment_writer.lock().map_err(error)?;
+            if recovery::recover(&session.root, path)? {
+                session.events.emit(json!({"type":"comments"}), None);
+            }
+        }
         drop(document);
         forget(session, path);
         return Err((StatusCode::CONFLICT, "the file changed on disk".into()));
@@ -345,6 +560,7 @@ fn write(session: &Session, path: &str, automatic: bool) -> Result<(), Failure> 
     document.saved = revision(&next);
     document.authors.clear();
     document.dirty = false;
+    recovery::clear(&session.root, path)?;
     *session.preview.lock().map_err(error)? = None;
     Ok(())
 }
@@ -360,7 +576,7 @@ pub(super) async fn write_now(
         // A build can hold the writer for a while. Wait for it, up to a point.
         for _ in 0..100 {
             if let Ok(_writer) = session.writer.try_lock() {
-                return write_every(&session, !fresh);
+                return write_every(&session, !fresh, false);
             }
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -376,10 +592,16 @@ pub(super) async fn write_now(
 
 /// Write every live document, for example before a build. The caller holds the writer.
 pub(super) fn write_all(session: &Session) -> Result<(), Failure> {
-    write_every(session, true)
+    write_every(session, true, false)
 }
 
-fn write_every(session: &Session, automatic: bool) -> Result<(), Failure> {
+/// A Git operation must stop if a disk conflict prevented pending edits from
+/// reaching the working tree.
+pub(super) fn write_for_git(session: &Session) -> Result<(), Failure> {
+    write_every(session, true, true)
+}
+
+fn write_every(session: &Session, automatic: bool, strict: bool) -> Result<(), Failure> {
     let paths: Vec<String> = session
         .live
         .lock()
@@ -391,7 +613,8 @@ fn write_every(session: &Session, automatic: bool) -> Result<(), Failure> {
     let mut result = Ok(());
     for path in paths {
         match write(session, &path, automatic) {
-            Ok(()) | Err((StatusCode::CONFLICT, _)) => {}
+            Ok(()) => {}
+            Err((StatusCode::CONFLICT, _)) if !strict => {}
             failed => result = failed,
         }
     }
@@ -407,6 +630,13 @@ pub(super) fn forget(session: &Session, path: &str) {
     session.events.news.notify_waiters();
 }
 
+/// Called with the Git operation gate held, after a working tree update.
+/// The caller wakes pollers after releasing the gate.
+pub(super) fn forget_all(session: &Session) -> Result<(), Failure> {
+    session.live.lock().map_err(error)?.clear();
+    Ok(())
+}
+
 /// Apply a whole new text to a live file, such as a restored version. Returns
 /// false when nobody edits the file live, so the caller saves it as before.
 pub(super) fn replace(
@@ -415,6 +645,7 @@ pub(super) fn replace(
     text: &str,
     author: Option<(i64, String)>,
 ) -> Result<bool, Failure> {
+    let _editing = editing(session)?;
     let Some(document) = session.live.lock().map_err(error)?.get(path).cloned() else {
         return Ok(false);
     };
@@ -423,11 +654,18 @@ pub(super) fn replace(
     let update = Update {
         changes: replace_all(document.text(), &text),
         client: "server".into(),
+        review: Review::Editing,
     };
     let version = document.version();
-    document
-        .push(version, vec![update], author)
-        .map_err(invalid)?;
+    accept_updates(
+        session,
+        path,
+        &mut document,
+        version,
+        vec![update],
+        author,
+        true,
+    )?;
     shift_cursors(session, path, &document, version);
     if document.dirty && !document.scheduled {
         document.scheduled = true;

@@ -12,6 +12,18 @@ const KEEP: usize = 1000;
 pub struct Update {
     pub changes: Value,
     pub client: String,
+    pub review: Review,
+}
+
+#[derive(Debug, Default)]
+pub enum Review {
+    #[default]
+    Editing,
+    Suggesting {
+        author: String,
+        author_id: Option<i64>,
+    },
+    Resolve(String),
 }
 
 pub struct Document {
@@ -79,17 +91,19 @@ impl Document {
         version: u64,
         updates: Vec<Update>,
         author: Option<(i64, String)>,
-    ) -> Result<Pushed, String> {
+        before_commit: impl FnOnce(&str, &str, &[Update]) -> Result<(), super::Failure>,
+    ) -> Result<Pushed, super::Failure> {
         if version != self.version() {
             return Ok(Pushed::Behind);
         }
         let mut text = self.text.clone();
         for update in &updates {
-            text = changes::apply(&text, &update.changes)?;
+            text = changes::apply(&text, &update.changes).map_err(super::invalid)?;
         }
         if text.len() > super::super::LIMIT {
-            return Err("The file would be larger than 2 MiB.".into());
+            return Err(super::invalid("The file would be larger than 2 MiB."));
         }
+        before_commit(&self.text, &text, &updates)?;
         if text != self.text {
             self.dirty = true;
             if let Some(author) = author {
@@ -131,6 +145,7 @@ mod tests {
         Update {
             changes,
             client: "a".into(),
+            review: Review::Editing,
         }
     }
 
@@ -142,24 +157,44 @@ mod tests {
             doc.push(
                 0,
                 vec![update(json!([7, [0, "!"]]))],
-                Some((1, "Ada".into()))
+                Some((1, "Ada".into())),
+                |_, _, _| Ok(())
             ),
             Ok(Pushed::Accepted(1))
         ));
         assert!(matches!(
-            doc.push(0, vec![update(json!([8, [0, "?"]]))], None),
+            doc.push(
+                0,
+                vec![update(json!([8, [0, "?"]]))],
+                None,
+                |_, _, _| Ok(())
+            ),
             Ok(Pushed::Behind)
         ));
-        assert!(doc.push(1, vec![update(json!([99]))], None).is_err());
+        assert!(doc
+            .push(1, vec![update(json!([99]))], None, |_, _, _| Ok(()))
+            .is_err());
         assert_eq!(doc.version(), 1);
         assert_eq!(doc.file_text(), "one\r\ntwo!");
         assert_eq!(doc.since(0).unwrap().len(), 1);
         assert!(doc.since(2).is_none());
         assert!(doc.dirty && doc.authors == vec![(1, "Ada".into())]);
+        assert!(doc
+            .push(1, vec![update(json!([8, [0, "?"]]))], None, |_, _, _| {
+                Err(super::super::invalid("Could not save review metadata."))
+            })
+            .is_err());
+        assert_eq!(doc.version(), 1);
+        assert_eq!(doc.text(), "one\ntwo!");
         for n in 0..KEEP as u64 + 5 {
             let length = changes::utf16_len(doc.text());
-            doc.push(1 + n, vec![update(json!([length, [0, "x"]]))], None)
-                .ok();
+            doc.push(
+                1 + n,
+                vec![update(json!([length, [0, "x"]]))],
+                None,
+                |_, _, _| Ok(()),
+            )
+            .ok();
         }
         assert!(doc.since(0).is_none() && doc.since(doc.version() - 3).unwrap().len() == 3);
     }

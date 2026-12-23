@@ -2,6 +2,7 @@
 use super::revision;
 use super::{error, policy::Role, read_source, Author, Failure, Session, Signed, LIMIT};
 use axum::{
+    extract::RawQuery,
     http::{header, HeaderMap, StatusCode},
     response::IntoResponse,
     Extension,
@@ -33,6 +34,7 @@ pub(super) fn validate(data: &[u8]) -> Result<(), Failure> {
                 .get("column")
                 .is_some_and(|n| n.as_u64().is_none_or(|v| v > LIMIT as u64))
             || !thread["quote"].as_str().is_some_and(|s| s.len() <= 4096)
+            || thread.get("detached").is_some_and(|v| !v.is_boolean())
             || !thread["resolved"].is_boolean()
             || messages.is_empty()
             || messages.iter().any(|m| {
@@ -63,6 +65,41 @@ pub(super) async fn list(
 ) -> Result<impl IntoResponse, Failure> {
     let body = read(&session.root)?;
     Ok(([(header::ETAG, revision(&body))], body))
+}
+
+pub(super) fn write(root: &Path, body: &str) -> Result<(), Failure> {
+    let dir = root.join(".texium");
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        fs::create_dir(&dir).map_err(error)?;
+    }
+    let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(error)?;
+    file.write_all(body.as_bytes()).map_err(error)?;
+    file.persist(dir.join("comments.json")).map_err(error)?;
+    Ok(())
+}
+
+/// Prepare mapped anchors for an accepted live edit. The caller holds the
+/// review writer until both text-related metadata files have been published.
+pub(super) fn remap(
+    session: &Session,
+    map: impl FnOnce(&mut [Value]),
+) -> Result<Option<String>, Failure> {
+    let body = read(&session.root)?;
+    let mut threads: Vec<Value> = serde_json::from_str(&body).map_err(|_| invalid())?;
+    if threads.is_empty() {
+        return Ok(None);
+    }
+    let original = threads.clone();
+    map(&mut threads);
+    if threads == original {
+        return Ok(None);
+    }
+    let body = serde_json::to_string(&threads).map_err(error)?;
+    if body.len() > LIMIT {
+        return Err(invalid());
+    }
+    validate(body.as_bytes())?;
+    Ok(Some(body))
 }
 // A message is known by the time of its thread's first message and its own time.
 fn messages(threads: &Value) -> HashMap<(u64, u64), &Map<String, Value>> {
@@ -99,6 +136,23 @@ pub(super) fn stamp(old: &str, new: &str, author: &Author) -> Result<String, Fai
     let mut kept = std::collections::HashSet::new();
     for thread in new.as_array_mut().ok_or_else(invalid)? {
         let first = thread["messages"][0]["time"].as_u64().unwrap_or_default();
+        // The server owns the position of existing threads. Replies and message
+        // edits must not overwrite an anchor that moved with the source.
+        if let Some(previous) = old
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|candidate| candidate["messages"][0]["time"].as_u64() == Some(first))
+        {
+            let thread = thread.as_object_mut().ok_or_else(invalid)?;
+            for field in ["path", "line", "column", "quote", "detached"] {
+                if let Some(value) = previous.get(field) {
+                    thread.insert(field.into(), value.clone());
+                } else {
+                    thread.remove(field);
+                }
+            }
+        }
         for message in thread["messages"].as_array_mut().ok_or_else(invalid)? {
             let key = (first, message["time"].as_u64().unwrap_or_default());
             let message = message.as_object_mut().ok_or_else(invalid)?;
@@ -134,36 +188,34 @@ pub(super) fn stamp(old: &str, new: &str, author: &Author) -> Result<String, Fai
 pub(super) async fn save(
     Extension(session): Extension<Arc<Session>>,
     signed: Signed,
+    RawQuery(raw): RawQuery,
     headers: HeaderMap,
     body: String,
 ) -> Result<impl IntoResponse, Failure> {
     validate(body.as_bytes())?;
-    let _lock = session
-        .comment_writer
-        .try_lock()
-        .map_err(|_| (StatusCode::CONFLICT, "Project busy. Try again.".into()))?;
-    let current = read(&session.root)?;
-    if headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) != Some(&revision(&current)) {
-        return Err((
-            StatusCode::PRECONDITION_FAILED,
-            "Comments changed. Reopen Comments before saving.".into(),
-        ));
-    }
-    let body = match signed {
-        Some(Extension(author)) => stamp(&current, &body, &author)?,
-        None => body,
-    };
-    let dir = session.root.join(".texium");
-    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        fs::create_dir(&dir).map_err(error)?;
-    }
-    let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(error)?;
-    file.write_all(body.as_bytes()).map_err(error)?;
-    file.persist(dir.join("comments.json")).map_err(error)?;
-    session
-        .events
-        .emit(serde_json::json!({"type": "comments"}), Some(&headers));
-    Ok([(header::ETAG, revision(&body))])
+    super::live::with_review_version(&session, raw.as_deref(), || {
+        let _lock = session
+            .comment_writer
+            .try_lock()
+            .map_err(|_| (StatusCode::CONFLICT, "Project busy. Try again.".into()))?;
+        let current = read(&session.root)?;
+        if headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()) != Some(&revision(&current))
+        {
+            return Err((
+                StatusCode::PRECONDITION_FAILED,
+                "Comments changed. Reopen Comments before saving.".into(),
+            ));
+        }
+        let body = match signed {
+            Some(Extension(author)) => stamp(&current, &body, &author)?,
+            None => body,
+        };
+        write(&session.root, &body)?;
+        session
+            .events
+            .emit(serde_json::json!({"type": "comments"}), Some(&headers));
+        Ok(([(header::ETAG, revision(&body))], body))
+    })
 }
 
 #[cfg(test)]

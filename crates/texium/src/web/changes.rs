@@ -1,5 +1,6 @@
 //! Tracked insertions and deletions, stored beside review comments.
-//! Offsets refer to the saved source, so the editor writes them after each save.
+//! Live updates map these offsets on the server; the legacy API still reads
+//! older stored changes for files without a live document.
 use super::{error, read_source, revision, Author, Failure, Session, Signed, LIMIT};
 use axum::{
     http::{header, HeaderMap, StatusCode},
@@ -15,7 +16,7 @@ fn invalid() -> Failure {
     (StatusCode::BAD_REQUEST, "Invalid tracked changes.".into())
 }
 
-fn validate(data: &[u8]) -> Result<(), Failure> {
+pub(super) fn validate(data: &[u8]) -> Result<(), Failure> {
     let changes: serde_json::Value = serde_json::from_slice(data).map_err(|_| invalid())?;
     let text = |value: &serde_json::Value, max: usize| {
         value
@@ -43,7 +44,7 @@ fn validate(data: &[u8]) -> Result<(), Failure> {
     Ok(())
 }
 
-fn read(root: &Path) -> Result<String, Failure> {
+pub(super) fn read(root: &Path) -> Result<String, Failure> {
     match read_source(root.join(FILE)) {
         Ok(body) => {
             validate(body.as_bytes())?;
@@ -52,6 +53,50 @@ fn read(root: &Path) -> Result<String, Failure> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok("[]".into()),
         Err(e) => Err(error(e)),
     }
+}
+
+pub(super) fn for_file(root: &Path, path: &str) -> Result<Vec<Value>, Failure> {
+    let body = read(root)?;
+    let list: Vec<Value> = serde_json::from_str(&body).map_err(|_| invalid())?;
+    Ok(list
+        .into_iter()
+        .filter(|item| item["path"] == path)
+        .collect())
+}
+
+/// Prepare both the old and new data so the caller can publish the review
+/// metadata together with the accepted text update.
+pub(super) fn remap(
+    root: &Path,
+    path: &str,
+    map: impl FnOnce(Vec<Value>) -> Result<Vec<Value>, Failure>,
+) -> Result<Option<(String, String)>, Failure> {
+    let body = read(root)?;
+    let list: Vec<Value> = serde_json::from_str(&body).map_err(|_| invalid())?;
+    let (here, mut other): (Vec<_>, Vec<_>) =
+        list.iter().cloned().partition(|item| item["path"] == path);
+    let next = map(here.clone())?;
+    if next == here {
+        return Ok(None);
+    }
+    other.extend(next);
+    let next = serde_json::to_string(&other).map_err(error)?;
+    if next.len() > LIMIT {
+        return Err(invalid());
+    }
+    validate(next.as_bytes())?;
+    Ok(Some((body, next)))
+}
+
+pub(super) fn write(root: &Path, body: &str) -> Result<(), Failure> {
+    let dir = root.join(".texium");
+    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
+        fs::create_dir(&dir).map_err(error)?;
+    }
+    let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(error)?;
+    file.write_all(body.as_bytes()).map_err(error)?;
+    file.persist(root.join(FILE)).map_err(error)?;
+    Ok(())
 }
 
 pub(super) async fn list(
@@ -99,6 +144,15 @@ pub(super) async fn save(
     body: String,
 ) -> Result<impl IntoResponse, Failure> {
     validate(body.as_bytes())?;
+    // Active live documents version their suggestions with the text. A whole
+    // list from an older client cannot overwrite that state.
+    let live = session.live.lock().map_err(error)?;
+    if !live.is_empty() {
+        return Err((
+            StatusCode::CONFLICT,
+            "Use live review updates for open files.".into(),
+        ));
+    }
     let _lock = session
         .comment_writer
         .try_lock()
@@ -114,13 +168,7 @@ pub(super) async fn save(
         Some(Extension(author)) => stamp(&current, &body, &author)?,
         None => body,
     };
-    let dir = session.root.join(".texium");
-    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        fs::create_dir(&dir).map_err(error)?;
-    }
-    let mut file = tempfile::NamedTempFile::new_in(&dir).map_err(error)?;
-    file.write_all(body.as_bytes()).map_err(error)?;
-    file.persist(session.root.join(FILE)).map_err(error)?;
+    write(&session.root, &body)?;
     session
         .events
         .emit(serde_json::json!({"type": "comments"}), Some(&headers));

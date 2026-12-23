@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use texium_core::DEFAULT_SOURCE;
 
 const LIMIT: usize = 2 * 1024 * 1024;
@@ -49,6 +49,8 @@ struct Session {
     tree: Mutex<files::Tree>,
     root: std::path::PathBuf,
     writer: Mutex<()>,
+    /// Git can change the working tree outside the live document protocol.
+    git_operation: RwLock<()>,
     comment_writer: Mutex<()>,
     builds: Mutex<compile::Jobs>,
     report: Mutex<compile::Reports>,
@@ -64,11 +66,16 @@ struct Session {
 impl Session {
     fn open(root: std::path::PathBuf) -> Result<Self, Failure> {
         read_source(root.join(DEFAULT_SOURCE)).map_err(error)?;
+        let tree = files::Tree::scan(&root, 0).map_err(error)?;
+        for path in &tree.files {
+            live::recovery::recover(&root, path)?;
+        }
         Ok(Self {
             title: Mutex::default(),
-            tree: Mutex::new(files::Tree::scan(&root, 0).map_err(error)?),
+            tree: Mutex::new(tree),
             root,
             writer: Mutex::new(()),
+            git_operation: RwLock::new(()),
             comment_writer: Mutex::new(()),
             builds: Mutex::default(),
             report: Mutex::default(),
@@ -105,6 +112,7 @@ fn project_routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/api/source", get(documents::source).put(documents::save))
         .route("/api/live/document", get(live::document))
         .route("/api/live/push", post(live::push))
+        .route("/api/live/suggestion", post(live::resolve_suggestion))
         .route("/api/live/poll", post(live::poll))
         .route("/api/live/cursor", post(live::cursor))
         .route("/api/live/leave", post(live::leave))

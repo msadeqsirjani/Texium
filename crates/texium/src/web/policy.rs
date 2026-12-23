@@ -107,7 +107,8 @@ pub(super) fn required(method: &Method, route: &str) -> Option<Capability> {
             "/api/changes" | "/api/source" | "/api/preferences" | "/api/history/{id}/label",
         ) => Write,
         ("PUT" | "POST" | "PATCH" | "DELETE", "/api/files/{*path}") => Write,
-        ("POST", "/api/live/push" | "/api/live/write") => Write,
+        ("POST", "/api/live/push" | "/api/live/write") => Comment,
+        ("POST", "/api/live/suggestion") => Write,
         ("DELETE", "/api/output") => Write,
         _ => return None,
     };
