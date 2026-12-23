@@ -121,6 +121,10 @@ INSERT INTO one_time_tokens_new SELECT token_hash, user_id, purpose, expires_at 
 DROP TABLE one_time_tokens;
 ALTER TABLE one_time_tokens_new RENAME TO one_time_tokens;
 ",
+    "
+-- A committed deletion may still have files left to remove after a crash.
+CREATE TABLE deleted_projects (id TEXT PRIMARY KEY) STRICT;
+",
 ];
 
 fn failure(error: rusqlite::Error) -> io::Error {

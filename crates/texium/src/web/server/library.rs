@@ -19,7 +19,7 @@ use axum::{
     Extension,
 };
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 /// The project of a request and what the visitor may do in it.
 #[derive(Clone)]
@@ -32,14 +32,14 @@ impl Server {
     /// Tell the open editors of a project about a change. Closed projects need no news.
     pub(super) fn announce(&self, id: &str, event: Value) {
         let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(session) = open.get(id) {
+        if let Some(session) = open.sessions.get(id) {
             session.events.emit(event, None);
         }
     }
     /// Someone lost a project: their cursor disappears with them.
     pub(super) fn depart(&self, id: &str, user: i64) {
         let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(session) = open.get(id) {
+        if let Some(session) = open.sessions.get(id) {
             session.presence.forget(user);
         }
     }
@@ -54,7 +54,8 @@ impl Server {
         user: i64,
         needed: Capability,
     ) -> Result<(Arc<Session>, Access), Failure> {
-        let (name, role) = store::access(&self.db(), id, user)?
+        let db = self.db();
+        let (name, role) = store::access(&db, id, user)?
             .ok_or((StatusCode::NOT_FOUND, "Project unavailable.".to_owned()))?;
         if !allows(role, needed) {
             return Err((
@@ -63,11 +64,15 @@ impl Server {
             ));
         }
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        let session = match open.get(id) {
+        drop(db);
+        if open.deleting.contains(id) {
+            return Err(deleting());
+        }
+        let session = match open.sessions.get(id) {
             Some(session) => session.clone(),
             None => {
                 let session = Arc::new(Session::open(self.folder(id))?);
-                open.insert(id.to_owned(), session.clone());
+                open.sessions.insert(id.to_owned(), session.clone());
                 session
             }
         };
@@ -93,6 +98,7 @@ pub async fn list(
                         .open
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
+                        .sessions
                         .get(&project.id)
                         .and_then(|session| Some(session.tree.lock().ok()?.generation))
                         .unwrap_or_default();
@@ -187,6 +193,147 @@ pub async fn update(
             }
             store::file_under(&db, &id, user.id, &meta)?;
             Ok("{}")
+        })
+        .await
+}
+
+fn deleting() -> Failure {
+    (
+        StatusCode::CONFLICT,
+        "Project deletion is in progress. Try again in a moment.".into(),
+    )
+}
+
+/// Reserve the ID so new requests cannot obtain the session while earlier
+/// requests and the delayed live writer finish. If deletion fails, reopening
+/// the original session preserves its live state and existing files.
+struct Deletion {
+    server: Arc<Server>,
+    id: String,
+    session: Option<Arc<Session>>,
+    detached: bool,
+    committed: bool,
+}
+
+impl Deletion {
+    fn reserve(server: Arc<Server>, id: String) -> Result<Self, Failure> {
+        let session = {
+            let mut open = server.open.lock().map_err(super::super::error)?;
+            if open.deleting.contains(&id) {
+                return Err(deleting());
+            }
+            let session = open.sessions.get(&id).cloned();
+            if session.as_ref().is_some_and(|session| {
+                session
+                    .builds
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_active()
+            }) {
+                return Err((
+                    StatusCode::CONFLICT,
+                    "Wait for the current build to finish before deleting this project.".into(),
+                ));
+            }
+            open.deleting.insert(id.clone());
+            session
+        };
+        if let Some(session) = &session {
+            session.events.emit(json!({"type":"access"}), None);
+        }
+        Ok(Self {
+            server,
+            id,
+            session,
+            detached: false,
+            committed: false,
+        })
+    }
+
+    async fn drain(&mut self) -> Result<(), Failure> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            {
+                let mut open = self.server.open.lock().map_err(super::super::error)?;
+                if super::super::stop::stopping() {
+                    return Err((
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "The server is stopping.".into(),
+                    ));
+                }
+                // The registry and this reservation own the two remaining
+                // references. Detached blocking workers and autosave timers
+                // own their own references, so they have finished as well.
+                if self
+                    .session
+                    .as_ref()
+                    .is_none_or(|session| Arc::strong_count(session) == 2)
+                {
+                    open.sessions.remove(&self.id);
+                    self.detached = true;
+                    return Ok(());
+                }
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err((
+                    StatusCode::CONFLICT,
+                    "Wait for the current project operations to finish before deleting it.".into(),
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+impl Drop for Deletion {
+    fn drop(&mut self) {
+        let mut open = self.server.open.lock().unwrap_or_else(|e| e.into_inner());
+        if self.detached && !self.committed {
+            if let Some(session) = self.session.take() {
+                open.sessions.insert(self.id.clone(), session);
+            }
+        }
+        open.deleting.remove(&self.id);
+    }
+}
+
+/// Permanently delete an owner-trashed project and release its storage quota.
+pub async fn delete(
+    State(server): State<Arc<Server>>,
+    Extension(visitor): Guest,
+    Route(id): Route<String>,
+) -> Result<StatusCode, Failure> {
+    let visitor = me(visitor)?;
+    let user = visitor.user.id;
+    let check_id = id.clone();
+    server
+        .run(move |db| store::check_delete(db, &check_id, user))
+        .await?;
+    let mut deletion = Deletion::reserve(server.clone(), id)?;
+    deletion.drain().await?;
+    // The blocking worker owns the reservation even if the caller disconnects.
+    server
+        .blocking(move |server| {
+            {
+                let mut db = server.db();
+                visitor.recheck(&db)?;
+                store::delete_project(&mut db, &deletion.id, user, now())?;
+            }
+            deletion.committed = true;
+            // If cleanup fails or the process stops here, startup retries the
+            // committed deletion without bringing back the project or its shares.
+            match store::remove_deleted_files(&server.data, &deletion.id) {
+                Ok(()) => {
+                    if let Err((_, message)) = store::finish_delete(&server.db(), &deletion.id) {
+                        eprintln!(
+                            "Could not record cleanup of project {}: {message}",
+                            deletion.id
+                        );
+                    }
+                }
+                Err(e) => eprintln!("Could not finish deleting project {}: {e}", deletion.id),
+            }
+            Ok(StatusCode::NO_CONTENT)
         })
         .await
 }

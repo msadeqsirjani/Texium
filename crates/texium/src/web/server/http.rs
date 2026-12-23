@@ -30,6 +30,15 @@ pub struct Visitor {
     pub user: User,
     token: String,
 }
+impl Visitor {
+    pub(super) fn recheck(&self, db: &Connection) -> Result<bool, Failure> {
+        let visit = accounts::visit(db, &self.token, now())?
+            .filter(|visit| visit.user.id == self.user.id)
+            .ok_or((StatusCode::UNAUTHORIZED, "Log in to continue.".into()))?;
+        Ok(visit.renewed)
+    }
+}
+
 pub type Guest = Extension<Option<Visitor>>;
 
 enum Gate {
@@ -51,6 +60,7 @@ fn gate(method: &Method, route: &str) -> Option<Gate> {
         | ("GET" | "POST", "/api/session")
         | ("POST", "/api/setup" | "/api/link" | "/api/password" | "/api/register")
         | ("POST", "/api/confirm" | "/api/password/reset") => Gate::Open,
+        ("DELETE", "/api/projects/{id}") => Gate::SignedIn,
         ("GET", "/account")
         | ("DELETE", "/api/session")
         | ("PUT", "/api/account" | "/api/account/password")

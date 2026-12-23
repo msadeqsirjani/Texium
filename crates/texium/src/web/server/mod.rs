@@ -32,7 +32,7 @@ use axum::{
 };
 use rusqlite::Connection;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     net::{IpAddr, SocketAddr},
     path::PathBuf,
@@ -79,13 +79,19 @@ pub enum Command {
     },
 }
 
+#[derive(Default)]
+struct OpenProjects {
+    sessions: HashMap<String, Arc<Session>>,
+    deleting: HashSet<String>,
+}
+
 struct Server {
     database: Mutex<Connection>,
     hashing: Mutex<()>,
     limits: limits::Limits,
     data: PathBuf,
     /// Projects in use, by id.
-    open: Mutex<HashMap<String, Arc<Session>>>,
+    open: Mutex<OpenProjects>,
     /// Held while the server runs, so no second one uses the same data.
     _lock: std::fs::File,
     /// Where builds run. None runs them as the server's own user.
@@ -315,7 +321,10 @@ fn router(server: Arc<Server>, limits: compile::Limits) -> Router {
             get(library::settings).put(library::save_settings),
         )
         .route("/api/projects/theme", put(library::save_theme))
-        .route("/api/projects/{id}", put(library::update))
+        .route(
+            "/api/projects/{id}",
+            put(library::update).delete(library::delete),
+        )
         .route("/api/project", get(library::project))
         .route("/api/git", get(github::info).post(github::operation))
         .route("/api/preferences", put(library::preferences))
@@ -362,6 +371,7 @@ fn start(
     limits.sandbox = limits.sandbox.map(|sandbox| sandbox.hide(&data));
     let sandbox = limits.sandbox.clone();
     // Files may have changed while the server was stopped, for example by a restore.
+    store::resume_deletions(&data, &database).map_err(failure)?;
     quota::refresh_all(&data, &database).map_err(failure)?;
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(listen).await?;
@@ -408,7 +418,7 @@ fn start(
             router(server.clone(), limits).into_make_service_with_connect_info::<SocketAddr>();
         let sessions = move || {
             let open = server.open.lock().unwrap_or_else(|e| e.into_inner());
-            open.values().cloned().collect()
+            open.sessions.values().cloned().collect()
         };
         super::stop::run(async move { axum::serve(listener, app).await }, sessions).await
     })
