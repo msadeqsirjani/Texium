@@ -318,6 +318,12 @@ def main():
 
             # Share a project: invite Bo as Viewer, change the role, then remove him.
             at = {"X_Texium_Project": made}
+            # Git is available only for owner-managed GitHub projects.
+            guest.request("GET", "/api/git", 401, **at)
+            ada.request("GET", "/api/git", 400, **at)
+            ada.request("POST", "/api/git", 400, {"action": "push"}, **at)
+            ada.request("POST", "/api/git", 403, {"action": "pull"}, Content_Type="text/plain", **at)
+            ada.request("POST", "/api/projects/git/Unavailable", 400, {"remote": "https://example.org/paper.git"})
             invite = lambda status, email, role="viewer": ada.request(
                 "POST", "/api/sharing/invites", status, {"email": email, "role": role}, **at)
             invite(409, "ADA@example.org")
@@ -350,7 +356,8 @@ def main():
             routes = [("GET", "/api/source", None, "restricted"), ("GET", "/api/archive", None, "restricted"),
                       ("GET", "/api/comments", None, "viewer"), ("GET", "/api/changes", None, "viewer"),
                       ("GET", "/api/history", None, "viewer"), ("GET", "/api/review", None, "viewer"),
-                      ("GET", "/api/sharing", None, "viewer"), ("PUT", "/api/comments", "[", "reviewer"),
+                      ("GET", "/api/sharing", None, "viewer"), ("GET", "/api/git", None, "owner"),
+                      ("POST", "/api/git", {}, "owner"), ("PUT", "/api/comments", "[", "reviewer"),
                       ("PUT", "/api/source", "x", "editor"), ("PUT", "/api/changes", "[", "editor"),
                       ("DELETE", "/api/output", None, "editor"), ("PUT", "/api/files/x.tex", "", "editor"),
                       ("POST", "/api/sharing/invites", {"email": "x@example.org", "role": "nobody"}, "owner"),
