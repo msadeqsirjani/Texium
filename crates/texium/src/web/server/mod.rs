@@ -58,6 +58,8 @@ pub enum Command {
         trust_users: bool,
         /// Run builds in the machine's sandbox when it has one.
         sandbox: bool,
+        build_slots: Option<usize>,
+        build_timeout: Option<u64>,
         mail: Option<Mail>,
     },
     AddUser {
@@ -175,6 +177,8 @@ pub fn run(command: Command) -> io::Result<()> {
             url,
             trust_users,
             sandbox,
+            build_slots: slots,
+            build_timeout,
             mail,
         } => {
             let mail = mail
@@ -196,7 +200,14 @@ pub fn run(command: Command) -> io::Result<()> {
                 .flatten();
             check_exposure(&listen, url.as_ref(), trust_users, sandbox.is_some())
                 .map_err(io::Error::other)?;
-            start(&data, listen, url.map(|(origin, _)| origin), sandbox, mail)
+            let limits = compile::Limits {
+                slots: Arc::new(tokio::sync::Semaphore::new(
+                    slots.unwrap_or_else(build_slots),
+                )),
+                seconds: build_timeout.unwrap_or(BUILD_SECONDS),
+                sandbox,
+            };
+            start(&data, listen, url.map(|(origin, _)| origin), limits, mail)
         }
         Command::AddUser { data, email, name } => {
             let (db, origin) = existing(&data)?;
@@ -246,7 +257,7 @@ fn existing(data: &std::path::Path) -> io::Result<(Connection, String)> {
     Ok((db, origin))
 }
 
-fn router(server: Arc<Server>) -> Router {
+fn router(server: Arc<Server>, limits: compile::Limits) -> Router {
     let page = get(http::page);
     Router::new()
         .route("/", get(http::home))
@@ -330,11 +341,7 @@ fn router(server: Arc<Server>) -> Router {
             post(library::create).layer(DefaultBodyLimit::max(MAX_ARCHIVE)),
         )
         .merge(project_routes())
-        .layer(axum::Extension(compile::Limits {
-            slots: Arc::new(tokio::sync::Semaphore::new(build_slots())),
-            seconds: BUILD_SECONDS,
-            sandbox: server.sandbox.clone(),
-        }))
+        .layer(axum::Extension(limits))
         .layer(middleware::from_fn_with_state(server.clone(), http::guard))
         .with_state(server)
 }
@@ -343,14 +350,15 @@ fn start(
     data: &std::path::Path,
     listen: SocketAddr,
     url: Option<String>,
-    sandbox: Option<Sandbox>,
+    mut limits: compile::Limits,
     mail: Option<mail::Mailer>,
 ) -> io::Result<()> {
     let lock = db::lock(data)?;
     let database = db::open(data, true)?;
     // Builds change the working directory, so every path must be absolute.
     let data = data.canonicalize()?;
-    let sandbox = sandbox.map(|sandbox| sandbox.hide(&data));
+    limits.sandbox = limits.sandbox.map(|sandbox| sandbox.hide(&data));
+    let sandbox = limits.sandbox.clone();
     // Files may have changed while the server was stopped, for example by a restore.
     quota::refresh_all(&data, &database).map_err(failure)?;
     tokio::runtime::Runtime::new()?.block_on(async {
@@ -394,7 +402,8 @@ fn start(
             mail,
             origin,
         });
-        let app = router(server.clone()).into_make_service_with_connect_info::<SocketAddr>();
+        let app =
+            router(server.clone(), limits).into_make_service_with_connect_info::<SocketAddr>();
         let sessions = move || {
             let open = server.open.lock().unwrap_or_else(|e| e.into_inner());
             open.values().cloned().collect()
