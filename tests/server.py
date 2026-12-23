@@ -357,7 +357,8 @@ def main():
                       ("PUT", "/api/sharing/links", {}, "owner"), ("POST", "/api/sharing/owner", {}, "owner"),
                       ("PUT", f"/api/sharing/members/{them}", {}, "owner"), ("DELETE", "/api/sharing/invites/0", None, "owner"),
                       ("POST", "/api/live/poll", "{}", "restricted"),
-                      ("POST", "/api/live/push", "{}", "editor")]
+                      ("POST", "/api/live/push", "{}", "reviewer"),
+                      ("POST", "/api/live/suggestion", "{}", "editor")]
             def check(client, role):
                 for method, path, body, needed in routes:
                     refused = rank.index(role) < rank.index(needed)
@@ -392,6 +393,85 @@ def main():
             assert [m["author"] for m in replies] == ["Ellas", "Ada Lovelace"], replies
             bo.request("PUT", "/api/comments", 403, "[]", If_Match=ada.etag, **at)
             ada.request("PUT", "/api/comments", 200, "[]", If_Match=ada.etag, **at)
+
+            # A Reviewer comments on the second of two identical passages.
+            # Concurrent edits above and inside it move the stored range, and
+            # deleting the selection keeps its discussion without reattaching.
+            opened = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+            original = opened["text"]
+            length = len(original.encode("utf-16-le")) // 2
+            base = opened["version"]
+            anchor_url = f"/api/comments?path=main.tex&epoch={opened['epoch']}&version="
+            def anchor_push(version, changes):
+                return ada.request("POST", "/api/live/push", 200,
+                                   {"path": "main.tex", "epoch": opened["epoch"], "version": version,
+                                    "updates": [{"clientID": "anchor-test", "changes": changes}]}, **at)
+            assert anchor_push(base, [length, [0, "", "same", "same"]])["ok"]
+            bo.request("GET", "/api/comments", 200, **at)
+            line = original.count("\n") + 3
+            note = [{"path": "main.tex", "line": line, "column": 0, "quote": "same", "resolved": False,
+                     "messages": [{"author": "Bo", "text": "Check the second passage", "time": 3}]}]
+            bo.request("PUT", anchor_url + str(base + 1), 200, note, If_Match=bo.etag, **at)
+            old_etag = bo.etag
+            assert anchor_push(base + 1, [length + 1, [0, "😀", ""], 9])["ok"]
+            assert not anchor_push(base + 1, [length + 10, [0, "stale"]])["ok"]
+            stored = bo.request("GET", "/api/comments", 200, **at)
+            assert stored[0]["line"] == line + 1 and stored[0]["quote"] == "same", stored
+            bo.request("PUT", anchor_url + str(base + 1), 412, stored, If_Match=bo.etag, **at)
+            bo.request("PUT", "/api/comments", 412, note, If_Match=old_etag, **at)
+            assert anchor_push(base + 2, [length + 11, [1, "X"], 1])["ok"]
+            stored = bo.request("GET", "/api/comments", 200, **at)
+            assert stored[0]["quote"] == "saXe", stored
+            stored[0]["resolved"] = True
+            bo.request("PUT", "/api/comments", 200, stored, If_Match=bo.etag, **at)
+            assert anchor_push(base + 3, [length + 9, [4]])["ok"]
+            stored = bo.request("GET", "/api/comments", 200, **at)
+            assert stored[0]["detached"] and stored[0]["resolved"], stored
+            assert stored[0]["messages"][0]["authorId"] == them
+            # Reopening a detached thread does not change its anchor.
+            stored[0]["resolved"] = False
+            stored[0]["detached"] = False
+            saved = bo.request("PUT", "/api/comments", 200, stored, If_Match=bo.etag, **at)
+            assert saved[0]["detached"] and not saved[0]["resolved"], saved
+            bo.request("PUT", "/api/comments", 200, "[]", If_Match=bo.etag, **at)
+            assert anchor_push(base + 4, [length, [9]])["ok"]
+            ada.request("POST", "/api/live/write", 200, {}, **at)
+
+            # Reviewers can suggest edits, including replacements, but cannot
+            # directly edit the document or resolve suggestions. The server
+            # derives ranges and authors from the accepted change set.
+            base += 5
+            assert anchor_push(base, [length, [0, "", "old"]])["ok"]
+            request = {"path": "main.tex", "epoch": opened["epoch"], "version": base + 1,
+                       "updates": [{"clientID": "reviewer-test", "changes": [length + 1, [3, "new 😀"]]}]}
+            bo.request("POST", "/api/live/push", 403, request, **at)
+            request["updates"][0].update(reviewing=True, author="Forged name")
+            bo.request("POST", "/api/live/push", 403, request | {"updates": request["updates"] + [
+                {"clientID": "reviewer-test", "changes": [length + 7]}]}, **at)
+            assert bo.request("POST", "/api/live/push", 200, request, **at)["ok"]
+            live = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+            tracked = {item["kind"]: item for item in live["suggestions"]}
+            assert [(tracked[k]["text"], tracked[k]["authorId"], tracked[k]["author"]) for k in ("insert", "delete")] == [
+                ("new 😀", them, "Ellas"), ("old", them, "Ellas")], tracked
+            insert_id, delete_id = tracked["insert"]["id"], tracked["delete"]["id"]
+            resolve = {"path": "main.tex", "epoch": opened["epoch"], "version": base + 2, "id": insert_id, "accept": False}
+            bo.request("POST", "/api/live/suggestion", 403, resolve, **at)
+            bo.request("PUT", "/api/changes", 403, [], **at)
+            # A direct edit above the two suggestions shifts both. Polling
+            # returns their authoritative locations with the text version.
+            assert anchor_push(base + 2, [[0, "%😀", ""], length + 7])["ok"]
+            news = bo.request("POST", "/api/live/poll", 200, {"files": {"main.tex": {"epoch": opened["epoch"], "version": base + 2}}}, **at)
+            shifted = {item["id"]: item for item in news["files"]["main.tex"]["suggestions"]}
+            assert shifted[insert_id]["at"] == shifted[delete_id]["at"] == length + 5, shifted
+            ada.request("POST", "/api/live/suggestion", 412, resolve, **at)
+            resolve["version"] = base + 3
+            ada.request("POST", "/api/live/suggestion", 200, resolve, **at)
+            resolve.update(version=base + 4, id=delete_id, accept=True)
+            ada.request("POST", "/api/live/suggestion", 200, resolve, **at)
+            live = bo.request("GET", "/api/live/document?path=main.tex", 200, **at)
+            assert live["text"] == "%😀\n" + original + "\n" and live["suggestions"] == [], live
+            assert anchor_push(base + 5, [[4], length, [1]])["ok"]
+            ada.request("POST", "/api/live/write", 200, {}, **at)
             ada.request("PUT", f"/api/sharing/members/{them}", 200, {"role": "editor"}, **at)
 
             # Live editing: a push at the current version wins. The other client pulls,
