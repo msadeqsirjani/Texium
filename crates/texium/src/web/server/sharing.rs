@@ -337,6 +337,16 @@ pub fn set_link_sharing(
     )
 }
 
+/// Members whose access depends on link sharing being enabled.
+pub fn linked_users(db: &Connection, project: &str) -> Result<Vec<i64>, Failure> {
+    db.prepare("SELECT user_id FROM members WHERE project_id = ?1 AND source = 'link'")
+        .map_err(error)?
+        .query_map([project], |row| row.get(0))
+        .map_err(error)?
+        .collect::<Result<_, _>>()
+        .map_err(error)
+}
+
 /// Add a member, or raise the role of an existing one. An owner stays owner.
 fn join(
     db: &Connection,

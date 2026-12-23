@@ -202,9 +202,19 @@ pub async fn links(
     let on = json_body(&body)?["enabled"]
         .as_bool()
         .ok_or((StatusCode::BAD_REQUEST, "Invalid request.".to_owned()))?;
-    server
-        .run(move |db| sharing::set_link_sharing(db, &access.id, on, by, now()))
+    let revoked = server
+        .run(move |db| {
+            sharing::set_link_sharing(db, &access.id, on, by, now())?;
+            if on {
+                Ok(Vec::new())
+            } else {
+                sharing::linked_users(db, &access.id)
+            }
+        })
         .await?;
+    for user in revoked {
+        server.depart(&project, user);
+    }
     server.announce(&project, json!({"type": "access"}));
     Ok("{}")
 }

@@ -41,6 +41,11 @@ impl Server {
         let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(session) = open.sessions.get(id) {
             session.presence.forget(user);
+            session
+                .builds
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cancel_for(user);
         }
     }
     fn folder(&self, id: &str) -> PathBuf {
