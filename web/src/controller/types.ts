@@ -20,7 +20,7 @@ export type OpenFile = {doc: SourceBuffer; revision: string | null; generation: 
     /** The connection that shares this file's edits with the server. */
     live?: import("../live/connection").Connection};
 export type Files = Map<number, OpenFile>;
-export type BuildData = {log: string; engine: string; ms: number; truncated: boolean};
+export type BuildData = {log: string; engine: string; ms: number; truncated: boolean; sourcePaths?: import("./diagnostics").SourcePaths};
 export type ProjectEntry = {
     id: string; name: string;
     meta: {status?: string; tags?: string[]; starred?: boolean; sharedBy?: string; displayName?: string};

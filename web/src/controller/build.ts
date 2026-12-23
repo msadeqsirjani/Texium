@@ -6,19 +6,16 @@ import type {BuildIssue, SourceBuffer} from "../editor/source";
 import {message, report, result, status} from "./notify";
 import {render, setZoom} from "./pdf";
 import {responseOf, textOf, type BuildData, type Settings} from "./types";
+import {diagnostics} from "./diagnostics";
 
 // Show compiler errors that name a project file beside the matching source lines.
 let buildIssues = new Map<string, BuildIssue[]>();
-function annotate(log?: string) {
+function annotate(data: BuildData | null, failure="") {
     buildIssues = new Map();
-    for (const line of (log || "").split(/\r?\n/)) {
-        const match = line.match(/^(.+?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
-        if (!match) continue;
-        const path = match[1].replace(/^\.\//, "").replaceAll("\\", "/");
-        const file = state.project.files.find(name => path === name || path.endsWith("/" + name));
-        if (!file) continue;
-        if (!buildIssues.has(file)) buildIssues.set(file, []);
-        buildIssues.get(file)!.push({line: Number(match[2]), message: match[3], severity: "error"});
+    for (const issue of diagnostics(data?.log || failure,state.project.files,data?.sourcePaths)) {
+        if (!issue.file || (issue.level!=="error" && issue.level!=="warning")) continue;
+        if (!buildIssues.has(issue.file)) buildIssues.set(issue.file, []);
+        buildIssues.get(issue.file)!.push({line:issue.line,message:issue.title,severity:issue.level});
     }
     editor.refreshDiagnostics();
 }
@@ -157,22 +154,22 @@ export async function compile() {
         else if (snapshotNumber === state.editNumber) result("PDF up to date", "ok");
         else result("Preview needs a build", "pending");
         state.panels.record(data, state.pdf.numPages, blob.size);
-        annotate(data?.log);
+        annotate(data);
         message(partial ? "LaTeX reported errors. The PDF may be incomplete." : "Compilation succeeded.", !!partial);
     } catch (error) {
         if (responseOf(error)?.headers.get("x-texium-cancelled")) {
             result("Build cancelled", "pending");
             return;
         }
+        const data = submitted ? await buildData(responseOf(error)) : null;
         if (submitted) {
-            const data = await buildData(responseOf(error));
             state.panels.record(data, 0, 0, textOf(error));
-            annotate(data?.log);
+            annotate(data,textOf(error));
         }
         result(submitted ? "Build failed" : "Save failed", "error");
         // When the logs pane shows the failure, rely on it and the error badge instead of a banner.
         if (submitted && !$("report").hidden) message("");
-        else report(error);
+        else report(error,data?.sourcePaths);
     } finally {
         $("viewer").classList.remove("building");
         const stopped = state.running?.stopping;
