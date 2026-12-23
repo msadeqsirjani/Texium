@@ -21,7 +21,7 @@ export function ModeSwitcher({mode,change,locked}:{mode:Mode;change:(mode:Mode)=
     },[open]);
     const [,label,,Icon]=modes.find(([key])=>key===mode)!;
     return <div className="reviewMode" ref={box}>
-        <button className={"reviewModeToggle "+mode} aria-haspopup="menu" aria-expanded={open} title={locked?"You can only view this project":"Editing mode"}
+        <button className={"reviewModeToggle "+mode} aria-haspopup="menu" aria-expanded={open} title={locked?(mode==="reviewing"?"You can only suggest changes":"You can only view this project"):"Editing mode"}
             disabled={locked} onClick={()=>setOpen(!open)}><Icon/><span>{label}</span>{!locked&&<ChevronDown/>}</button>
         {open&&<div className="reviewModeMenu" role="menu">
             {modes.map(([key,text,detail,ModeIcon])=><button key={key} role="menuitemradio" aria-checked={key===mode}

@@ -1,6 +1,6 @@
 import {mathHover} from "./equation";
 import {Compartment,StateField,StateEffect,EditorState,Prec,type Extension,type Text} from "@codemirror/state";
-import {Decoration,type DecorationSet,EditorView,highlightActiveLine,highlightActiveLineGutter,keymap,lineNumbers,drawSelection} from "@codemirror/view";
+import {Decoration,type DecorationSet,EditorView,highlightActiveLine,highlightActiveLineGutter,keymap,lineNumbers,drawSelection,type ViewUpdate} from "@codemirror/view";
 import {selectAll,indentMore,indentLess,toggleLineComment,deleteLine,defaultKeymap,history,historyKeymap,indentWithTab,isolateHistory,undo,redo,undoDepth,redoDepth} from "@codemirror/commands";
 import {bracketMatching,foldGutter,foldKeymap,foldService,HighlightStyle,indentUnit,StreamLanguage,syntaxHighlighting} from "@codemirror/language";
 import {acceptCompletion,autocompletion,closeBrackets,closeBracketsKeymap,completionStatus,closeCompletion,startCompletion,type CompletionSource} from "@codemirror/autocomplete";
@@ -79,7 +79,7 @@ export class SourceBuffer{
     isClean(saved:Text){return this.text.eq(saved);}
 }
 
-type ReviewAnchor={line:number;column?:number;quote:string;active?:boolean};
+type ReviewAnchor={line:number;column?:number;quote:string;detached?:boolean;active?:boolean};
 const reviewMarks=StateEffect.define<DecorationSet>();
 const reviewField=StateField.define<DecorationSet>({
     create:()=>Decoration.none,
@@ -89,7 +89,8 @@ const reviewField=StateField.define<DecorationSet>({
     },
     provide:field=>EditorView.decorations.from(field)
 });
-function locate(doc:Text,source:string,{line,column=0,quote}:ReviewAnchor){
+function locate(doc:Text,source:string,{line,column=0,quote,detached}:ReviewAnchor){
+    if(detached)return -1;
     const row=doc.line(Math.min(line,doc.lines));
     const start=Math.min(row.to,row.from+column);
     if(!quote||source.startsWith(quote,start))return start;
@@ -138,7 +139,7 @@ export class SourceEditor{
     private mathPreview=true;
     private mode(){return this.visualMode?visualEditing:this.mathPreview?mathHover:[];}
     previewMath(enabled:boolean){this.mathPreview=enabled;this.setVisual(this.visualMode);}
-    private listeners={changes:new Set<()=>void>(),cursorActivity:new Set<()=>void>(),geometry:new Set<()=>void>()};
+    private listeners={changes:new Set<(update:ViewUpdate)=>void>(),cursorActivity:new Set<(update:ViewUpdate)=>void>(),geometry:new Set<(update:ViewUpdate)=>void>()};
     suggest:CompletionSource=()=>null;
     issues:(buffer:SourceBuffer)=>BuildIssue[]=()=>[];
     checkable:(buffer:SourceBuffer)=>boolean=()=>true;
@@ -173,9 +174,9 @@ export class SourceEditor{
             keymap.of([...defaultKeymap,...historyKeymap,...foldKeymap,indentWithTab]),
             EditorView.updateListener.of(update=>{
                 buffer.state=update.state;
-                if(update.docChanged)for(const fn of this.listeners.changes)fn();
-                if(update.docChanged||update.selectionSet)for(const fn of this.listeners.cursorActivity)fn();
-                if(update.geometryChanged||update.heightChanged)for(const fn of this.listeners.geometry)fn();
+                if(update.docChanged)for(const fn of this.listeners.changes)fn(update);
+                if(update.docChanged||update.selectionSet)for(const fn of this.listeners.cursorActivity)fn(update);
+                if(update.geometryChanged||update.heightChanged)for(const fn of this.listeners.geometry)fn(update);
             })
         ]}));
         return buffer;
@@ -214,7 +215,7 @@ export class SourceEditor{
         this.view.setState(buffer.state);
         this.view.dispatch({effects:EditorView.scrollIntoView(buffer.state.selection.main.head,{y:"nearest"})});
     }
-    on(event:keyof typeof this.listeners,fn:()=>void){this.listeners[event].add(fn);}
+    on(event:keyof typeof this.listeners,fn:(update:ViewUpdate)=>void){this.listeners[event].add(fn);}
     command(name:"selectAll"|"indentMore"|"indentLess"|"toggleLineComment"|"deleteLine"){
         this.view.focus();
         return {selectAll,indentMore,indentLess,toggleLineComment,deleteLine}[name](this.view);

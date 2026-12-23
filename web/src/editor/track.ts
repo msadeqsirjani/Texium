@@ -3,16 +3,20 @@ import {Decoration, EditorView, WidgetType, type DecorationSet} from "@codemirro
 
 // An insertion covers from..to in the document. A deletion sits at one position
 // and keeps the removed text, which the editor shows struck through.
-export type Tracked = {id: string; kind: "insert" | "delete"; from: number; to: number; text: string; author: string; time: number};
-export type Stored = {id: string; path: string; kind: "insert" | "delete"; at: number; text: string; author: string; time: number; context?: string};
+export type Tracked = {id: string; kind: "insert" | "delete"; from: number; to: number; text: string; author: string; authorId?:number; time: number};
+export type Stored = {id: string; path: string; kind: "insert" | "delete"; at: number; text: string; author: string; authorId?:number; time: number; context?: string};
 type Tracking = {enabled: boolean; author: string};
 
 export const tracking = Facet.define<Tracking, Tracking>({
     combine: values => values.at(-1) ?? {enabled: false, author: "Local author"}
 });
-export const untracked = Annotation.define<boolean>();
+// A pending transaction can be replayed after a server restart, keeping the
+// mode in which it was originally made.
+export const reviewIntent = Annotation.define<Tracking>();
+export function intent(transaction:Transaction):Tracking {
+    return transaction.annotation(reviewIntent)??transaction.startState.facet(tracking);
+}
 export const setTracked = StateEffect.define<Tracked[]>();
-export const resolveTracked = StateEffect.define<string>();
 
 let counter = 0;
 const id = () => Date.now().toString(36) + "-" + (counter++).toString(36);
@@ -45,7 +49,6 @@ export const trackedField = StateField.define<Tracked[]>({
         let list = value;
         for (const effect of tr.effects) {
             if (effect.is(setTracked)) list = effect.value;
-            if (effect.is(resolveTracked)) list = list.filter(c => c.id !== effect.value);
         }
         if (!tr.docChanged) return list;
         const old = list;
@@ -53,9 +56,9 @@ export const trackedField = StateField.define<Tracked[]>({
             ? {...c, from: tr.changes.mapPos(c.from, 1), to: tr.changes.mapPos(c.to, -1)}
             : {...c, from: tr.changes.mapPos(c.from, -1), to: tr.changes.mapPos(c.from, -1)})
             .filter(c => c.kind === "delete" || c.to > c.from);
-        const {enabled, author} = tr.startState.facet(tracking);
+        const {enabled, author} = intent(tr);
         // Edits from other people arrive as remote transactions and are not ours to track.
-        if (!enabled || tr.annotation(untracked) || tr.annotation(Transaction.remote)) return list;
+        if (!enabled || tr.annotation(Transaction.remote)) return list;
         const inserts = old.filter(c => c.kind === "insert");
         const time = Date.now();
         tr.changes.iterChanges((fromA, toA, fromB, toB) => {
@@ -80,7 +83,8 @@ export const trackedField = StateField.define<Tracked[]>({
 });
 
 class Deleted extends WidgetType {
-    constructor(readonly text: string) { super(); }
+    readonly text:string;
+    constructor(text: string) { super(); this.text=text; }
     eq(other: Deleted) { return other.text === this.text; }
     toDOM() {
         const node = document.createElement("del");
@@ -105,27 +109,6 @@ export function trackedChanges(state: EditorState) {
     return list.map(c => c.kind === "insert" ? {...c, text: state.sliceDoc(c.from, c.to)} : c);
 }
 
-export function accept(view: EditorView, change: Tracked) {
-    view.dispatch({effects: resolveTracked.of(change.id)});
-}
-
-export function reject(view: EditorView, change: Tracked) {
-    view.dispatch({
-        changes: change.kind === "insert" ? {from: change.from, to: change.to} : {from: change.from, insert: change.text},
-        effects: resolveTracked.of(change.id),
-        annotations: [untracked.of(true)]
-    });
-}
-
-// Store offsets with the inserted text and the text before a deletion, so a
-// later load can find them again if the file changed outside the editor.
-export function store(state: EditorState, path: string): Stored[] {
-    return trackedChanges(state).map(c => ({
-        id: c.id, path, kind: c.kind, at: c.from, text: c.text, author: c.author, time: c.time,
-        ...(c.kind === "delete" ? {context: state.sliceDoc(Math.max(0, c.from - 40), c.from)} : {})
-    })).filter(c => c.text);
-}
-
 export function restore(doc: Text, stored: Stored[]): Tracked[] {
     const source = doc.toString();
     const found: Tracked[] = [];
@@ -141,7 +124,7 @@ export function restore(doc: Text, stored: Stored[]): Tracked[] {
             at = next + item.context.length;
         }
         found.push({id: item.id, kind: item.kind, from: at, to: item.kind === "insert" ? at + item.text.length : at,
-            text: item.kind === "insert" ? "" : item.text, author: item.author, time: item.time});
+            text: item.kind === "insert" ? "" : item.text, author: item.author, authorId:item.authorId, time: item.time});
     }
     return found;
 }

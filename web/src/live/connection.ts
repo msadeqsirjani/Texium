@@ -4,6 +4,7 @@ import {collab,getSyncedVersion,receiveUpdates,sendableUpdates} from "@codemirro
 import {ChangeSet,type EditorState,type Extension,type Text,type Transaction} from "@codemirror/state";
 import type {Poller} from "./poll.ts";
 import {connection,pause} from "./status.ts";
+import {intent,type Stored} from "../editor/track.ts";
 
 // How the connection reaches the server, so tests can run it without a page.
 export type Api={
@@ -16,15 +17,17 @@ export type Target={
     apply:(transaction:Transaction)=>void;
     /** The server started the file again, for example after a change on disk.
      * `confirmed` is the last text it had, and `unsent` the edits made since. */
-    reload:(confirmed:Text,unsent:ChangeSet)=>void;
+    reload:(confirmed:Text,unsent:PendingEdit[])=>void;
     /** Every local update reached the server. */
     synced:()=>void;
+    suggestions?:(list:Stored[])=>void;
     /** The cursor in the state, or null while the file is not in front. */
     cursor?:()=>number|null;
 };
-export type Opened={epoch:number;version:number;text:string};
+export type PendingEdit={changes:ChangeSet;review:ReturnType<typeof intent>};
+export type Opened={epoch:number;version:number;text:string;suggestions?:Stored[]};
 /** What a poll brings for one file. */
-export type News={updates:{changes:unknown;clientID:string}[]}|{gone:true};
+export type News={updates:{changes:unknown;clientID:string}[];suggestions?:Stored[]}|{gone:true};
 
 const PUSH_DELAY=100;
 const CURSOR_DELAY=200;
@@ -111,7 +114,10 @@ export class Connection{
         try{
             const response=await this.api.post("live/push",JSON.stringify({path:this.path,epoch:this.epoch,
                 version,cursor:this.target.cursor?.()??undefined,
-                updates:updates.map(update=>({clientID:update.clientID,changes:update.changes.toJSON()}))}));
+                updates:updates.map(update=>{
+                    const mode=intent(update.origin);
+                    return {clientID:update.clientID,changes:update.changes.toJSON(),reviewing:mode.enabled,author:mode.author};
+                })}));
             if(response.status===410)return this.gone();
             if(!response.ok)throw Error(await response.text());
             const answer:{ok:boolean}=await response.json();
@@ -138,12 +144,19 @@ export class Connection{
     private gone(){
         if(this.stopped)return;
         this.stop();
-        const unsent=sendableUpdates(this.target.state()).reduce((all,update)=>all.compose(update.changes),ChangeSet.empty(this.confirmed.length));
+        const unsent=sendableUpdates(this.target.state()).map(update=>({changes:update.changes,review:intent(update.origin)}));
         this.target.reload(this.confirmed,unsent);
     }
 
     /** Where this file stands, for the next poll. */
     get position(){return {epoch:this.epoch,version:getSyncedVersion(this.target.state())};}
+
+    async resolve(id:string,accept:boolean){
+        if(this.pending||this.stopped)throw Error("Wait for your edits to save.");
+        const response=await this.api.post("live/suggestion",JSON.stringify({path:this.path,...this.position,id,accept}));
+        if(!response.ok)throw Error(await response.text()||response.statusText);
+        this.poller.nudge();
+    }
 
     /** Apply what a poll brought for this file. */
     async receive(news:News){
@@ -153,6 +166,9 @@ export class Connection{
         for(const {changes} of updates)this.confirmed=changes.apply(this.confirmed);
         this.target.apply(receiveUpdates(this.target.state(),updates));
         if(this.pending)await this.push();
-        else this.settle();
+        else {
+            if(news.suggestions)this.target.suggestions?.(news.suggestions);
+            this.settle();
+        }
     }
 }

@@ -1,7 +1,7 @@
 // Open source files for live editing. Every open tab of every person shares the
 // server's text, so this replaces saving whole files.
-import type {ChangeSet,Text} from "@codemirror/state";
-import {Connection,liveExtension,openDocument,type Api} from "../live/connection";
+import type {Text} from "@codemirror/state";
+import {Connection,liveExtension,openDocument,type Api,type PendingEdit} from "../live/connection";
 import {Poller} from "../live/poll";
 import {cursorHighlights} from "../live/cursors";
 import {fileReplaced} from "../live/connection-notice";
@@ -10,6 +10,9 @@ import {clientId, editor, files, projectId, state} from "./context";
 import {openFile} from "./documents";
 import {report, status} from "./notify";
 import type {OpenFile} from "./types";
+import {restore,reviewIntent,setTracked} from "../editor/track";
+import {review} from "../review/review";
+import {permissions} from "./permissions";
 
 const headers=()=>({...authorization(),"X-Texium-Project":projectId,"X-Texium-Client":clientId});
 const api:Api={
@@ -24,6 +27,7 @@ export async function openLive(index:number):Promise<OpenFile>{
     const path=state.project.files[index];
     const opened=await openDocument(api,path);
     const doc=editor.createBuffer(opened.text,[liveExtension(opened),cursorHighlights]);
+    if(opened.suggestions)doc.state=doc.state.update({effects:setTracked.of(restore(doc.state.doc,opened.suggestions))}).state;
     // Requests that check a revision accept "*": the server has every confirmed edit.
     const file:OpenFile={doc,revision:"*",generation:doc.text};
     const active=()=>editor.buffer===doc;
@@ -33,12 +37,19 @@ export async function openLive(index:number):Promise<OpenFile>{
             if(active())editor.view.dispatch(transaction);
             else doc.state=transaction.state;
         },
+        suggestions:list=>{
+            const current=active()?editor.view.state:doc.state;
+            const transaction=current.update({effects:setTracked.of(restore(current.doc,list))});
+            if(active()){editor.view.dispatch(transaction);review.refresh();}
+            else doc.state=transaction.state;
+        },
         reload:(confirmed,unsent)=>void reload(file,confirmed,unsent),
         cursor:()=>active()?editor.view.state.selection.main.head:null,
         synced:()=>{
             file.generation=file.doc.text;
             file.unsavedSince=undefined;
             status();
+            if(active())review.refresh();
         }
     });
     return file;
@@ -48,7 +59,7 @@ export async function openLive(index:number):Promise<OpenFile>{
 // program changed it. Edits it never got go onto the same text. A changed file on
 // disk wins, as Texium never overwrites another program's work, but the text that
 // was here can come back as one edit.
-async function reload(old:OpenFile,confirmed:Text,unsent:ChangeSet){
+async function reload(old:OpenFile,confirmed:Text,unsent:PendingEdit[]){
     const index=[...files].find(([,file])=>file===old)?.[0];
     // A deleted file has left the open files already.
     if(index===undefined)return;
@@ -59,7 +70,10 @@ async function reload(old:OpenFile,confirmed:Text,unsent:ChangeSet){
         files.set(index,file);
         const shown=editor.buffer===old.doc,before=old.doc.state;
         const same=file.doc.text.eq(confirmed);
-        if(same)file.doc.state=file.doc.state.update({changes:unsent,selection:before.selection}).state;
+        if(same){
+            for(const edit of unsent)file.doc.state=file.doc.state.update({changes:edit.changes,annotations:reviewIntent.of(edit.review)}).state;
+            file.doc.state=file.doc.state.update({selection:before.selection}).state;
+        }
         if(shown)editor.open(file.doc);
         if(same)file.live!.changed();
         else if(!file.doc.text.eq(before.doc))fileReplaced(path.split("/").pop()!,async()=>{
@@ -77,7 +91,7 @@ export async function flushLive(write=true,version=false){
     const live=[...files.values()].filter(file=>file.live);
     if(!live.length)return;
     await Promise.all(live.map(file=>file.live!.flush()));
-    if(!write)return;
+    if(!write||!permissions.comment)return;
     const response=await api.post("live/write",JSON.stringify({version}));
     if(!response.ok)throw Error(await response.text()||response.statusText);
 }

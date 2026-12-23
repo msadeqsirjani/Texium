@@ -46,7 +46,8 @@ export function Entry({thread,top,remove,overview}:{thread:Thread;top?:number;re
     return <article className={"reviewEntry"+(state.focused===id?" focused":"")} data-top={top} style={top===undefined?undefined:{top}}
         onMouseEnter={()=>{if(!overview&&state.focused!==id){state.focused=id;session.render();}}}
         onClick={event=>{if(!(event.target as Element).closest("button,textarea,a"))void select();}}>
-        {overview&&thread.quote&&<button className="reviewQuoteLink" onClick={()=>void select()}>{thread.path} · {thread.line}</button>}
+        {overview&&thread.quote&&(thread.detached?<span className="reviewQuoteLink">Quoted text removed</span>:
+            <button className="reviewQuoteLink" onClick={()=>void select()}>{thread.path} · {thread.line}</button>)}
         {thread.messages.map((message,index)=><div key={message.time+":"+index} className={"reviewMessage"+(index?" reply":"")}>
             <div className="reviewEntryHeader">
                 <div><User name={message.author}/><div className="reviewTime">{stamp(message.time)}</div></div>
@@ -79,9 +80,9 @@ export function NewComment({top}:{top:number}){
         const value=text.trim(),draft=state.draft;
         if(!value||!draft||pending)return;
         setPending(true);
-        const thread:Thread={path:draft.path,line:draft.line,column:draft.column,quote:draft.quote,resolved:false,
+        const thread:Thread={path:draft.path,line:draft.line,column:draft.column,quote:draft.quote,detached:draft.detached,resolved:false,
             messages:[{author:state.author,text:value,time:Date.now()}]};
-        if(await commit([thread,...state.threads])){state.draft=undefined;state.focused=key(thread);session.render();}
+        if(await commit([thread,...state.threads],thread)){state.draft=undefined;state.focused=key(thread);session.render();}
         setPending(false);
     }
     return <form className="reviewEntry reviewDraft focused" data-top={top} style={{top}}
