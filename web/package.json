@@ -15,6 +15,7 @@
     "test:table": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/table-tests.ts",
     "test:account": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/account-tests.ts",
     "test:mail": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/mail-tests.ts",
+    "test:load": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/load-tests.ts",
     "test:git": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/git-tests.ts",
     "test:live": "node --experimental-strip-types --disable-warning=ExperimentalWarning tests/live-tests.ts",
     "dev": "node --experimental-strip-types --disable-warning=ExperimentalWarning dev.ts",
