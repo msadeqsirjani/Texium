@@ -58,6 +58,14 @@ try {
 
     // Projects live on the server. The editor opens them by id.
     await ada.goto(origin);await dashboard(ada);
+    await ada.click("#newButton");await ada.click('[data-template="git"]');
+    await ada.locator("#gitRemote").fill("https://example.org/paper.git");
+    const tokenField=ada.getByLabel("GitHub fine-grained access token (optional)");
+    assert.equal(await tokenField.getAttribute("type"),"password");
+    await tokenField.fill("github_pat_testfixture");
+    await ada.locator('#newProject button[type="submit"]').click();
+    await ada.getByRole("alert").filter({hasText:"https://github.com/OWNER/REPOSITORY.git"}).waitFor();
+    await ada.getByRole("button",{name:"Cancel",exact:true}).click();
     await ada.click("#newButton");await ada.click('[data-template="article"]');
     await ada.fill("#newProjectName","Thesis");await ada.click('#newProject button[type="submit"]');
     await ada.waitForURL(/\/\?project=\w+$/);
@@ -303,6 +311,7 @@ try {
     await row.locator("[title='Move to trash']").click();await bo.locator("#confirmMove .danger").click();
     await bo.locator("#confirmMove").waitFor({state:"hidden"});
     await bo.click('.views button:text-is("Trash")');
+    assert.equal(await bo.locator("tbody tr",{hasText:"Thesis"}).locator("[title='Delete permanently']").count(),0);
     await bo.locator("tbody tr",{hasText:"Thesis"}).locator("[title=Leave]").click();
     await bo.getByText("You are about to leave the following projects:").waitFor();
     await bo.locator("#confirmMove .danger").click();await bo.locator("#confirmMove").waitFor({state:"hidden"});
@@ -310,6 +319,25 @@ try {
     await ada.keyboard.press("Escape");await share();
     assert.equal(await ada.locator(".projectMember",{hasText:"bo@example.org"}).count(),0);
     console.log("Invite notice, joining from the project list and leaving passed");
+
+    // Only an owner can permanently delete a project in their Trash. A
+    // cancellation leaves it recoverable and the final confirmation deletes it.
+    await ada.goto(origin);await dashboard(ada);
+    const owned=ada.locator("tbody tr",{hasText:"Thesis"});
+    await owned.locator("[title='Move to trash']").click();await ada.locator("#confirmMove .danger").click();
+    await ada.locator("#confirmMove").waitFor({state:"hidden"});
+    await ada.click('.views button:text-is("Trash")');
+    await owned.locator("[title='Delete permanently']").click();
+    await ada.getByRole("heading",{name:"Permanently delete projects"}).waitFor();
+    await ada.locator("#confirmMove").getByRole("button",{name:"Cancel"}).click();
+    await owned.waitFor();
+    await owned.locator("[title='Delete permanently']").click();
+    await ada.locator("#confirmMove").getByRole("button",{name:"Delete permanently"}).click();
+    await ada.locator("#confirmMove").waitFor({state:"hidden"});
+    await ada.getByText("No trashed projects").waitFor();
+    await ada.reload();await dashboard(ada);
+    assert.equal(await ada.locator("tbody tr",{hasText:"Thesis"}).count(),0);
+    console.log("Permanent deletion from the owner's Trash passed");
     assert.deepEqual(errors,[]);
 } finally {
     await browser?.close();
