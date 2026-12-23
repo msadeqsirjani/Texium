@@ -1,4 +1,5 @@
 import {ChevronDown,Download,Inbox,Logout,RestorePage,Search,Trash2,X} from "../ui/icons";
+import {serverMode} from "../session";
 import {Dropdown} from "./dropdown";
 import type {Project} from "./model";
 import {ProjectTags} from "./project-tags";
@@ -12,6 +13,7 @@ export function MoveButtons({library:{move,view},group}:{library:Library;group:P
             :<button title="Archive" onClick={()=>move(group,"archived")}><Inbox/></button>}
         {view!=="trash"&&<button title="Move to trash" onClick={()=>move(group,"trash")}><Trash2/></button>}
         {view==="trash"&&group.every(p=>p.role&&p.role!=="owner")&&<button title="Leave" onClick={()=>move(group,"leave")}><Logout/></button>}
+        {serverMode&&view==="trash"&&group.every(p=>p.role==="owner")&&<button title="Delete permanently" onClick={()=>move(group,"delete")}><Trash2/></button>}
     </>;
 }
 
