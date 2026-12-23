@@ -32,6 +32,37 @@ try{
         post:(route,body,signal)=>fetch(url.origin+"/api/"+route,{method:"POST",headers:{...headers,"Content-Type":"application/json"},body,signal})
     };
 
+    // A remote update can arrive before an in-flight push is refused as stale.
+    // Its rebase must schedule another push even when the user stops typing.
+    {
+        let state=EditorState.create({doc:"a",extensions:liveExtension({epoch:1,version:0,text:"a"})});
+        let firstReply!:(response:Response)=>void;
+        const first=new Promise<Response>(done=>firstReply=done);
+        const sent:{version:number;updates:{clientID:string;changes:unknown}[]}[]=[];
+        let notify!:()=>void;
+        const next=new Promise<void>(done=>notify=done);
+        const fake:Api={get:async()=>{throw Error("Unexpected request");},post:async(_route,body)=>{
+            sent.push(JSON.parse(body));
+            if(sent.length===1)return first;
+            notify();return Response.json({ok:true,version:2});
+        }};
+        const fakePoller={add(){},remove(){},nudge(){},refresh(){}} as unknown as Poller;
+        const connection=new Connection(fake,fakePoller,"main.tex",1,{state:()=>state,apply:tr=>{state=tr.state;},
+            reload:()=>{throw Error("Unexpected reload");},synced:()=>{}});
+        try{
+            state=state.update({changes:{from:1,insert:"b"}}).state;
+            const flushed=connection.flush(5000);void flushed.catch(()=>{});
+            assert.equal(sent[0].version,0);
+            await connection.receive({updates:[{clientID:"remote",changes:[[0,"x"],1]}]});
+            firstReply(Response.json({ok:false}));
+            await Promise.race([next,sleep(2000).then(()=>{throw Error("Rebased edits were never sent");})]);
+            assert.equal(sent[1].version,1);
+            await connection.receive({updates:sent[1].updates});
+            await flushed;assert.equal(state.doc.toString(),"xab");assert(!connection.pending);
+        }finally{connection.stop();}
+        console.log("Rebased pending edits retry after a stale in-flight push");
+    }
+
     // Three clients edit at random, each pushing as it goes.
     const opened=await openDocument(api,"main.tex");
     const pollers:Poller[]=[];
