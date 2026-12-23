@@ -1,4 +1,5 @@
 import {getDocument} from "pdfjs-dist";
+import {serverMode} from "../session";
 import {delayedFlush, flush} from "./autosave";
 import {dialog, dirty, editor, files, request, state} from "./context";
 import {$} from "./dom";
@@ -112,6 +113,24 @@ export async function stopBuild() {
         report(error);
     }
 }
+// The compile response still delivers the PDF and logs. A separate status
+// request keeps the editor informed while a server job waits for its slot.
+async function watchBuild(job: NonNullable<typeof state.running>) {
+    while (state.running === job) {
+        await new Promise(resolve => setTimeout(resolve, 400));
+        if (state.running !== job) return;
+        try {
+            const progress = await (await request("build/" + job.id)).json();
+            if (state.running !== job || job.stopping) return;
+            if (progress.state === "queued") result("Queued for compilation…", "pending");
+            if (progress.state === "running") result("Compiling…", "pending");
+        } catch {
+            // The status request can race ahead of registration. The original
+            // build request remains the source of errors and the final result.
+        }
+    }
+}
+
 export async function compile() {
     if (state.busy || !files.has(0)) return;
     clearTimeout(state.liveTimer);
@@ -127,6 +146,7 @@ export async function compile() {
         await flush();
         submitted = true;
         state.running = {id: crypto.randomUUID(), stopping:false};
+        if (serverMode) void watchBuild(state.running);
         status();
         const response = await request("build", "POST", $("engine").value, 0, state.running.id);
         state.running = null;
